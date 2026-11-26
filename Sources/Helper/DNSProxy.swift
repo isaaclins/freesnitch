@@ -359,7 +359,7 @@ final class DNSProxy: @unchecked Sendable {
                 started += try startListeners(on: host, port: p, primary: primary, generation: gen)
                 hosts.append("\(host)")
             } catch where !primary {
-                PSLog.error(PSLog.dns, "dns proxy could not create its listeners on \(host): \(error)")
+                PSLog.error(PSLog.dns, "dns proxy could not create its listeners on \(public: host): \(error: error)")
                 // Neither listener on this address runs, so the status lists both.
                 for proto in ["udp", "tcp"] {
                     listenerFailed(DNSListenerFailure(transport: proto, address: "\(host)", reason: "\(error)"),
@@ -372,7 +372,7 @@ final class DNSProxy: @unchecked Sendable {
             }
         }
         self.listeners = started
-        PSLog.info(PSLog.dns, "dns proxy listening on \(hosts.joined(separator: " and ")) port \(port) (udp+tcp)")
+        PSLog.info(PSLog.dns, "dns proxy listening on \(public: hosts.joined(separator: " and ")) port \(public: port) (udp+tcp)")
     }
 
     func stop() {
@@ -415,7 +415,7 @@ final class DNSProxy: @unchecked Sendable {
                                      onFailure: @escaping (DNSListenerFailure) -> Void) -> (NWListener.State) -> Void {
         return { state in
             guard case let .failed(err) = state else { return }
-            PSLog.error(PSLog.dns, "\(proto) listener on \(host) failed: \(err)")
+            PSLog.error(PSLog.dns, "\(public: proto) listener on \(public: host) failed: \(error: err)")
             onFailure(DNSListenerFailure(transport: proto, address: "\(host)", reason: failureReason(err)))
         }
     }
