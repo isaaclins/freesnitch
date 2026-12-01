@@ -163,6 +163,14 @@ final class PFManager: @unchecked Sendable {
         return loaded || leftoverMayBeActive
     }
 
+    /// True while pf reads as active only because of rules a previous helper
+    /// left (#510), so the GUI can show it without saving it as a choice.
+    var isOnlyLeftover: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return leftoverMayBeActive && !loaded
+    }
+
     private func setLeftoverMayBeActive(_ value: Bool) {
         stateLock.lock()
         leftoverMayBeActive = value

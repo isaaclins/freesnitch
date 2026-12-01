@@ -235,6 +235,15 @@ final class AppState: ObservableObject {
         guard !enforcementChangePending else { return }
         let live = status.enforcementActive
         guard live != enforcementEnabled else { return }
+        // Old pf rules a helper start could not clear read as on, but the
+        // user never chose that: show it without saving it, or the next
+        // reconnect would turn enforcement on for real (#510).
+        if status.enforcementIsOnlyLeftover {
+            suppressEnforcementSideEffect = true
+            enforcementEnabled = live
+            suppressEnforcementSideEffect = false
+            return
+        }
         setEnforcementFlagWithoutApplying(live)
     }
 
@@ -372,7 +381,9 @@ final class AppState: ObservableObject {
             RunLoop.main.add(timer, forMode: .common)
             contactRefreshTimer = timer
         }
-        if enforcementEnabled { helper.setEnforcementEnabled(true) }
+        // The saved choice, not the toggle: the toggle can show old pf rules
+        // left over at a helper start, which the user never turned on (#510).
+        if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) { helper.setEnforcementEnabled(true) }
     }
 
     private func refreshContactClassifier() {

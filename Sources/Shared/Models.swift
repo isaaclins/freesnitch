@@ -479,9 +479,19 @@ public struct HelperStatus: Codable, Sendable {
     /// keeps coming from interface counters without either source (#254).
     /// Optional so status payloads from older helpers still decode.
     public var monitorSourceFailures: [MonitorSourceFailure]?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil) {
+    /// True when `pfctlActive` only means that a helper start could not
+    /// confirm a previous helper's anchor is empty, not that this helper
+    /// loaded any rules (#510). Optional so status payloads from older
+    /// helpers still decode.
+    public var pfctlLeftover: Bool?
+    /// Enforcement reads as on only because old pf rules may be left over.
+    /// The GUI shows that, but must not save it as the user's choice: the next
+    /// reconnect would then turn enforcement on for real (#510).
+    public var enforcementIsOnlyLeftover: Bool { pfctlActive && pfctlLeftover == true && !dnsProxyActive }
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil) {
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.monitorSourceFailures = monitorSourceFailures
+        self.pfctlLeftover = pfctlLeftover
         self.appPath = appPath
         self.dnsProxyFailedListeners = dnsProxyFailedListeners
         self.mode = mode

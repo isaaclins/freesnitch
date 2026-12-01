@@ -22,7 +22,9 @@
 #   7. A helper start that cannot confirm the leftover anchor is empty keeps
 #      reporting pf as active, without marking the anchor loaded: rule edits
 #      and feed refreshes load nothing because of it, and only a turn-off that
-#      empties the anchor or a real install settles it (#510).
+#      empties the anchor or a real install settles it (#510). The status
+#      marks that case, so the GUI shows it without saving it as the user's
+#      choice and a reconnect cannot turn enforcement on because of it.
 #
 # Nothing here touches the real pf or /etc: PFManager is pointed at a scratch
 # anchor file and a stub pfctl that only logs its arguments, and install() is
@@ -256,6 +258,36 @@ struct Verify {
         checks.expect(status(pf: true, dns: true).enforcementActive, "full enforcement reads as off")
         checks.expect(!status(pf: false, dns: false).enforcementActive, "nothing running reads as enforcement on")
 
+        // A stuck leftover reads as on for the toggle and the CLI, but is
+        // marked so the GUI does not save it as the user's choice (#510).
+        let leftover = HelperStatus(version: "test", running: true, pfctlActive: true, dnsProxyActive: false,
+                                    dnsProxyPort: 53, activeRules: 0, blockedToday: 0, pfctlLeftover: true)
+        checks.expect(leftover.enforcementActive, "a stuck leftover anchor reads as enforcement off")
+        checks.expect(leftover.enforcementIsOnlyLeftover, "a stuck leftover anchor is not marked as leftover only")
+        checks.expect(!status(pf: true, dns: false).enforcementIsOnlyLeftover,
+                      "an anchor this helper loaded is marked as leftover only")
+        let leftoverAndProxy = HelperStatus(version: "test", running: true, pfctlActive: true, dnsProxyActive: true,
+                                            dnsProxyPort: 53, activeRules: 0, blockedToday: 0, pfctlLeftover: true)
+        checks.expect(!leftoverAndProxy.enforcementIsOnlyLeftover,
+                      "a running DNS proxy is marked as leftover only")
+        // Older helpers send no leftover field; that must still decode.
+        let oldPayload = try FreeSnitchWireCodec.encode(status(pf: true, dns: false))
+        let decoded = try FreeSnitchWireCodec.decode(HelperStatus.self, from: oldPayload)
+        checks.expect(decoded.pfctlLeftover == nil && !decoded.enforcementIsOnlyLeftover,
+                      "a status without the leftover field decoded as leftover only")
+        let roundTrip = try FreeSnitchWireCodec.decode(HelperStatus.self, from: FreeSnitchWireCodec.encode(leftover))
+        checks.expect(roundTrip.enforcementIsOnlyLeftover, "the leftover flag did not survive the wire")
+        // The helper's own report: only while the stuck start is unsettled.
+        let leftoverPF = PFManager(anchorPath: anchor, pfctl: stub)
+        try reset()
+        try "-a puresnitch -F all\n-a puresnitch -f /dev/null\n"
+            .write(toFile: env["PF_STUB_FAIL_ARGS"]!, atomically: true, encoding: .utf8)
+        do { try leftoverPF.clearLeftoverAnchor() } catch {}
+        try "".write(toFile: env["PF_STUB_FAIL_ARGS"]!, atomically: true, encoding: .utf8)
+        checks.expect(leftoverPF.isOnlyLeftover, "a stuck helper start is not reported as leftover only")
+        try leftoverPF.uninstall()
+        checks.expect(!leftoverPF.isOnlyLeftover, "a settled anchor is still reported as leftover only")
+
         // A Mac where enforcement was never on has no anchor file; clearing
         // must not create one.
         try FileManager.default.removeItem(atPath: anchor)
@@ -283,6 +315,15 @@ PF_WORK="$TMP/work" PF_STUB="$TMP/pfctl" PF_STUB_LOG="$TMP/pfctl.log" PF_STUB_FA
 # anchor, or the toggle and CLI read off while old rules may block (#510).
 grep -q 'pfctlActive: pf.mayBeEnforcing' "$ROOT/Sources/Helper/HelperService.swift" \
   || { printf 'pf leftover harness: FAIL: helper status does not report pf from PFManager.mayBeEnforcing\n' >&2; exit 1; }
+
+grep -q 'pfctlLeftover: pf.isOnlyLeftover' "$ROOT/Sources/Helper/HelperService.swift" \
+  || { printf 'pf leftover harness: FAIL: helper status does not mark a stuck leftover anchor\n' >&2; exit 1; }
+# The GUI shows a leftover as on without saving it, and reconnects turn
+# enforcement on only from the saved choice, never from the toggle (#510).
+grep -q 'if status.enforcementIsOnlyLeftover {' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
+  || { printf 'pf leftover harness: FAIL: the GUI saves a leftover anchor as the user turning enforcement on\n' >&2; exit 1; }
+grep -q 'if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) { helper.setEnforcementEnabled(true) }' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
+  || { printf 'pf leftover harness: FAIL: a reconnect turns enforcement on from the toggle rather than the saved choice\n' >&2; exit 1; }
 
 # The toggle must take its state from that same property, or the GUI can read
 # off while pf still blocks (#211).

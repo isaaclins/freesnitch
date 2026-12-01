@@ -870,7 +870,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             appPath: AppBundleIdentity.runningAppPath,
             dnsProxyFailedListeners: dnsState.failed,
             connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
-            monitorSourceFailures: netmon.sourceFailures
+            monitorSourceFailures: netmon.sourceFailures,
+            pfctlLeftover: pf.isOnlyLeftover ? true : nil
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
