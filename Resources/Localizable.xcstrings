@@ -7134,6 +7134,16 @@
         }
       }
     },
+    "Rules don't apply to connections within this Mac (127.0.0.1 and ::1). A denied app can still reach services running on this Mac." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Правила не действуют на соединения внутри этого Mac (127.0.0.1 и ::1). Запрещённое приложение всё равно может обращаться к службам, работающим на этом Mac."
+          }
+        }
+      }
+    },
     "The resolver’s HTTPS address (required)" : {
       "localizations" : {
         "ru" : {

@@ -238,6 +238,8 @@ Rule(
 
 The matcher walks enabled rules in descending `priority` order and applies the first match. With no match, it falls back to the active mode (`alert`, `silentAllow`, `silentDeny`).
 
+Rules don't apply to connections within this Mac. A connection to a loopback address (`127.0.0.0/8` or `::1`) is always allowed before any rule is checked, so a denied app can still reach a service listening on this Mac. That keeps local helpers, development servers and FreeSnitch's own tools working; a deny stops what leaves the Mac.
+
 ## Permissions
 
 FreeSnitch needs to install a small **privileged helper** at first launch in order to:
