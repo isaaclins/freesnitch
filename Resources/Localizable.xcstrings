@@ -7134,12 +7134,12 @@
         }
       }
     },
-    "Rules don't apply to connections within this Mac (127.0.0.1 and ::1). A denied app can still reach services running on this Mac." : {
+    "Rules don't apply to loopback connections (127.x.x.x and ::1), so a denied app can still reach services listening on this Mac at those addresses." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правила не действуют на соединения внутри этого Mac (127.0.0.1 и ::1). Запрещённое приложение всё равно может обращаться к службам, работающим на этом Mac."
+            "value" : "Правила не действуют на соединения через loopback (127.x.x.x и ::1), поэтому запрещённое приложение всё равно может обращаться к службам, которые слушают эти адреса на этом Mac."
           }
         }
       }

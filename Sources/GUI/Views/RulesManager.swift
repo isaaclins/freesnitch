@@ -1873,7 +1873,7 @@ struct RuleEditorView: View {
                     // The filter allows loopback before any rule is consulted
                     // (FilterDataProvider.handleNewFlow), so say so where the
                     // rule is made (#292).
-                    Text("Rules don't apply to connections within this Mac (127.0.0.1 and ::1). A denied app can still reach services running on this Mac.")
+                    Text("Rules don't apply to loopback connections (127.x.x.x and ::1), so a denied app can still reach services listening on this Mac at those addresses.")
                         .font(.caption).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
