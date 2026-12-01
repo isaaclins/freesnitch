@@ -2,7 +2,7 @@
 
 I want FreeSnitch to work for everyone who uses a Mac, including people who use VoiceOver or the keyboard instead of a pointer. This page says what works today, what doesn't yet, and how to tell me when something is in your way.
 
-It describes FreeSnitch 1.1.0 and what is on `main`. It was last checked against the code on 18 November 2026.
+It describes FreeSnitch 1.5.0 and what is on `main`. It was last checked against the code on 1 December 2026.
 
 ## Supported macOS versions
 
@@ -37,7 +37,7 @@ FreeSnitch uses system colours and fonts, so it follows Light and Dark appearanc
 - Nobody has yet gone through the whole app with VoiceOver on and the keyboard only, so some barriers may still be unknown. That full check is [#394](https://github.com/isaaclins/freesnitch/issues/394).
 - Whether a new connection alert is announced by VoiceOver when it appears has not been checked yet ([#394](https://github.com/isaaclins/freesnitch/issues/394)).
 - The connection map is easier to use with a pointer than with the keyboard. The same connections are listed in the Network Monitor tree next to it.
-- The app is only in English. The text is not yet set up for translation (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- The app is in English and Russian so far. Help with other languages is welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Report a barrier
 

@@ -4,12 +4,7 @@ FreeSnitch sits between your Mac and the network. It runs a privileged helper as
 
 ## Supported versions
 
-| Version | Gets security fixes |
-| --- | --- |
-| 1.1.x (latest release) | Yes |
-| 1.0.x and older | No. Please update. |
-
-Fixes ship in the next release, through the built-in updater and the [releases page](https://github.com/isaaclins/freesnitch/releases). There are no backports to older versions.
+Only the [latest release](https://github.com/isaaclins/freesnitch/releases/latest) gets security fixes. Fixes ship in the next release, through the built-in updater and the [releases page](https://github.com/isaaclins/freesnitch/releases). There are no backports to older versions, so please keep FreeSnitch up to date.
 
 FreeSnitch 1.0.0 cannot update itself to 1.1.0 or later, because the update signing key changed. If you still run 1.0.0, download the latest release by hand.
 
