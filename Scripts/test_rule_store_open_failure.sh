@@ -17,6 +17,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-rule-store-open.XXXXXX")"
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
+# The helper logs the store's error itself when it cannot start, publicly.
+if ! grep -q 'PSLog.error(PSLog.helper, "service init failed: \\(error)")' "$ROOT/Sources/Helper/main.swift" \
+   || ! grep -q 'self.store = try RuleStore(path: dbPath, owner: 0)' "$ROOT/Sources/Helper/HelperService.swift" \
+   || ! grep -q '%{public}@", log: log, type: .error' "$ROOT/Sources/Shared/Logger.swift"; then
+  echo "rule store open failure: FAIL: the helper no longer logs the store's open error at startup"
+  exit 1
+fi
+
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
 import SQLite3
@@ -95,6 +103,18 @@ struct Verify {
         // No handle at all: SQLite's text for the result code still comes through.
         let bare = RuleStore.openError(nil, result: SQLITE_NOMEM, path: missing).localizedDescription
         check(bare.contains("out of memory"), "an open without a handle keeps SQLite's text (\(bare))")
+        check(!bare.contains("No such file"), "an error that is not about the file gets no file reason (\(bare))")
+
+        // The helper's startup log writes "service init failed: \(error)"
+        // (main.swift, checked below): that exact text names reason and path.
+        do {
+            _ = try RuleStore(path: base + "/blocker/FreeSnitch/freesnitch.sqlite", owner: geteuid())
+            check(false, "the store under a plain file does not open")
+        } catch {
+            let logged = "service init failed: \(error)"
+            check(logged.contains("Not a directory") && logged.contains("/blocker/FreeSnitch"),
+                  "the helper's startup log line names the reason and path (\(logged))")
+        }
 
         // A healthy store still opens.
         check(openFailure(base + "/good/FreeSnitch/freesnitch.sqlite") == nil, "a healthy store opens")

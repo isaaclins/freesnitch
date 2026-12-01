@@ -162,7 +162,9 @@ public final class RuleStore: @unchecked Sendable {
     static func openError(_ handle: OpaquePointer?, result: Int32, path: String) -> NSError {
         var reason = handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(cString: sqlite3_errstr(result))
         let code = handle.map { sqlite3_extended_errcode($0) } ?? result
-        if let cause = openFailureCause(path) { reason += " (\(cause))" }
+        // Only a refused open is about the file or folder; out of memory and
+        // the like get no file reason that would point at the wrong repair.
+        if code & 0xff == SQLITE_CANTOPEN, let cause = openFailureCause(path) { reason += " (\(cause))" }
         return NSError(domain: errorDomain, code: 1,
                        userInfo: [NSLocalizedDescriptionKey: "cannot open the rules database: \(reason), SQLite result \(code): \(path)",
                                   sqliteResultCodeKey: Int(code)])
