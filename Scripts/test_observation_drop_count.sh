@@ -48,7 +48,7 @@ struct ObservationDropHarness {
 
     static func main() {
         let interval: TimeInterval = 60
-        let start = Date(timeIntervalSince1970: 1_000_000)
+        let start: TimeInterval = 1_000_000
         let queue = FlowObservationQueue(capacity: 4)
 
         equal(queue.takeFullDropReport(now: start, minimumInterval: interval), nil,
@@ -63,9 +63,9 @@ struct ObservationDropHarness {
         // Step 2: a second overflow drained inside the window is held back.
         overflow(queue, by: 5)
         _ = queue.drain(maximum: 100)
-        equal(queue.takeFullDropReport(now: start.addingTimeInterval(10), minimumInterval: interval), nil,
+        equal(queue.takeFullDropReport(now: start + 10, minimumInterval: interval), nil,
               "an overflow inside the warning interval is not reported yet")
-        equal(queue.takeFullDropReport(now: start.addingTimeInterval(59.9), minimumInterval: interval), nil,
+        equal(queue.takeFullDropReport(now: start + 59.9, minimumInterval: interval), nil,
               "still held back just before the interval ends")
 
         // More drops while suppressed keep adding up.
@@ -73,16 +73,16 @@ struct ObservationDropHarness {
         _ = queue.drain(maximum: 100)
 
         // Step 3: after the interval the held-back drops are in the warning.
-        equal(queue.takeFullDropReport(now: start.addingTimeInterval(60), minimumInterval: interval), 7,
+        equal(queue.takeFullDropReport(now: start + 60, minimumInterval: interval), 7,
               "the next permitted warning includes every drop made while suppressed")
-        equal(queue.takeFullDropReport(now: start.addingTimeInterval(200), minimumInterval: interval), nil,
+        equal(queue.takeFullDropReport(now: start + 200, minimumInterval: interval), nil,
               "a reported count is not reported twice")
 
         // A long quiet stretch, then one drop: reported at once, since the last
         // report is older than the interval.
         overflow(queue, by: 1)
         _ = queue.drain(maximum: 100)
-        equal(queue.takeFullDropReport(now: start.addingTimeInterval(300), minimumInterval: interval), 1,
+        equal(queue.takeFullDropReport(now: start + 300, minimumInterval: interval), 1,
               "a drop after a quiet interval is reported immediately")
 
         // The ring still drops at once when full: observation never waits.

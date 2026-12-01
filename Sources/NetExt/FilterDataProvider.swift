@@ -724,7 +724,8 @@ final class FilterDataProvider: NEFilterDataProvider {
     }
 
     private func logObservationDropsIfNeeded() {
-        guard let dropped = observationQueue.takeFullDropReport(now: Date(), minimumInterval: 60) else { return }
+        guard let dropped = observationQueue.takeFullDropReport(now: ProcessInfo.processInfo.systemUptime,
+                                                                         minimumInterval: 60) else { return }
         PSLog.error(PSLog.netext,
                     "insights observation queue dropped \(dropped) full-ring observations; contention drops are immediate and uncounted")
     }
