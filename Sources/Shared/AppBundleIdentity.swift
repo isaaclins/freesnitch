@@ -98,9 +98,12 @@ public enum AppBundleIdentity {
                 return current
             }
 
-            let parent = current.deletingLastPathComponent()
-            if parent == current { return nil }
-            current = parent
+            // Stop at the root by its components: older Foundation turns "/"
+            // into "/../" instead of "/", so comparing with the parent never
+            // matched and a program outside any app looped until it was
+            // killed (seen on macOS 15).
+            if current.pathComponents.count <= 1 { return nil }
+            current = current.deletingLastPathComponent().standardizedFileURL
         }
     }
 

@@ -174,6 +174,7 @@ SWIFT
 
   swiftc \
     "$ROOT/Sources/Shared/Models.swift" \
+    "$ROOT/Sources/Shared/ConnectionHistoryHealth.swift" \
     "$ROOT/Sources/Shared/WireCodec.swift" \
     "$ROOT/Sources/Shared/PolicyEpoch.swift" \
     "$ROOT/Sources/Shared/PFHostValidator.swift" \

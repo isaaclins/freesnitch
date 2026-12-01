@@ -162,6 +162,12 @@ struct ConnectionHistoryHarness {
         let status = HelperStatus(version: "1", running: true, pfctlActive: false, dnsProxyActive: false,
                                   dnsProxyPort: 53, activeRules: 0, blockedToday: 0,
                                   connectionHistoryWriteFailure: failing)
+        // The status mapping looks for the app around this program; outside
+        // any app that search must end at the root (it looped on macOS 15).
+        check(AppBundleIdentity.containingAppURL(for: URL(fileURLWithPath: "/tmp/no-app/verify")) == nil,
+              "a program outside any app finds no app and returns")
+        check(AppBundleIdentity.containingAppURL(for: URL(fileURLWithPath: "/Applications/FreeSnitch.app/Contents/MacOS/freesnitch"))?.path
+              == "/Applications/FreeSnitch.app", "a program inside an app finds it")
         let helperReport = CLIRunner.helperReport(status)
         let helperJSON = String(data: try JSONEncoder().encode(helperReport), encoding: .utf8) ?? ""
         check(helperJSON.contains("\"connectionHistoryWriteFailure\"") && helperJSON.contains("\"failingNow\":true"),
