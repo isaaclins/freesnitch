@@ -1655,7 +1655,13 @@ public final class RuleStore: @unchecked Sendable {
     /// left to delete. A failure ends this prune quietly: the next batch of
     /// inserts schedules another, and nothing is blocked meanwhile.
     private func connectionPruneTurnLocked() {
-        let more = (try? pruneConnectionChunkLocked(now: Date())) ?? false
+        let more: Bool
+        do {
+            more = try pruneConnectionChunkLocked(now: Date())
+        } catch {
+            PSLog.error(PSLog.helper, "saved connection list prune failed: \(error: error)")
+            more = false
+        }
         if more {
             queue.async { [weak self] in self?.connectionPruneTurnLocked() }
         } else {
@@ -1717,7 +1723,7 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     /// Waits until a scheduled prune has finished, for tests.
-    public func waitForConnectionPrune() {
+    func waitForConnectionPrune() {
         while queue.sync(execute: { connectionPruneScheduled }) {
             queue.sync {}
         }
@@ -2075,10 +2081,12 @@ public final class RuleStore: @unchecked Sendable {
 
 /// How much of the saved connection list the policy database keeps (#544).
 ///
-/// The helper saves each open connection on every two-second poll, and the
-/// readers only ever ask for the newest few hundred rows (the live list asks
-/// for 500). Rows older than Insights' raw retention, or beyond the newest
-/// `maxRows`, are deleted; Insights keeps its own history and is not touched.
+/// The helper saves each open connection as a new row on every two-second
+/// poll, and the readers only ever ask for the newest few hundred rows (the
+/// live list asks for 500). Rows older than Insights' raw retention, or
+/// beyond the newest `maxRows`, are deleted. On a busy Mac the row cap is
+/// what applies, and it covers only minutes of polls: this table is a live
+/// list, not history. Insights keeps the history and is not touched.
 public struct ConnectionHistoryLimits: Sendable {
     public var maxRows: Int
     public var retention: TimeInterval
