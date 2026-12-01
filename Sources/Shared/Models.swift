@@ -442,7 +442,12 @@ public struct HelperStatus: Codable, Sendable {
     /// running flag for all four (#265). Optional so status payloads from
     /// older helpers still decode.
     public var dnsProxyFailedListeners: [DNSListenerFailure]?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil) {
+    /// Connections the helper saw but could not save since it started, so
+    /// anything that reads saved connections can say the list is not
+    /// complete (#277). Nil when every save worked, or from an older helper.
+    public var connectionHistoryWriteFailure: ConnectionHistoryWriteFailure?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil) {
+        self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.appPath = appPath
         self.dnsProxyFailedListeners = dnsProxyFailedListeners
         self.mode = mode

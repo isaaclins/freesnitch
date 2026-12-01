@@ -219,6 +219,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private var latestProcessUsage: [ProcessUsage] = []
     private var latestTrafficSample: TrafficSample?
     private var lastPFError: String?
+    private let connectionHistoryHealth = ConnectionHistoryHealth()
     private let diagnosticsLock = NSLock()
     private var mode: AppMode = .alert
     private var policyGeneration: UInt64 = 0
@@ -361,8 +362,16 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
         netmon.onConnections = { [weak self] conns in
             guard let self else { return }
+            // A failed save is counted and logged, never dropped: the
+            // command line reads only saved rows, and must be able to say
+            // they are not current (#277). The live list below still goes out.
             for c in conns {
-                try? self.store.recordConnection(c)
+                do {
+                    try self.store.recordConnection(c)
+                    self.logConnectionHistory(self.connectionHistoryHealth.recordSuccess())
+                } catch {
+                    self.logConnectionHistory(self.connectionHistoryHealth.recordFailure(error), error: error)
+                }
             }
             let named = self.recentNames.annotate(conns)
             self.broadcast { c in
@@ -853,7 +862,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             policyGeneration: policy.generation,
             installedVersion: Self.installedVersion,
             appPath: AppBundleIdentity.runningAppPath,
-            dnsProxyFailedListeners: dnsState.failed
+            dnsProxyFailedListeners: dnsState.failed,
+            connectionHistoryWriteFailure: connectionHistoryHealth.snapshot()
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1094,6 +1104,22 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     func stopMonitoring(reply: @escaping (Bool, String?) -> Void) {
         dns.stop(); netmon.stop(); reply(true, nil)
+    }
+
+    /// One log line when saving starts failing and one when it works again,
+    /// not one per connection.
+    private func logConnectionHistory(_ transition: ConnectionHistoryHealth.Transition, error: Error? = nil) {
+        switch transition {
+        case .none:
+            break
+        case .startedFailing:
+            PSLog.error(PSLog.helper,
+                        "connections could not be saved: \(error?.localizedDescription ?? "unknown error"); "
+                        + "the live list still updates, saved history and the command line fall behind")
+        case .recovered(let unsaved):
+            PSLog.notice(PSLog.helper,
+                         "connections are saved again; \(unsaved) connections since the helper started were not saved")
+        }
     }
 
     func currentConnections(reply: @escaping (Data) -> Void) {

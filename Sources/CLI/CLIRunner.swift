@@ -374,9 +374,10 @@ final class CLIRunner {
 
     private func connections(_ limit: Int) async throws -> CommandResult {
         let helper = CLIHelperClient()
-        _ = try await helper.prepare()
+        let status = try await helper.prepare()
         let values = Array(try await helper.connections().prefix(limit))
-        let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values)
+        let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
+                                       warning: status.connectionHistoryWriteFailure?.warning)
         return CommandResult(data: report, human: humanConnections(report))
     }
 
@@ -401,26 +402,29 @@ final class CLIRunner {
 
     private func summary(_ limit: Int) async throws -> CommandResult {
         let helper = CLIHelperClient()
-        _ = try await helper.prepare()
+        let status = try await helper.prepare()
         let connections = try await helper.connections()
         let usage = try await helper.processUsage()
-        let report = aggregate(connections: connections, usage: usage, limit: limit)
+        var report = aggregate(connections: connections, usage: usage, limit: limit)
+        report.warning = status.connectionHistoryWriteFailure?.warning
         return CommandResult(data: report, human: humanSummary(report))
     }
 
     private func blocked(_ limit: Int) async throws -> CommandResult {
         let helper = CLIHelperClient()
-        _ = try await helper.prepare()
+        let status = try await helper.prepare()
         let values = Array(try await helper.recentBlocked(limit: limit).prefix(limit))
-        let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values)
+        let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
+                                       warning: status.connectionHistoryWriteFailure?.warning)
         return CommandResult(data: report, human: humanConnections(report, title: "Recently Blocked"))
     }
 
     private func denied(_ limit: Int) async throws -> CommandResult {
         let helper = CLIHelperClient()
-        _ = try await helper.prepare()
+        let status = try await helper.prepare()
         let values = Array(try await helper.recentDenied(limit: limit).prefix(limit))
-        let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values)
+        let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
+                                       warning: status.connectionHistoryWriteFailure?.warning)
         return CommandResult(data: report, human: humanConnections(report, title: "Recently Denied"))
     }
 
@@ -791,7 +795,8 @@ final class CLIRunner {
                      dnsProxySummary: status.dnsProxySummary,
                      activeRules: status.activeRules,
                      blockedToday: status.blockedToday,
-                     policyGeneration: status.policyGeneration)
+                     policyGeneration: status.policyGeneration,
+                     connectionHistoryWriteFailure: status.connectionHistoryWriteFailure)
     }
 
     private func filterRules(_ rules: [Rule], options: RulesListOptions) -> [Rule] {
@@ -1036,6 +1041,7 @@ final class CLIRunner {
           PF anchor: \(humanBool(report.helper.pfctlActive))
           DNS proxy on port \(report.helper.dnsProxyPort): \(report.helper.dnsProxySummary)
           DoH upstream: \(report.dohUpstream)
+          Connection history: \(report.helper.connectionHistoryWriteFailure.map { $0.warning } ?? "saving")
           Extension approval: \(report.extensionStatus.approval)
           Extension XPC running: \(report.extensionStatus.running)
           Filter configuration: \(report.extensionStatus.filterConfiguration) (enabled \(report.extensionStatus.filterEnabled))
@@ -1072,8 +1078,10 @@ final class CLIRunner {
     }
 
     private func humanConnections(_ report: ConnectionsReport, title: String = "Connections") -> String {
-        if report.connections.isEmpty { return "\(title): none." }
-        return "\(title) (\(report.returned), limit \(report.requestedLimit))\n" + report.connections.map { connection in
+        // The warning goes first, so an old or empty list is never read as current (#277).
+        let warning = report.warning.map { "Warning: \($0)\n" } ?? ""
+        if report.connections.isEmpty { return warning + "\(title): none." }
+        return warning + "\(title) (\(report.returned), limit \(report.requestedLimit))\n" + report.connections.map { connection in
             let destination = connection.remoteHost.isEmpty ? connection.remoteIP : connection.remoteHost
             return "  \(connection.processName) [pid \(connection.pid)] -> \(destination):\(connection.remotePort) \(connection.status.rawValue) in=\(connection.bytesIn) out=\(connection.bytesOut)"
         }.joined(separator: "\n")
@@ -1093,7 +1101,7 @@ final class CLIRunner {
         let processes = report.topProcesses.map { "  \($0.name): \($0.totalBytes) bytes" }.joined(separator: "\n")
         let domains = report.topDomains.map { "  \($0.domain): \($0.totalBytes) bytes" }.joined(separator: "\n")
         let countries = report.topCountries.map { "  \($0.country) (\($0.countryCode)): \($0.totalBytes) bytes" }.joined(separator: "\n")
-        return "Top processes\n\(processes.isEmpty ? "  none" : processes)\n\nTop domains\n\(domains.isEmpty ? "  none" : domains)\n\nTop countries\n\(countries.isEmpty ? "  none" : countries)\n\n\(report.countryData)"
+        return (report.warning.map { "Warning: \($0)\n\n" } ?? "") + "Top processes\n\(processes.isEmpty ? "  none" : processes)\n\nTop domains\n\(domains.isEmpty ? "  none" : domains)\n\nTop countries\n\(countries.isEmpty ? "  none" : countries)\n\n\(report.countryData)"
     }
 
     /// Blocklists are enforced only by the helper's DNS proxy, so a list that
