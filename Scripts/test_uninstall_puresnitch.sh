@@ -27,6 +27,9 @@ LABEL="io.isaaclins.puresnitch.helper"
 RUN_STATUS=0
 RUN_OUTPUT=""
 CASE_ROOT=""
+SCRIPT_ARGS=()
+# A case can lay out its fake home before the script runs.
+prepare_home() { :; }
 run_case() {
   local name="$1"; shift
   local dir="$WORK/$name"
@@ -75,6 +78,7 @@ printf 'At this time, this tool cannot be used if System Integrity Protection is
 exit 1
 STUB
   chmod +x "$dir/stubs/launchctl" "$dir/stubs/systemextensionsctl"
+  prepare_home "$dir/home" "$dir"
 
   export STUB_LOG="$dir/stub.log"
   : >"$STUB_LOG"
@@ -85,7 +89,7 @@ STUB
     PURESNITCH_UNINSTALL_TEST_ROOT="$CASE_ROOT" \
     PURESNITCH_LAUNCHCTL="$dir/stubs/launchctl" \
     PURESNITCH_SYSTEMEXTENSIONSCTL="$dir/stubs/systemextensionsctl" \
-    bash "$UNINSTALL" 2>&1)"
+    bash "$UNINSTALL" ${SCRIPT_ARGS[@]+"${SCRIPT_ARGS[@]}"} 2>&1)"
   RUN_STATUS=$?
   set -e
 }
@@ -141,8 +145,108 @@ expect_removed "normal uninstall"
 run_case slow-bootout FAKE_BOOTOUT_STATUS=0 "FAKE_PRINT=loaded loaded absent"
 expect_removed "bootout that takes a moment"
 
+# 7-11. #275: --remove-user-data deletes as root, and the folders between
+# HOME and the legacy data belong to the user. A symlink on the way must not
+# send the deletion outside the home.
+SUPPORT_REL="Library/Application Support/PureSnitch"
+GROUP_REL="Library/Group Containers/BHAF4L4726.io.isaaclins.puresnitch"
+make_legacy_data() {
+  mkdir -p "$1/$SUPPORT_REL" "$1/$GROUP_REL"
+  : >"$1/$SUPPORT_REL/rules.json"
+  : >"$1/$GROUP_REL/state.json"
+}
+SCRIPT_ARGS=(--remove-user-data)
+
+# 7. Both legacy folders are real folders in the home: both are removed.
+prepare_home() { make_legacy_data "$1"; }
+run_case user-data-normal FAKE_BOOTOUT_STATUS=0 FAKE_PRINT=absent
+expect_removed "user data removal"
+[[ ! -e "$WORK/user-data-normal/home/$SUPPORT_REL" ]] || fail "user data: Application Support/PureSnitch was kept"
+[[ ! -e "$WORK/user-data-normal/home/$GROUP_REL" ]] || fail "user data: the old app group was kept"
+
+# 8. The issue's case: ~/Library is a symlink to a folder outside the home
+#    that has a matching legacy leaf. Nothing outside the home is deleted.
+prepare_home() {
+  make_legacy_data "$2/outside"
+  ln -s "$2/outside/Library" "$1/Library"
+}
+run_case user-data-symlinked-library FAKE_BOOTOUT_STATUS=0 FAKE_PRINT=absent
+(( RUN_STATUS != 0 )) || fail "symlinked Library: the script exited 0"
+[[ -e "$WORK/user-data-symlinked-library/outside/$SUPPORT_REL/rules.json" ]] \
+  || fail "symlinked Library: data outside the home was deleted"
+[[ -e "$WORK/user-data-symlinked-library/outside/$GROUP_REL/state.json" ]] \
+  || fail "symlinked Library: the app group outside the home was deleted"
+[[ "$RUN_OUTPUT" == *"is a symlink"* || "$RUN_OUTPUT" == *"outside"* ]] \
+  || fail "symlinked Library: it did not say why: $RUN_OUTPUT"
+
+# 9. Only Group Containers is a symlink. The refusal comes before anything is
+#    removed, so the real Application Support data is not half deleted either.
+prepare_home() {
+  make_legacy_data "$1"
+  make_legacy_data "$2/outside"
+  rm -rf "$1/Library/Group Containers"
+  ln -s "$2/outside/Library/Group Containers" "$1/Library/Group Containers"
+}
+run_case user-data-symlinked-group FAKE_BOOTOUT_STATUS=0 FAKE_PRINT=absent
+(( RUN_STATUS != 0 )) || fail "symlinked Group Containers: the script exited 0"
+[[ -e "$WORK/user-data-symlinked-group/outside/$GROUP_REL/state.json" ]] \
+  || fail "symlinked Group Containers: the app group outside the home was deleted"
+[[ -e "$WORK/user-data-symlinked-group/home/$SUPPORT_REL/rules.json" ]] \
+  || fail "symlinked Group Containers: Application Support was removed before the refusal"
+
+# 10. The legacy folder itself is a symlink to a folder outside the home.
+prepare_home() {
+  make_legacy_data "$1"
+  make_legacy_data "$2/outside"
+  rm -rf "${1:?}/$SUPPORT_REL"
+  ln -s "$2/outside/$SUPPORT_REL" "$1/$SUPPORT_REL"
+}
+run_case user-data-symlinked-leaf FAKE_BOOTOUT_STATUS=0 FAKE_PRINT=absent
+(( RUN_STATUS != 0 )) || fail "symlinked leaf: the script exited 0"
+[[ -e "$WORK/user-data-symlinked-leaf/outside/$SUPPORT_REL/rules.json" ]] \
+  || fail "symlinked leaf: data outside the home was deleted"
+
+# 11. HOME itself is reached through a symlink (like /var -> /private/var).
+#    Everything below it is real, so the data is still removed.
+prepare_home() { make_legacy_data "$1"; }
+run_case user-data-home-link-target FAKE_BOOTOUT_STATUS=0 FAKE_PRINT=absent
+ln -s "$WORK/user-data-home-link-target/home" "$WORK/home-link"
+make_legacy_data "$WORK/user-data-home-link-target/home"
+set +e
+RUN_OUTPUT="$(HOME="$WORK/home-link" STUB_LOG="$WORK/home-link.log" \
+  PURESNITCH_UNINSTALL_TEST_ROOT="$CASE_ROOT" \
+  PURESNITCH_LAUNCHCTL="$WORK/user-data-home-link-target/stubs/launchctl" \
+  PURESNITCH_SYSTEMEXTENSIONSCTL="$WORK/user-data-home-link-target/stubs/systemextensionsctl" \
+  FAKE_PRINT=absent bash "$UNINSTALL" --remove-user-data 2>&1)"
+RUN_STATUS=$?
+set -e
+(( RUN_STATUS == 0 )) || fail "symlinked HOME: exited $RUN_STATUS: $RUN_OUTPUT"
+[[ ! -e "$WORK/user-data-home-link-target/home/$SUPPORT_REL" ]] || fail "symlinked HOME: the legacy data was kept"
+
+# 12. A home folder whose name has a | in it is checked like any other: the
+#     symlinked Group Containers is refused before Application Support goes.
+mkdir -p "$WORK/pipe/a|b" "$WORK/pipe/outside"
+make_legacy_data "$WORK/pipe/a|b"
+make_legacy_data "$WORK/pipe/outside"
+rm -rf "$WORK/pipe/a|b/Library/Group Containers"
+ln -s "$WORK/pipe/outside/Library/Group Containers" "$WORK/pipe/a|b/Library/Group Containers"
+set +e
+RUN_OUTPUT="$(HOME="$WORK/pipe/a|b" STUB_LOG="$WORK/pipe.log" \
+  PURESNITCH_UNINSTALL_TEST_ROOT="$CASE_ROOT" \
+  PURESNITCH_LAUNCHCTL="$WORK/user-data-home-link-target/stubs/launchctl" \
+  PURESNITCH_SYSTEMEXTENSIONSCTL="$WORK/user-data-home-link-target/stubs/systemextensionsctl" \
+  FAKE_PRINT=absent bash "$UNINSTALL" --remove-user-data 2>&1)"
+RUN_STATUS=$?
+set -e
+(( RUN_STATUS != 0 )) || fail "HOME with |: the script exited 0"
+[[ -e "$WORK/pipe/a|b/$SUPPORT_REL/rules.json" ]] || fail "HOME with |: Application Support was removed before the refusal"
+[[ -e "$WORK/pipe/outside/$GROUP_REL/state.json" ]] || fail "HOME with |: the app group outside the home was deleted"
+
+SCRIPT_ARGS=()
+prepare_home() { :; }
+
 if (( failures > 0 )); then
   printf 'uninstall_puresnitch: %d check(s) failed\n' "$failures" >&2
   exit 1
 fi
-printf 'uninstall_puresnitch: PASS: the plist and app are only removed once launchd confirms the old helper is gone\n'
+printf 'uninstall_puresnitch: PASS: the plist and app are only removed once launchd confirms the old helper is gone, and legacy user data is never removed through a symlink out of the home\n'
