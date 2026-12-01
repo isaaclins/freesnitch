@@ -216,8 +216,11 @@ struct Verify {
         expect(BlocklistManager.DomainRefreshResult(failedLists: ["Gamma"], unsavedLists: ["Delta"]).failureMessage
                    == "Could not download Gamma. Downloaded Delta but could not save it. Their last saved entries are still blocked.",
                "a failed download and a failed save must both be named")
+        expect(BlocklistManager.DomainRefreshResult(failedLists: [], unsavedLists: ["Beta", "Alpha"]).failureMessage
+                   == "Downloaded Alpha, Beta but could not save them. Their last saved entries are still blocked.",
+               "several unsaved lists must read as plural")
         // The held lock stops every list's save, not only Delta's.
-        expect(result.failureMessage?.contains("but could not save it.") == true
+        expect(result.failureMessage?.contains("but could not save them.") == true
                    && result.failureMessage?.hasSuffix("Their last saved entries are still blocked.") == true,
                "the message must say the save failed, got \(result.failureMessage ?? "nil")")
         expect(store.blocklist(id: delta.id)?.entryCount == 1, "an unsaved download must leave the saved count as it was")

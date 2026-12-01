@@ -164,7 +164,10 @@ final class BlocklistManager: @unchecked Sendable {
                 parts.append("Could not download \(failedLists.sorted().joined(separator: ", ")).")
             }
             if !unsavedLists.isEmpty {
-                parts.append("Downloaded \(unsavedLists.sorted().joined(separator: ", ")) but could not save it.")
+                let names = unsavedLists.sorted().joined(separator: ", ")
+                parts.append(unsavedLists.count == 1
+                    ? "Downloaded \(names) but could not save it."
+                    : "Downloaded \(names) but could not save them.")
             }
             let count = failedLists.count + unsavedLists.count
             parts.append(count == 1
