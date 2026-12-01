@@ -6407,12 +6407,12 @@
         }
       }
     },
-    "FreeSnitch isn’t filtering anything, and everything not listed here is removed." : {
+    "FreeSnitch isn’t filtering anything, and everything else you asked to remove is gone." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch ничего не фильтрует, а всё, что здесь не перечислено, удалено."
+            "value" : "FreeSnitch ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
           }
         }
       }

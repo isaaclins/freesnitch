@@ -495,7 +495,7 @@ struct UninstallFlowSheet: View {
         } else {
             failureHeadline(String(localized: "FreeSnitch couldn’t delete some of its files"))
         }
-        Text("FreeSnitch isn’t filtering anything, and everything not listed here is removed.")
+        Text("FreeSnitch isn’t filtering anything, and everything else you asked to remove is gone.")
             .fixedSize(horizontal: false, vertical: true)
         if let reason = leftovers.helper {
             Text("To remove the background helper, open Login Items & Extensions in System Settings and turn FreeSnitch off under “Allow in the Background”.")
