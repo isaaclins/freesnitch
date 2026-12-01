@@ -114,12 +114,44 @@ report_path() {
   fi
 }
 
+# The legacy user-data paths are built from HOME, and the folders between HOME
+# and each leaf belong to the user, so one of them can be a symlink to a
+# folder outside the home (#275). Deleting through it as root would remove
+# whatever it points to. The parent is resolved to its real location and must
+# be exactly where it would be inside the real home; the leaf itself must not
+# be a symlink either. The removal then uses the resolved path, never the
+# literal one, so it deletes only what was checked.
+LEGACY_REMOVAL_PATH=""
+resolve_home_child() {
+  local path="$1" relative_parent="$2"
+  local parent home_real parent_real leaf
+  LEGACY_REMOVAL_PATH=""
+  parent="${path%/*}"
+  leaf="${path##*/}"
+  [[ "$parent" == "${HOME}${relative_parent}" && -n "$leaf" && "$leaf" != "." && "$leaf" != ".." ]] \
+    || die "refusing to operate on an unexpected path: $path"
+  home_real="$(cd -P -- "$HOME" 2>/dev/null && pwd -P)" \
+    || die "could not resolve the home folder $HOME, so $path was left in place"
+  [[ "$home_real" == /* && "$home_real" != "/" ]] \
+    || die "the home folder $HOME resolves to $home_real, so $path was left in place"
+  parent_real="$(cd -P -- "$parent" 2>/dev/null && pwd -P)" \
+    || die "could not resolve $parent, so $path was left in place"
+  if [[ "$parent_real" != "${home_real}${relative_parent}" ]]; then
+    die "refusing to remove $path: $parent resolves to $parent_real, outside ${home_real}${relative_parent}. A folder on the way is a symlink; the legacy data was left in place."
+  fi
+  if [[ -L "$parent_real/$leaf" ]]; then
+    die "refusing to remove $path: it is a symlink. Remove the link yourself if you do not need it; nothing was deleted."
+  fi
+  LEGACY_REMOVAL_PATH="$parent_real/$leaf"
+}
+
 remove_directory() {
-  local path="$1"
+  local path="$1" relative_parent="$2"
   assert_old_path "$path"
   if [[ -e "$path" || -L "$path" ]]; then
+    resolve_home_child "$path" "$relative_parent"
     printf 'Removing legacy directory %s\n' "$path"
-    run_privileged rm -rf -- "$path"
+    run_privileged rm -rf -- "$LEGACY_REMOVAL_PATH"
   else
     printf 'Legacy directory already absent: %s\n' "$path"
   fi
@@ -214,8 +246,15 @@ fi
 report_path "$OLD_USER_SUPPORT"
 report_path "$OLD_APP_GROUP_PATH"
 if (( remove_user_data == 1 )); then
-  remove_directory "$OLD_USER_SUPPORT"
-  remove_directory "$OLD_APP_GROUP_PATH"
+  # Both paths are checked before either is removed, so a refusal never
+  # leaves the legacy data half deleted.
+  for legacy in "$OLD_USER_SUPPORT|/Library/Application Support" "$OLD_APP_GROUP_PATH|/Library/Group Containers"; do
+    if [[ -e "${legacy%%|*}" || -L "${legacy%%|*}" ]]; then
+      resolve_home_child "${legacy%%|*}" "${legacy#*|}"
+    fi
+  done
+  remove_directory "$OLD_USER_SUPPORT" "/Library/Application Support"
+  remove_directory "$OLD_APP_GROUP_PATH" "/Library/Group Containers"
 else
   printf 'Leaving legacy user data untouched. Pass --remove-user-data to remove only the two reported paths.\n'
 fi
