@@ -8,6 +8,14 @@ final class PFManager: @unchecked Sendable {
     private let pfConfPath: String
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.pf")
     private var loaded = false
+    /// True after a helper start could not confirm that the anchor a previous
+    /// helper left in the kernel is empty (#510). Those old rules may still
+    /// block, so status reports pf as active, but nothing new is loaded on
+    /// account of it: `loaded` stays false, so rule edits, feed refreshes and
+    /// expiry renders keep skipping the anchor. A later install or a turn-off
+    /// that empties the anchor clears it. Written under `applyLock`, read and
+    /// written under `stateLock`, so status never waits on a pfctl call.
+    private var leftoverMayBeActive = false
 
     /// The pf table the address feeds are rendered into. It is a table rather
     /// than one rule per entry, so a feed of a hundred thousand networks stays
@@ -66,6 +74,7 @@ final class PFManager: @unchecked Sendable {
         // the feed rather than leaving enforcement in a half-applied state.
         try writeAndLoad(rules: rules)
         loaded = true
+        setLeftoverMayBeActive(false)
     }
 
     /// Turns enforcement off. Throws when FreeSnitch cannot confirm the kernel
@@ -87,11 +96,17 @@ final class PFManager: @unchecked Sendable {
     /// #189). Clearing them fails open: the app turns enforcement back on with
     /// the current rules as soon as it reconnects. Throws when the kernel
     /// anchor could not be confirmed empty: no client is connected yet to hear
-    /// a warning, so the helper reports it in its status instead.
+    /// a warning, so the helper reports it in its status instead, and pf keeps
+    /// reading as active until a turn-off or install settles the anchor
+    /// (issue #510). The anchor is not marked loaded, so no rules are loaded
+    /// just because the cleanup failed.
     func clearLeftoverAnchor() throws {
         applyLock.lock()
         defer { applyLock.unlock() }
-        if let error = unloadLocked() { throw error }
+        if let error = unloadLocked() {
+            setLeftoverMayBeActive(true)
+            throw error
+        }
     }
 
     /// Empties the anchor in the kernel and in the file pf.conf loads it from.
@@ -130,6 +145,7 @@ final class PFManager: @unchecked Sendable {
         expiryTimer?.cancel()
         expiryTimer = nil
         loaded = false
+        setLeftoverMayBeActive(false)
         return nil
     }
 
@@ -137,6 +153,21 @@ final class PFManager: @unchecked Sendable {
     static let emptyAnchor = "# FreeSnitch pf anchor - enforcement is off, so it holds no rules.\n"
 
     var isLoaded: Bool { loaded }
+
+    /// What status reports as pf enforcement: the anchor this helper loaded,
+    /// or rules a previous helper left that a start could not confirm gone
+    /// (issue #510). Only for reporting; loading decisions use `isLoaded`.
+    var mayBeEnforcing: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return loaded || leftoverMayBeActive
+    }
+
+    private func setLeftoverMayBeActive(_ value: Bool) {
+        stateLock.lock()
+        leftoverMayBeActive = value
+        stateLock.unlock()
+    }
 
     var isIPBlocklistRefused: Bool {
         stateLock.lock()

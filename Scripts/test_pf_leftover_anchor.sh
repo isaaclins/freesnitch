@@ -19,6 +19,10 @@
 #      block (#211). Either one succeeding is enough to call the anchor empty.
 #   6. The GUI toggle and the CLI read enforcement as on while either the pf
 #      anchor or the DNS proxy is active (#211).
+#   7. A helper start that cannot confirm the leftover anchor is empty keeps
+#      reporting pf as active, without marking the anchor loaded: rule edits
+#      and feed refreshes load nothing because of it, and only a turn-off that
+#      empties the anchor or a real install settles it (#510).
 #
 # Nothing here touches the real pf or /etc: PFManager is pointed at a scratch
 # anchor file and a stub pfctl that only logs its arguments, and install() is
@@ -141,6 +145,57 @@ struct Verify {
         checks.expect(pfctlCalls().contains("-a puresnitch -f /dev/null"),
                       "a helper start with a failed flush did not load the empty rule set")
 
+        // A helper start whose cleanup cannot confirm the leftover anchor is
+        // empty (#510): pf keeps reading as active, but nothing is loaded on
+        // account of it, so the start still fails open.
+        let startFlushCall = "-a puresnitch -F all"
+        let startEmptyLoadCall = "-a puresnitch -f /dev/null"
+        let startFailArgs = env["PF_STUB_FAIL_ARGS"]!
+        try reset()
+        try "\(startFlushCall)\n\(startEmptyLoadCall)\n"
+            .write(toFile: startFailArgs, atomically: true, encoding: .utf8)
+        let stuckStart = PFManager(anchorPath: anchor, pfctl: stub)
+        var stuckStartError: Error?
+        do { try stuckStart.clearLeftoverAnchor() } catch { stuckStartError = error }
+        try "".write(toFile: startFailArgs, atomically: true, encoding: .utf8)
+        checks.expect(stuckStartError?.localizedDescription.contains("may still be active") == true,
+                      "a helper start with a stuck anchor did not say the old rules may still be active")
+        checks.expect(stuckStart.mayBeEnforcing,
+                      "a helper start with a stuck anchor reports pf as inactive while the old rules may block")
+        checks.expect(!stuckStart.isLoaded,
+                      "a failed cleanup at helper start marked the anchor loaded, so edits would load new rules")
+        try "".write(toFile: log, atomically: true, encoding: .utf8)
+        checks.expect(try !stuckStart.applyRules([deny]),
+                      "a rule edit after a failed cleanup at helper start loaded rules into pf")
+        try stuckStart.setIPBlocklist(.empty)
+        checks.expect(!pfctlCalls().contains("-f \(anchor)"),
+                      "a failed cleanup at helper start led to an anchor load: \(pfctlCalls())")
+        checks.expect(anchorFile() == PFManager.emptyAnchor,
+                      "a failed cleanup at helper start let rules back into the anchor file")
+        checks.expect(stuckStart.mayBeEnforcing, "a rule edit cleared the stuck-anchor report")
+        // A turn-off that works settles it.
+        try stuckStart.uninstall()
+        checks.expect(!stuckStart.mayBeEnforcing, "a turn-off that emptied the anchor still reports pf as active")
+        // So does turning enforcement on, which loads the current rules.
+        let startConf = (work as NSString).appendingPathComponent("pf-start.conf")
+        try "anchor \"puresnitch\"\nload anchor \"puresnitch\" from \"\(anchor)\"\n"
+            .write(toFile: startConf, atomically: true, encoding: .utf8)
+        try reset()
+        try "\(startFlushCall)\n\(startEmptyLoadCall)\n"
+            .write(toFile: startFailArgs, atomically: true, encoding: .utf8)
+        let stuckThenOn = PFManager(anchorPath: anchor, pfctl: stub, pfConfPath: startConf)
+        do { try stuckThenOn.clearLeftoverAnchor() } catch {}
+        try "".write(toFile: startFailArgs, atomically: true, encoding: .utf8)
+        try stuckThenOn.install(rules: [deny])
+        try stuckThenOn.uninstall()
+        checks.expect(!stuckThenOn.mayBeEnforcing,
+                      "turning enforcement on and off after a stuck start still reports pf as active")
+        // A start that clears the anchor reports nothing active.
+        try reset()
+        let cleanStart = PFManager(anchorPath: anchor, pfctl: stub)
+        try cleanStart.clearLeftoverAnchor()
+        checks.expect(!cleanStart.mayBeEnforcing, "a clean helper start reports pf as active")
+
         // Turning enforcement off with the kernel anchor stuck (#211). The
         // scratch pf.conf already names the anchor, so install() leaves it
         // alone and only the stub pfctl is called.
@@ -223,6 +278,11 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
 
 mkdir -p "$TMP/work"
 PF_WORK="$TMP/work" PF_STUB="$TMP/pfctl" PF_STUB_LOG="$TMP/pfctl.log" PF_STUB_FAIL="$TMP/pfctl.fail" PF_STUB_FAIL_ARGS="$TMP/pfctl.fail-args" "$TMP/run"
+
+# Status must report pf from the property that includes a stuck leftover
+# anchor, or the toggle and CLI read off while old rules may block (#510).
+grep -q 'pfctlActive: pf.mayBeEnforcing' "$ROOT/Sources/Helper/HelperService.swift" \
+  || { printf 'pf leftover harness: FAIL: helper status does not report pf from PFManager.mayBeEnforcing\n' >&2; exit 1; }
 
 # The toggle must take its state from that same property, or the GUI can read
 # off while pf still blocks (#211).

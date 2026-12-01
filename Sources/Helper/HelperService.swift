@@ -858,7 +858,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         let s = HelperStatus(
             version: Self.runningVersion,
             running: netmon.isRunning,
-            pfctlActive: pf.isLoaded,
+            pfctlActive: pf.mayBeEnforcing,
             pfctlError: pfctlError,
             dnsProxyActive: dnsState.running,
             dnsProxyPort: Int(dns.port),
