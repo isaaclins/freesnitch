@@ -812,34 +812,18 @@ final class HelperClient: NSObject, ObservableObject {
     /// connection or a helper silent for 10 seconds now ends it as unconfirmed.
     func setInsightsRecordingEnabled(_ enabled: Bool,
                                      completion: @MainActor @escaping (InsightsRecordingChangeResult) -> Void) {
-        let lock = NSLock()
-        var finished = false
-        var timeoutWork: DispatchWorkItem?
-        let finish: (InsightsRecordingChangeResult) -> Void = { result in
-            lock.lock()
-            guard !finished else {
-                lock.unlock()
-                return
-            }
-            finished = true
-            lock.unlock()
-            timeoutWork?.cancel()
+        let connection = self.connection
+        InsightsRecordingRequest.run(send: { transportFailed, reply in
+            guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
+                transportFailed(error.sentence)
+            }) as? HelperProtocol else { return false }
+            proxy.setInsightsRecordingEnabled(enabled, reply: reply)
+            return true
+        }, schedule: { seconds, fire in
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: fire)
+        }, completion: { result in
             Task { @MainActor in completion(result) }
-        }
-        guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
-            finish(.unconfirmed(String(localized: "The connection to the FreeSnitch helper dropped before it answered: \(error.sentence)")))
-        }) as? HelperProtocol else {
-            completion(.refused(String(localized: "The FreeSnitch helper is not connected.")))
-            return
-        }
-        let work = DispatchWorkItem {
-            finish(.unconfirmed(String(localized: "The FreeSnitch helper did not answer within 10 seconds.")))
-        }
-        timeoutWork = work
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: work)
-        proxy.setInsightsRecordingEnabled(enabled) { ok, message in
-            finish(ok ? .applied : .refused(message ?? String(localized: "The helper refused the recording change.")))
-        }
+        })
     }
 
     /// Bounded Insights read. The request is encoded through the shared wire

@@ -41,26 +41,80 @@ struct InsightsRecordingSwitch: Equatable {
         return id
     }
 
-    /// Ends the change `id`. Returns false for an answer to a change that is
-    /// no longer the one waiting.
-    @discardableResult
-    mutating func finish(_ id: UUID, _ result: InsightsRecordingChangeResult) -> Bool {
-        guard requestID == id else { return false }
-        switch result {
-        case .applied:
-            confirmed = requested
-        case .refused:
-            break
-        case .unconfirmed:
-            confirmed = nil
-        }
+    /// What the page does once a change has ended.
+    enum Followup: Equatable {
+        /// Applied: reload the page.
+        case reload
+        /// Refused: say why; the switch is back on the helper's last value.
+        case notice(String)
+        /// Unconfirmed: say so, and ask the helper for the setting again.
+        case noticeAndReread(String)
+    }
+
+    /// Ends the change `id`. Returns nil for an answer to a change that is no
+    /// longer the one waiting, which changes nothing.
+    mutating func finish(_ id: UUID, _ result: InsightsRecordingChangeResult) -> Followup? {
+        guard requestID == id, let asked = requested else { return nil }
         requestID = nil
         requested = nil
-        return true
+        switch result {
+        case .applied:
+            confirmed = asked
+            return .reload
+        case .refused(let message):
+            return .notice(message)
+        case .unconfirmed(let reason):
+            confirmed = nil
+            return .noticeAndReread(asked
+                ? String(localized: "Could not confirm that recording was turned on. \(reason) The switch shows what the helper reports.")
+                : String(localized: "Could not confirm that recording was turned off. \(reason) The switch shows what the helper reports."))
+        }
     }
 
     /// The value from a helper report, or nil when the report failed.
     mutating func helperReported(_ value: Bool?) {
         confirmed = value
+    }
+}
+
+/// One recording change sent to the helper, ended exactly once (#285): by the
+/// helper's reply, by the connection's error, or by the deadline, whichever
+/// comes first. The transport and the clock are passed in, so the lost-reply
+/// and silent-helper cases run in a test without XPC.
+enum InsightsRecordingRequest {
+    static let deadlineSeconds: TimeInterval = 10
+
+    /// `send` hands the request to the helper and returns false when there is
+    /// no connection to send it on. It gets a closure for a transport error
+    /// (with its reason) and one for the helper's reply. `schedule` runs its
+    /// closure after the given number of seconds.
+    static func run(send: (_ transportFailed: @escaping (String) -> Void,
+                           _ reply: @escaping (Bool, String?) -> Void) -> Bool,
+                    schedule: (TimeInterval, @escaping () -> Void) -> Void,
+                    completion: @escaping (InsightsRecordingChangeResult) -> Void) {
+        let lock = NSLock()
+        var finished = false
+        let finish: (InsightsRecordingChangeResult) -> Void = { result in
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            lock.unlock()
+            completion(result)
+        }
+        let sent = send({ reason in
+            finish(.unconfirmed(String(localized: "The connection to the FreeSnitch helper dropped before it answered: \(reason)")))
+        }, { ok, message in
+            finish(ok ? .applied : .refused(message ?? String(localized: "The helper refused the recording change.")))
+        })
+        guard sent else {
+            finish(.refused(String(localized: "The FreeSnitch helper is not connected.")))
+            return
+        }
+        schedule(deadlineSeconds) {
+            finish(.unconfirmed(String(localized: "The FreeSnitch helper did not answer within 10 seconds.")))
+        }
     }
 }

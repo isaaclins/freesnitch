@@ -1481,17 +1481,15 @@ final class InsightsViewModel: ObservableObject {
         guard let helper = state?.helper, let id = recordingSwitch.begin(enabled) else { return }
         syncRecording()
         helper.setInsightsRecordingEnabled(enabled) { [weak self] result in
-            guard let self, self.recordingSwitch.finish(id, result) else { return }
+            guard let self, let followup = self.recordingSwitch.finish(id, result) else { return }
             self.syncRecording()
-            switch result {
-            case .applied:
+            switch followup {
+            case .reload:
                 self.reload()
-            case .refused(let message):
+            case .notice(let message):
                 self.errorMessage = message
-            case .unconfirmed(let reason):
-                self.errorMessage = enabled
-                    ? String(localized: "Could not confirm that recording was turned on. \(reason) The switch shows what the helper reports.")
-                    : String(localized: "Could not confirm that recording was turned off. \(reason) The switch shows what the helper reports.")
+            case .noticeAndReread(let message):
+                self.errorMessage = message
                 self.refreshRecordingSetting()
             }
         }
