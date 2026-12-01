@@ -68,6 +68,9 @@ final class AppState: ObservableObject {
     @Published var dnsProxyPort: Int = Int(AppConstants.dnsProxyPort)
     /// Why pf is not loaded, when the helper knows.
     @Published var pfctlFailure: String?
+    /// The pf anchor holds the rules but the running ruleset only attaches it
+    /// after the next restart (#485).
+    @Published var pfAnchorWaitsForRestart = false
     /// Why the last mode change did not take, shown next to the picker.
     @Published var modeChangeFailure: String?
     @Published var logs: [LogEntry] = []
@@ -227,6 +230,7 @@ final class AppState: ObservableObject {
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
         pfctlFailure = status.pfctlError
+        pfAnchorWaitsForRestart = status.pfAnchorWaitsForRestart
         guard !enforcementChangePending else { return }
         let live = status.enforcementActive
         guard live != enforcementEnabled else { return }

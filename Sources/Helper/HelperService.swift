@@ -853,7 +853,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             policyGeneration: policy.generation,
             installedVersion: Self.installedVersion,
             appPath: AppBundleIdentity.runningAppPath,
-            dnsProxyFailedListeners: dnsState.failed
+            dnsProxyFailedListeners: dnsState.failed,
+            pfAnchorAttached: pf.isAnchorAttached
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }

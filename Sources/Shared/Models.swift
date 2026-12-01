@@ -442,7 +442,15 @@ public struct HelperStatus: Codable, Sendable {
     /// running flag for all four (#265). Optional so status payloads from
     /// older helpers still decode.
     public var dnsProxyFailedListeners: [DNSListenerFailure]?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil) {
+    /// Whether the running pf ruleset sends packets through FreeSnitch's
+    /// anchor. False when the anchor holds the rules but pf only attaches it
+    /// after the next restart (#485). Nil while enforcement is off, when it
+    /// could not be read, or from helpers that predate the check.
+    public var pfAnchorAttached: Bool?
+    /// The anchor is loaded but packets do not pass through it yet.
+    public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, pfAnchorAttached: Bool? = nil) {
+        self.pfAnchorAttached = pfAnchorAttached
         self.appPath = appPath
         self.dnsProxyFailedListeners = dnsProxyFailedListeners
         self.mode = mode

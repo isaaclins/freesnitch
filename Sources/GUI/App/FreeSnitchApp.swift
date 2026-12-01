@@ -173,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if DemoMode.showsVPN {
                 // The DNS pane only reaches its VPN answer with the proxy up.
                 state.showDemoEnforcement()
+        state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
                 state.dnsProxyEnabled = true
             }
         } else {

@@ -42,6 +42,9 @@ struct HelperReport: Encodable {
     let running: Bool
     let pfctlActive: Bool
     let pfctlError: String?
+    /// Whether the running pf ruleset attaches the anchor; false when the
+    /// rules only apply after the next restart (#485). Absent when unknown.
+    let pfAnchorAttached: Bool?
     let dnsProxyActive: Bool
     let dnsProxyPort: Int
     /// The proxy listeners that failed, with transport and reason (#265).

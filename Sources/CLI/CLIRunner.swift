@@ -505,7 +505,13 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let report = helperReport(status)
         return CommandResult(data: report,
-                             human: "Enforcement: \(humanBool(enabled)).\nPF anchor: \(humanBool(status.pfctlActive)).\nDNS proxy: \(status.dnsProxySummary).")
+                             human: "Enforcement: \(humanBool(enabled)).\nPF anchor: \(pfAnchorSummary(status.pfctlActive, waitsForRestart: status.pfAnchorWaitsForRestart)).\nDNS proxy: \(status.dnsProxySummary).")
+    }
+
+    /// "yes", "no", or that the anchor only starts applying after a restart (#485).
+    private func pfAnchorSummary(_ active: Bool, waitsForRestart: Bool) -> String {
+        guard waitsForRestart else { return humanBool(active) }
+        return "loaded, but pf only applies it after you restart this Mac"
     }
 
     private func pf(_ operation: PFCommand) async throws -> CommandResult {
@@ -785,6 +791,7 @@ final class CLIRunner {
                      running: status.running,
                      pfctlActive: status.pfctlActive,
                      pfctlError: status.pfctlError,
+                     pfAnchorAttached: status.pfAnchorAttached,
                      dnsProxyActive: status.dnsProxyActive,
                      dnsProxyPort: status.dnsProxyPort,
                      dnsProxyFailedListeners: status.dnsProxyFailedListeners,
@@ -1033,7 +1040,7 @@ final class CLIRunner {
           Mode: \(report.modeLabel) (\(report.mode))
           Enforcement: \(humanBool(report.enforcement))
           Helper: \(report.helper.reachable ? "reachable" : "unreachable") (running \(report.helper.running ? "yes" : "no"))
-          PF anchor: \(humanBool(report.helper.pfctlActive))
+          PF anchor: \(pfAnchorSummary(report.helper.pfctlActive, waitsForRestart: report.helper.pfctlActive && report.helper.pfAnchorAttached == false))
           DNS proxy on port \(report.helper.dnsProxyPort): \(report.helper.dnsProxySummary)
           DoH upstream: \(report.dohUpstream)
           Extension approval: \(report.extensionStatus.approval)
