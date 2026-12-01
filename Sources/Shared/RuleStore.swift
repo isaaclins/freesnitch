@@ -443,7 +443,7 @@ public final class RuleStore: @unchecked Sendable {
     /// global rule set. Migrate those rows once so the seeded `default` place
     /// profile can remain a real, independently editable profile.
     private func migrateLegacyRuleProfiles() throws {
-        guard getSettingLocked("profiles_rules_migrated") == nil else { return }
+        guard try readSettingLocked("profiles_rules_migrated") == nil else { return }
         try exec("UPDATE rules SET profile='\(Profile.alwaysName)' WHERE profile IS NULL OR profile='' OR profile='default';")
         try setSettingLocked("profiles_rules_migrated", "1")
     }
@@ -452,7 +452,7 @@ public final class RuleStore: @unchecked Sendable {
     /// only on the first profile-selection migration. Later edits are never
     /// overwritten on startup.
     private func seedDefaultProfileBlocklists() throws {
-        guard getSettingLocked("profiles_blocklists_seeded") == nil else { return }
+        guard try readSettingLocked("profiles_blocklists_seeded") == nil else { return }
         var blocklistIDs: [String] = []
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
@@ -582,6 +582,10 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
+    private func storedPolicyGenerationLocked() throws -> UInt64 {
+        UInt64(try readSettingLocked(Self.policyGenerationSettingKey) ?? "") ?? 0
+    }
+
     /// Opens a new helper session: advances the persisted epoch, and makes the
     /// policy generation durable even when nothing has ever mutated policy.
     ///
@@ -598,17 +602,24 @@ public final class RuleStore: @unchecked Sendable {
     @discardableResult
     public func beginPolicySession() -> PolicySession {
         queue.sync {
-            let storedEpoch = UInt64(getSettingLocked(Self.policyEpochSettingKey) ?? "") ?? PolicyEpoch.unknown
-            let epoch = PolicyEpoch.next(after: storedEpoch)
+            // An epoch that cannot be read is not written over: the stored one
+            // may be higher than the first epoch this session falls back to.
+            let storedEpoch = try? readSettingLocked(Self.policyEpochSettingKey)
+            let epoch = PolicyEpoch.next(after: UInt64(storedEpoch.flatMap { $0 } ?? "") ?? PolicyEpoch.unknown)
             sessionEpoch = epoch
-            var persisted = true
-            do {
-                try setSettingLocked(Self.policyEpochSettingKey, String(epoch))
-            } catch {
-                persisted = false
+            var persisted = storedEpoch != nil
+            if persisted {
+                do {
+                    try setSettingLocked(Self.policyEpochSettingKey, String(epoch))
+                } catch {
+                    persisted = false
+                }
             }
-            let generation = UInt64(getSettingLocked(Self.policyGenerationSettingKey) ?? "") ?? 0
+            // Same for the generation: a failed read is not a missing row, and
+            // the floor below must not write 0 over the real value (#522).
+            var generation: UInt64 = 0
             do {
+                generation = try storedPolicyGenerationLocked()
                 try persistPolicyGenerationLocked(atLeast: generation)
             } catch {
                 persisted = false
@@ -626,7 +637,7 @@ public final class RuleStore: @unchecked Sendable {
     /// Writes the generation row when it is missing or lower than `generation`.
     /// Never lowers a stored value: this is a floor, not an assignment.
     private func persistPolicyGenerationLocked(atLeast generation: UInt64) throws {
-        let stored = UInt64(getSettingLocked(Self.policyGenerationSettingKey) ?? "")
+        let stored = UInt64(try readSettingLocked(Self.policyGenerationSettingKey) ?? "")
         guard let stored else {
             try setSettingLocked(Self.policyGenerationSettingKey, String(generation))
             return
@@ -651,7 +662,7 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     private func activePolicyStateLocked() throws -> PolicyState {
-        let generation = UInt64(getSettingLocked(Self.policyGenerationSettingKey) ?? "") ?? 0
+        let generation = try storedPolicyGenerationLocked()
         guard let profile = try readActiveProfileLocked() else {
             // No profile at all: the Always layer only, never every
             // profile's rules (issue #184).
@@ -668,7 +679,7 @@ public final class RuleStore: @unchecked Sendable {
 
     public func profilePolicy(named name: String) throws -> ProfilePolicy {
         try queue.sync {
-            guard let profile = profileLocked(named: name) else {
+            guard let profile = try profileLocked(named: name) else {
                 throw StoreError.profileNotFound(name)
             }
             return try profilePolicyLocked(profile)
@@ -699,7 +710,7 @@ public final class RuleStore: @unchecked Sendable {
         return ProfilePolicy(profile: profile,
                       alwaysRules: try readRulesLocked(profile: Profile.alwaysName),
                       profileRules: try readRulesLocked(profile: profile.name),
-                      selectedBlocklistIDs: profileBlocklistIDsLocked(profileName: profile.name))
+                      selectedBlocklistIDs: try profileBlocklistIDsLocked(profileName: profile.name))
     }
 
     /// Applies one complete mode/rule mutation and its generation in a single
@@ -775,7 +786,7 @@ public final class RuleStore: @unchecked Sendable {
     /// saving a profile switch whose policy cannot be published would leave the
     /// saved profile and what is enforced out of step (#279).
     private func advancePolicyGenerationLocked() throws {
-        let current = UInt64(getSettingLocked(Self.policyGenerationSettingKey) ?? "") ?? 0
+        let current = try storedPolicyGenerationLocked()
         guard current < UInt64.max else { throw PolicyStoreError.generationExhausted }
         try setSettingLocked(Self.policyGenerationSettingKey, String(current + 1))
         _ = try activePolicyStateLocked()
@@ -785,8 +796,9 @@ public final class RuleStore: @unchecked Sendable {
         // Missing means a genuinely fresh database. Existing installs retain
         // their stored choice, while a new user starts honestly in Silent
         // Allow and can move to Alert once Insights has a real picture.
-        let mode = AppMode(rawValue: getSettingLocked(Self.modeSettingKey) ?? "") ?? .silentAllow
-        let generation = UInt64(getSettingLocked(Self.policyGenerationSettingKey) ?? "") ?? 0
+        // A failed read throws instead of falling back like a fresh one (#522).
+        let mode = AppMode(rawValue: try readSettingLocked(Self.modeSettingKey) ?? "") ?? .silentAllow
+        let generation = try storedPolicyGenerationLocked()
         return PolicyState(mode: mode,
                            rules: try readRulesLocked(profile: nil),
                            generation: generation,
@@ -905,7 +917,7 @@ public final class RuleStore: @unchecked Sendable {
     /// profile. Calling this for a new profile does not copy or create rules.
     public func layeredRules(profileName: String) throws -> [Rule] {
         try queue.sync {
-            guard profileLocked(named: profileName) != nil else {
+            guard try profileLocked(named: profileName) != nil else {
                 throw StoreError.profileNotFound(profileName)
             }
             return try layeredRulesLocked(profileName: profileName)
@@ -955,12 +967,21 @@ public final class RuleStore: @unchecked Sendable {
         return rules
     }
 
+    /// Every profile for display, or an empty list when they cannot be read.
+    /// Anything that sends a profile back to be saved must use `profiles()`:
+    /// a profile built from a failed read would save no blocklists (#522).
     public func allProfiles() -> [Profile] {
-        queue.sync { allProfilesLocked() }
+        queue.sync { (try? allProfilesLocked()) ?? [] }
+    }
+
+    /// Every profile with its blocklist selection, or a thrown error when any
+    /// of it cannot be read (#522).
+    public func profiles() throws -> [Profile] {
+        try queue.sync { try allProfilesLocked() }
     }
 
     public func profile(named name: String) -> Profile? {
-        queue.sync { profileLocked(named: name) }
+        queue.sync { try? profileLocked(named: name) }
     }
 
     public func activeProfile() -> Profile? {
@@ -979,7 +1000,7 @@ public final class RuleStore: @unchecked Sendable {
     ) throws -> Profile {
         let normalizedName = try ProfileNameValidator.normalized(name)
         return try queue.sync {
-            guard profileLocked(named: normalizedName) == nil else {
+            guard try profileLocked(named: normalizedName) == nil else {
                 throw StoreError.profileAlreadyExists(normalizedName)
             }
             try validateBlocklistIDsLocked(blocklistIDs)
@@ -1002,13 +1023,13 @@ public final class RuleStore: @unchecked Sendable {
         -> (profile: Profile, activePolicy: ProfilePolicy?) {
         let normalizedName = try ProfileNameValidator.normalized(profile.name)
         return try queue.sync {
-            guard let current = profileLocked(id: profile.id) else {
+            guard let current = try profileLocked(id: profile.id) else {
                 throw StoreError.profileNotFound(profile.name)
             }
             if current.name == Profile.defaultName && normalizedName != current.name {
                 throw StoreError.profileNotFound("the default profile cannot be renamed")
             }
-            if let duplicate = profileLocked(named: normalizedName), duplicate.id != current.id {
+            if let duplicate = try profileLocked(named: normalizedName), duplicate.id != current.id {
                 throw StoreError.profileAlreadyExists(normalizedName)
             }
             try validateBlocklistIDsLocked(profile.blocklistIDs)
@@ -1062,17 +1083,17 @@ public final class RuleStore: @unchecked Sendable {
         -> (replacement: Profile?, activePolicy: ProfilePolicy?) {
         let normalizedName = try ProfileNameValidator.normalized(name)
         return try queue.sync {
-            guard let profile = profileLocked(named: normalizedName) else {
+            guard let profile = try profileLocked(named: normalizedName) else {
                 throw StoreError.profileNotFound(normalizedName)
             }
             guard profile.name != Profile.defaultName else {
                 throw StoreError.cannotDeleteDefaultProfile
             }
-            guard allProfilesLocked().count > 1 else {
+            guard try allProfilesLocked().count > 1 else {
                 throw StoreError.cannotDeleteLastProfile
             }
             let replacement = profile.isActive
-                ? (profileLocked(named: Profile.defaultName) ?? allProfilesLocked().first { $0.id != profile.id })
+                ? (try profileLocked(named: Profile.defaultName) ?? allProfilesLocked().first { $0.id != profile.id })
                 : nil
 
             try execLocked("BEGIN IMMEDIATE;")
@@ -1119,7 +1140,7 @@ public final class RuleStore: @unchecked Sendable {
     public func activateProfile(name: String) throws -> ProfilePolicy {
         let normalizedName = try ProfileNameValidator.normalized(name)
         return try queue.sync {
-            guard let profile = profileLocked(named: normalizedName) else {
+            guard let profile = try profileLocked(named: normalizedName) else {
                 throw StoreError.profileNotFound(normalizedName)
             }
             try execLocked("BEGIN IMMEDIATE;")
@@ -1157,10 +1178,10 @@ public final class RuleStore: @unchecked Sendable {
 
     public func allBlocklists(forProfile profileName: String) throws -> [BlocklistInfo] {
         try queue.sync {
-            guard profileLocked(named: profileName) != nil else {
+            guard try profileLocked(named: profileName) != nil else {
                 throw StoreError.profileNotFound(profileName)
             }
-            return allBlocklistsLocked(selectedIDs: profileBlocklistIDsLocked(profileName: profileName))
+            return allBlocklistsLocked(selectedIDs: try profileBlocklistIDsLocked(profileName: profileName))
         }
     }
 
@@ -1267,10 +1288,10 @@ public final class RuleStore: @unchecked Sendable {
 
     public func selectedBlocklistIDs(profileName: String) throws -> Set<UUID> {
         try queue.sync {
-            guard profileLocked(named: profileName) != nil else {
+            guard try profileLocked(named: profileName) != nil else {
                 throw StoreError.profileNotFound(profileName)
             }
-            return profileBlocklistIDsLocked(profileName: profileName)
+            return try profileBlocklistIDsLocked(profileName: profileName)
         }
     }
 
@@ -1279,8 +1300,10 @@ public final class RuleStore: @unchecked Sendable {
         profileName: String,
         enabled: Bool
     ) throws {
-        try queue.sync {
-            guard profileLocked(named: profileName) != nil else {
+        // One transaction, so a selection change whose global sync cannot read
+        // the selection back is rolled back instead of half saved (#522).
+        try inTransaction {
+            guard try profileLocked(named: profileName) != nil else {
                 throw StoreError.profileNotFound(profileName)
             }
             guard blocklistExistsLocked(id: id) else { throw StoreError.blocklistNotFound(id) }
@@ -1300,8 +1323,8 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     public func setProfileBlocklists(profileName: String, blocklistIDs: Set<UUID>) throws {
-        try queue.sync {
-            guard profileLocked(named: profileName) != nil else {
+        try inTransaction {
+            guard try profileLocked(named: profileName) != nil else {
                 throw StoreError.profileNotFound(profileName)
             }
             try validateBlocklistIDsLocked(blocklistIDs)
@@ -1326,11 +1349,11 @@ public final class RuleStore: @unchecked Sendable {
         } catch {
             throw StoreError.invalidBlocklistURL(error.localizedDescription)
         }
-        return try queue.sync {
+        return try inTransaction {
             if blocklistNamedLocked(cleanName) != nil {
                 throw StoreError.blocklistAlreadyExists(cleanName)
             }
-            if let profileName, profileLocked(named: profileName) == nil {
+            if let profileName, try profileLocked(named: profileName) == nil {
                 throw StoreError.profileNotFound(profileName)
             }
             let blocklist = BlocklistInfo(name: cleanName, url: url, enabled: enabled)
@@ -1524,7 +1547,7 @@ public final class RuleStore: @unchecked Sendable {
             if blocklistNamedLocked(cleanName) != nil {
                 throw StoreError.blocklistAlreadyExists(cleanName)
             }
-            if let profileName, profileLocked(named: profileName) == nil {
+            if let profileName, try profileLocked(named: profileName) == nil {
                 throw StoreError.profileNotFound(profileName)
             }
             // No URL. `BlocklistManager` reads that as nothing to download, and
@@ -1707,7 +1730,7 @@ public final class RuleStore: @unchecked Sendable {
             throw ProfileValidationError.invalidGatewayMAC(error.localizedDescription)
         }
         return try queue.sync {
-            guard profileLocked(named: profileName) != nil else {
+            guard try profileLocked(named: profileName) != nil else {
                 throw StoreError.profileNotFound(profileName)
             }
             let binding = ProfileNetworkBinding(profileName: profileName, gatewayMAC: canonical)
@@ -2054,11 +2077,13 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     // MARK: - profile and blocklist helpers
-    private func allProfilesLocked() -> [Profile] {
+    private func allProfilesLocked() throws -> [Profile] {
         var out: [Profile] = []
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles ORDER BY name;", -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles ORDER BY name;", -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = UUID(uuidString: text(stmt, 0)) ?? UUID()
             let name = text(stmt, 1)
@@ -2066,27 +2091,27 @@ public final class RuleStore: @unchecked Sendable {
             let icon = text(stmt, 3)
             let active = sqlite3_column_int(stmt, 4) == 1
             out.append(Profile(id: id, name: name, mode: mode, icon: icon, isActive: active,
-                              blocklistIDs: profileBlocklistIDsLocked(profileName: name)))
+                              blocklistIDs: try profileBlocklistIDsLocked(profileName: name)))
         }
         return out
     }
 
-    private func profileLocked(named name: String) -> Profile? {
+    private func profileLocked(named name: String) throws -> Profile? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
         guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles WHERE lower(name)=lower(?) LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
         sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return profileFromRow(stmt)
+        return try profileFromRow(stmt)
     }
 
-    private func profileLocked(id: UUID) -> Profile? {
+    private func profileLocked(id: UUID) throws -> Profile? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
         guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles WHERE id=? LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
         sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return profileFromRow(stmt)
+        return try profileFromRow(stmt)
     }
 
     /// The active profile for building the enforced policy. Unlike
@@ -2101,28 +2126,25 @@ public final class RuleStore: @unchecked Sendable {
             throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
         switch sqlite3_step(stmt) {
-        case SQLITE_ROW: return profileFromRow(stmt)
-        case SQLITE_DONE: return profileLocked(named: Profile.defaultName)
+        case SQLITE_ROW: return try profileFromRow(stmt)
+        case SQLITE_DONE: return try profileLocked(named: Profile.defaultName)
         default: throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
     }
 
+    /// For display only: nil when the active profile cannot be read.
     private func activeProfileLocked() -> Profile? {
-        var stmt: OpaquePointer?
-        defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles WHERE is_active=1 ORDER BY name LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return profileLocked(named: Profile.defaultName) }
-        return profileFromRow(stmt)
+        (try? readActiveProfileLocked()) ?? nil
     }
 
-    private func profileFromRow(_ stmt: OpaquePointer?) -> Profile {
+    private func profileFromRow(_ stmt: OpaquePointer?) throws -> Profile {
         let id = UUID(uuidString: text(stmt, 0)) ?? UUID()
         let name = text(stmt, 1)
         let mode = AppMode(rawValue: text(stmt, 2)) ?? .alert
         let icon = text(stmt, 3)
         let active = sqlite3_column_int(stmt, 4) == 1
         return Profile(id: id, name: name, mode: mode, icon: icon, isActive: active,
-                       blocklistIDs: profileBlocklistIDsLocked(profileName: name))
+                       blocklistIDs: try profileBlocklistIDsLocked(profileName: name))
     }
 
     private func insertProfileLocked(_ profile: Profile) throws {
@@ -2135,14 +2157,24 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    private func profileBlocklistIDsLocked(profileName: String) -> Set<UUID> {
+    /// The lists a profile selects, or a thrown error. An empty set on a
+    /// failed read made the profile look like it selected nothing, and the
+    /// global sync then turned its lists off (#522).
+    private func profileBlocklistIDsLocked(profileName: String) throws -> Set<UUID> {
         var out: Set<UUID> = []
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT blocklist_id FROM profile_blocklists WHERE profile_name=?;", -1, &stmt, nil) == SQLITE_OK else { return out }
+        guard sqlite3_prepare_v2(db, "SELECT blocklist_id FROM profile_blocklists WHERE profile_name=?;", -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
         sqlite3_bind_text(stmt, 1, profileName, -1, SQLITE_TRANSIENT)
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
             if let id = UUID(uuidString: text(stmt, 0)) { out.insert(id) }
+            rc = sqlite3_step(stmt)
+        }
+        guard rc == SQLITE_DONE else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
         return out
     }
@@ -2164,8 +2196,10 @@ public final class RuleStore: @unchecked Sendable {
     /// unchanged while selection becomes per profile. Deny sets compose, so
     /// any number of them may be selected at once.
     private func syncGlobalBlocklistEnabledLocked() throws {
-        guard let active = activeProfileLocked() else { return }
-        let selected = profileBlocklistIDsLocked(profileName: active.name)
+        // Both reads throw before anything is written, and every caller runs
+        // this inside its transaction, so a failed read changes nothing (#522).
+        guard let active = try readActiveProfileLocked() else { return }
+        let selected = try profileBlocklistIDsLocked(profileName: active.name)
         try execLocked("UPDATE blocklists SET enabled=0;")
         for id in selected {
             try executeLocked("UPDATE blocklists SET enabled=1 WHERE id=?;") { stmt in
