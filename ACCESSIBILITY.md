@@ -14,7 +14,7 @@ FreeSnitch is built with standard SwiftUI and AppKit controls (lists, tables, bu
 
 - Icon-only buttons have spoken names: allow, deny and remove-rule on each Network Monitor row (they name the app or host they act on), add, import and export rules, edit and search a blocklist, create and delete a profile, reload on Insights, and the close buttons on banners and the map.
 - Buttons that can't be used right now are reported as dimmed, not just drawn faded.
-- Each place on the connection map is a pin with its name. The pin's popover lists the apps that connected there.
+- Each place on the connection map is a pin with its name. To see which apps connected to a place, open the map's menu (the house button in the corner) and pick it under Locations. That opens the place's card.
 - Traffic bars on the Network Monitor are read as "Sent ..., received ...".
 - The three panes of the Rules page are named Categories, Rules and Information.
 - The menu bar icon is named FreeSnitch.
@@ -37,6 +37,7 @@ FreeSnitch uses system colours and fonts, so it follows Light and Dark appearanc
 - Nobody has yet gone through the whole app with VoiceOver on and the keyboard only, so some barriers may still be unknown. That full check is [#394](https://github.com/isaaclins/freesnitch/issues/394).
 - Whether a new connection alert is announced by VoiceOver when it appears has not been checked yet ([#394](https://github.com/isaaclins/freesnitch/issues/394)).
 - The connection map is easier to use with a pointer than with the keyboard. The same connections are listed in the Network Monitor tree next to it.
+- The map's house button only has a tooltip, so VoiceOver doesn't read a proper name for it yet.
 - The app is in English and Russian so far. Help with other languages is welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Report a barrier

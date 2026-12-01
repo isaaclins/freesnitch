@@ -15,7 +15,7 @@ Fixes #
 
 ## Screenshots
 
-<!-- Anything visible: before and after, light and dark. `FREESNITCH_DEMO=1` fills the app with sample data.
+<!-- Anything visible: before and after, light and dark. `Scripts/screenshots.sh` takes them from sample data.
      Delete this section if nothing visible changed. -->
 
 | Before | After |
