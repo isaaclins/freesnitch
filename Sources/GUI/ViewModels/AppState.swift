@@ -12,7 +12,17 @@ final class AppState: ObservableObject {
     @Published var mode: AppMode = AppPreferences.string(forKey: AppPreferences.Key.mode)
         .flatMap(AppMode.init(rawValue:)) ?? .silentAllow
     @Published var connections: [Connection] = []
+    /// The policy in force: the Always rules and the active profile's. This
+    /// is what the extension enforces and what the Network Monitor judges by.
     @Published var rules: [Rule] = []
+    /// Every profile's rules, read from the helper for the Rules window and
+    /// the Profiles counts. Display only: nothing is enforced from it. Nil
+    /// until it has been read, or when the last read failed.
+    @Published private(set) var rulesInEveryProfile: [Rule]?
+    /// What the Rules window lists. Rules of a profile that isn't active are
+    /// shown as not in force; showing only `rules` left every other profile
+    /// looking empty.
+    var displayedRules: [Rule] { rulesInEveryProfile ?? rules }
     @Published var profiles: [Profile] = []
     /// The profile the helper says is active, mirrored here so the views that
     /// already observe AppState redraw when it changes.
@@ -181,6 +191,8 @@ final class AppState: ObservableObject {
     /// The last snapshot failure written to the log. The ping retries every
     /// few seconds, and the same failure is logged once, not on every retry.
     private var lastSnapshotFailure: String?
+    private var everyProfileRequestSequence = 0
+    private var lastEveryProfileFailure: String?
     /// Prepared by the helper from retained Insights history. This cache is
     /// memory-only on the alert path; an unavailable or stale classifier asks.
     private var contactCache = InsightsContactCache()
@@ -495,6 +507,18 @@ final class AppState: ObservableObject {
                 changed = true
             }
             if changed { self.rules = updated }
+            if var every = self.rulesInEveryProfile {
+                var everyChanged = false
+                for index in every.indices {
+                    guard let latest = stored[every[index].id],
+                          latest.hitCount != every[index].hitCount || latest.lastUsedAt != every[index].lastUsedAt
+                    else { continue }
+                    every[index].hitCount = latest.hitCount
+                    every[index].lastUsedAt = latest.lastUsedAt
+                    everyChanged = true
+                }
+                if everyChanged { self.rulesInEveryProfile = every }
+            }
         }
     }
 
@@ -521,6 +545,7 @@ final class AppState: ObservableObject {
 
             self.mode = snapshot.mode
             self.rules = snapshot.rules
+            self.refreshRulesInEveryProfile()
             self.authoritativeSnapshotGeneration = snapshot.generation
             self.authoritativeSnapshotEpoch = snapshot.epoch
             AppPreferences.set(snapshot.mode.rawValue, forKey: AppPreferences.Key.mode, notify: false)
@@ -539,6 +564,27 @@ final class AppState: ObservableObject {
                     self.publishFilterSnapshotStatus(status)
                 }
             }
+        }
+    }
+
+    /// Reads every profile's rules for display. A failed read falls back to
+    /// the policy in force rather than keeping a list that may be stale; only
+    /// the newest request may publish.
+    private func refreshRulesInEveryProfile() {
+        everyProfileRequestSequence &+= 1
+        let request = everyProfileRequestSequence
+        helper.allRulesInEveryProfile { [weak self] every, error in
+            guard let self, request == self.everyProfileRequestSequence else { return }
+            guard let every else {
+                self.rulesInEveryProfile = nil
+                if let error, error != self.lastEveryProfileFailure {
+                    self.lastEveryProfileFailure = error
+                    self.appendLog(level: "error", message: error)
+                }
+                return
+            }
+            self.lastEveryProfileFailure = nil
+            self.rulesInEveryProfile = every
         }
     }
 

@@ -316,7 +316,7 @@ struct ProfilesSettingsView: View {
     /// profile with only the shared number in it (#137).
     private func summary(_ profile: Profile) -> String {
         let always = profileClient.snapshot?.alwaysRuleCount ?? 0
-        let own = state.rules.filter { $0.profile == profile.name && $0.enabled }.count
+        let own = state.displayedRules.filter { $0.profile == profile.name && $0.enabled }.count
         // Whole sentences, so a translation never has to agree with a
         // fragment it cannot see.
         switch (always == 1, own) {

@@ -223,7 +223,7 @@ struct RulesManagerView: View {
     /// theirs (#77).
     private var sidebar: some View {
         HeaderedPane {
-            PaneHeader("Rules", count: state.rules.count)
+            PaneHeader("Rules", count: state.displayedRules.count)
         } content: {
             VStack(spacing: 0) {
                 sidebarList
@@ -236,13 +236,13 @@ struct RulesManagerView: View {
     private var sidebarList: some View {
         List(selection: sidebarSelection) {
             Section {
-                navRow(.all, label: "All Rules", icon: "list.bullet", count: state.rules.count)
-                navRow(.active, label: "Allow", icon: "checkmark.circle.fill", color: .green, count: state.rules.filter { $0.enabled && $0.action == .allow }.count)
-                navRow(.deny, label: "Deny", icon: "minus.circle.fill", color: .red, count: state.rules.filter { $0.action == .deny }.count)
+                navRow(.all, label: "All Rules", icon: "list.bullet", count: state.displayedRules.count)
+                navRow(.active, label: "Allow", icon: "checkmark.circle.fill", color: .green, count: state.displayedRules.filter { $0.enabled && $0.action == .allow }.count)
+                navRow(.deny, label: "Deny", icon: "minus.circle.fill", color: .red, count: state.displayedRules.filter { $0.action == .deny }.count)
                 navRow(.recentChanges, label: "Recent Changes", icon: "clock.fill", count: recentChangesCount)
-                navRow(.recentlyUsed, label: "Recently Used", icon: "clock.arrow.circlepath", count: state.rules.filter { $0.lastUsedAt != nil }.count)
-                navRow(.temporary, label: "Temporary", icon: "hourglass", color: .orange, count: state.rules.filter { $0.temporary }.count)
-                navRow(.unapproved, label: "Unapproved", icon: "questionmark.circle.fill", count: state.rules.filter { $0.action == .ask }.count)
+                navRow(.recentlyUsed, label: "Recently Used", icon: "clock.arrow.circlepath", count: state.displayedRules.filter { $0.lastUsedAt != nil }.count)
+                navRow(.temporary, label: "Temporary", icon: "hourglass", color: .orange, count: state.displayedRules.filter { $0.temporary }.count)
+                navRow(.unapproved, label: "Unapproved", icon: "questionmark.circle.fill", count: state.displayedRules.filter { $0.action == .ask }.count)
             }
 
             // The profile a rule belongs to is what decides whether it is in
@@ -262,7 +262,7 @@ struct RulesManagerView: View {
             if !ruleGroups.isEmpty {
                 Section("Rule Groups") {
                     ForEach(ruleGroups, id: \.self) { name in
-                        groupRow(name, count: state.rules.filter { $0.groupName == name }.count)
+                        groupRow(name, count: state.displayedRules.filter { $0.groupName == name }.count)
                     }
                 }
             }
@@ -535,20 +535,20 @@ struct RulesManagerView: View {
         var filters = [ProfileFilter(name: Profile.alwaysName,
                                      label: String(localized: "Always", comment: "The rule layer that applies in every profile"),
                                      icon: "infinity",
-                                     count: state.rules.filter { $0.profile == Profile.alwaysName }.count,
+                                     count: state.displayedRules.filter { $0.profile == Profile.alwaysName }.count,
                                      inForce: true)]
         filters.append(contentsOf: profiles.map { profile in
             ProfileFilter(name: profile.name,
                           label: profile.name,
                           icon: profile.icon,
-                          count: state.rules.filter { $0.profile == profile.name }.count,
+                          count: state.displayedRules.filter { $0.profile == profile.name }.count,
                           inForce: profile.name == activeProfileName)
         })
         return filters
     }
 
     private var ruleGroups: [String] {
-        let names = state.rules.compactMap { $0.groupName }.filter { !$0.isEmpty }
+        let names = state.displayedRules.compactMap { $0.groupName }.filter { !$0.isEmpty }
         return Array(Set(names)).sorted()
     }
 
@@ -660,8 +660,8 @@ struct RulesManagerView: View {
                 Image(systemName: "tray.and.arrow.up.fill")
             }
             .buttonStyle(.borderless)
-            .disabled(state.rules.isEmpty)
-            .help(state.rules.isEmpty ? "There are no rules to export." : "Export rules as a \(RuleExportDocument.formatIdentifier) document the CLI can import.")
+            .disabled(state.displayedRules.isEmpty)
+            .help(state.displayedRules.isEmpty ? "There are no rules to export." : "Export rules as a \(RuleExportDocument.formatIdentifier) document the CLI can import.")
             .accessibilityLabel("Export rules")
             Button(action: { openRuleEditor(for: nil) }) {
                 Image(systemName: "plus")
@@ -819,7 +819,7 @@ struct RulesManagerView: View {
         } primaryAction: { ids in
             // Double-click (or Return) on one rule opens it for editing, the
             // way a Finder row opens its item (#433).
-            if ids.count == 1, let rule = state.rules.first(where: { ids.contains($0.id) }) {
+            if ids.count == 1, let rule = state.displayedRules.first(where: { ids.contains($0.id) }) {
                 openRuleEditor(editing: rule)
             }
         }
@@ -832,7 +832,7 @@ struct RulesManagerView: View {
     /// Every item here calls the same function the corresponding button does.
     @ViewBuilder
     private func rulesContextMenu(for ids: Set<Rule.ID>) -> some View {
-        let rules = state.rules.filter { ids.contains($0.id) }
+        let rules = state.displayedRules.filter { ids.contains($0.id) }
         if rules.isEmpty {
             Button("New Rule…") { openRuleEditor(for: nil) }
                 .disabled(!state.helperConnected)
@@ -946,7 +946,7 @@ struct RulesManagerView: View {
         // here was wrong whenever both were true at once.
         if !searchText.isEmpty { return String(localized: "No Results") }
         if !state.helperConnected { return String(localized: "Helper not running") }
-        if state.rules.isEmpty { return String(localized: "No rules yet") }
+        if state.displayedRules.isEmpty { return String(localized: "No rules yet") }
         return String(localized: "Nothing in \(categoryTitle)")
     }
 
@@ -965,7 +965,7 @@ struct RulesManagerView: View {
             // of prose used to describe (#83).
             return String(localized: "Approve FreeSnitch in Login Items, and this fills in on its own.")
         }
-        if state.rules.isEmpty {
+        if state.displayedRules.isEmpty {
             return String(localized: "Rules are created automatically when you allow or deny a connection alert.")
         }
         return String(localized: "No rules match this filter.")
@@ -987,7 +987,7 @@ struct RulesManagerView: View {
     }
 
     private var recentCutoff: Date { Date().addingTimeInterval(-7 * 24 * 3600) }
-    private var recentChangesCount: Int { state.rules.filter { $0.createdAt >= recentCutoff }.count }
+    private var recentChangesCount: Int { state.displayedRules.filter { $0.createdAt >= recentCutoff }.count }
 
     private var selectedRules: [Rule] {
         filteredRules.filter { selectedRuleIDs.contains($0.id) }
@@ -995,7 +995,7 @@ struct RulesManagerView: View {
 
 
     private var filteredRules: [Rule] {
-        var rules = state.rules
+        var rules = state.displayedRules
         switch selectedCategory {
         case .all:
             break
@@ -1518,7 +1518,8 @@ struct RulesManagerView: View {
     }
 
     /// A backup holds every profile's rules. `state.rules` is only the active
-    /// profile's layers, so exporting it dropped the others (#247).
+    /// profile's layers, so exporting it dropped the others (#247), and the
+    /// displayed list may be that fallback, so the export asks the helper.
     private func exportRules() {
         guard state.helperConnected else {
             showError(String(localized: "Approve the FreeSnitch helper before exporting rules."))
@@ -1532,7 +1533,7 @@ struct RulesManagerView: View {
             }
             // The helper answers an unreadable rule table with no rules. Never
             // write that as a backup while the window shows rules.
-            guard !rules.isEmpty || state.rules.isEmpty else {
+            guard !rules.isEmpty || state.displayedRules.isEmpty else {
                 showError(String(localized: "Could not export the rules"),
                           String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
                 return
@@ -1641,7 +1642,7 @@ struct RulesManagerView: View {
     private var removalTitle: String {
         guard pendingRemovalIDs.count == 1,
               let id = pendingRemovalIDs.first,
-              let rule = state.rules.first(where: { $0.id == id }) else {
+              let rule = state.displayedRules.first(where: { $0.id == id }) else {
             return String(localized: "Remove selected rules?")
         }
         return String(localized: "Remove the rule for \(Self.describe(rule))?")
@@ -1671,7 +1672,7 @@ struct RulesManagerView: View {
             }
             state.helper.removeRule(id: orderedIDs[index]) { ok, message in
                 if !ok {
-                    let removed = state.rules.first { $0.id == orderedIDs[index] }
+                    let removed = state.displayedRules.first { $0.id == orderedIDs[index] }
                     let what = removed.map(Self.describe) ?? String(localized: "that connection")
                     showError(String(localized: "Could not remove the rule for \(what)"),
                               message ?? String(localized: "The helper rejected the removal and did not say why."))
