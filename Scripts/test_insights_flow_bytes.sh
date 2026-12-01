@@ -6,7 +6,8 @@
 # the app, the destination and the long-range rollups end up with the flow's
 # real bytes, that repeated or out-of-order reports never count twice, that a
 # report for a flow with no record changes nothing, and that the extension's
-# tally and the batch it travels in stay bounded and backward compatible.
+# tally, its drain (no retry loop while the app is away) and the batch the counts
+# travel in stay bounded and backward compatible.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -197,6 +198,46 @@ struct FlowBytesHarness {
                                                                                         bytesOut: 1)]))
         equal(relabelled?.byteCounts?.count, 1, "relabelling an unanswered alert keeps the batch's byte counts")
 
+        // MARK: the extension's drain (the code the extension runs)
+        // The app is away: every send fails at once. The counts must be put
+        // back and the drain must not ask to run again by itself, or it spins.
+        do {
+            let queue = FlowObservationQueue(capacity: 8)
+            let byteTally = FlowByteTally()
+            var sends = 0
+            let away = ObservationBatchDrain(observations: queue, hits: RuleHitTally(), bytes: byteTally,
+                                             send: { _ in sends += 1; return false })
+            byteTally.record(FlowByteCount(flowID: stream, bytesIn: 1_000, bytesOut: 10))
+            equal(away.run(isStopped: { false }), .sendFailed, "a failed send ends the drain")
+            equal(sends, 1, "the drain tries once, not in a loop")
+            check(!byteTally.isEmpty, "the counts of a failed send are kept")
+            check(!away.needsAnotherDrain, "kept counts alone never reschedule the drain")
+        }
+        // The app is there: observations go first, the counts that add to
+        // them only once every queued observation is in a batch.
+        do {
+            let queue = FlowObservationQueue(capacity: 8)
+            let byteTally = FlowByteTally()
+            var batches: [FlowObservationBatch] = []
+            let drain = ObservationBatchDrain(observations: queue, hits: RuleHitTally(), bytes: byteTally,
+                                              send: { data in
+                                                  batches.append(try! FreeSnitchWireCodec.decode(FlowObservationBatch.self,
+                                                                                                 from: data))
+                                                  return true
+                                              }, maxCount: 2)
+            let flows = (0..<3).map { _ in flow(app: "Radioplayer", bundle: "com.example.radioplayer",
+                                                host: streamHost, ip: streamIP, at: now) }
+            for observation in flows { _ = queue.enqueue(observation) }
+            byteTally.record(FlowByteCount(flowID: flows[2].id, bytesIn: 500, bytesOut: 5))
+            equal(drain.run(isStopped: { false }), .idle, "a drain with the app there sends everything")
+            equal(batches.map { $0.observations.count }, [2, 1], "observations go in batches of the limit")
+            check(batches.first?.byteCounts == nil, "no counts go while observations are still queued")
+            equal(batches.last?.byteCounts?.first?.flowID, flows[2].id,
+                  "counts go in the batch that empties the queue, after their flow's record")
+            check(byteTally.isEmpty && !drain.needsAnotherDrain, "nothing is left over")
+            equal(drain.run(isStopped: { true }), .stopped, "a stopped provider sends nothing")
+        }
+
         if failures > 0 {
             FileHandle.standardError.write(Data("flow bytes harness: \(failures) failure(s)\n".utf8))
             exit(1)
@@ -214,6 +255,7 @@ xcrun swiftc -O \
   -o "$TMP/build/run" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
+  "$ROOT"/Sources/NetExt/ObservationQueue.swift \
   "$TMP/verify.swift"
 
 "$TMP/build/run"

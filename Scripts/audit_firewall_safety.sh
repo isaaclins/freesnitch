@@ -441,7 +441,13 @@ require_text "$FILTER" "FlowObservation(connection: conn, observedAt: observedAt
   "the extension does not enqueue a compact observation for each flow"
 require_text "$FILTER" "processVersion: version, decision: decision))" \
   "the extension does not record the decision each flow got (#447)"
-require_text "$FILTER" "observationQueue.drain(maximum: InsightsLimits.maxBatchCount)" \
+# The drain itself lives in ObservationQueue.swift (#467), where it can be
+# tested; the provider must use it with its default bounds.
+require_text "$OBSERVATION_QUEUE" "var maxCount = InsightsLimits.maxBatchCount" \
+  "the extension drain is not bounded by the model batch count"
+require_text "$OBSERVATION_QUEUE" "self.observations.drain(maximum: maxCount)" \
+  "the extension drain is not bounded by the model batch count"
+require_text "$FILTER" "send: { IPCConnection.shared.sendObservationBatch(\$0) })" \
   "the extension drain is not bounded by the model batch count"
 require_text "$IPC" "sendObservationBatch" \
   "the GUI XPC batch sender is missing"

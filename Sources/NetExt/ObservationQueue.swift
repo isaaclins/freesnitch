@@ -76,3 +76,65 @@ final class FlowObservationQueue: @unchecked Sendable {
         return fullDrops
     }
 }
+
+/// The extension's observation drain without its scheduling: sends batches of
+/// queued observations, rule hits (#434) and byte counts (#467) until nothing
+/// is left or a send fails. Kept apart from the provider so the send, put-back
+/// and reschedule rules can be tested without a network extension.
+struct ObservationBatchDrain {
+    enum Outcome: Equatable {
+        /// Nothing left to send.
+        case idle
+        /// A send failed; the hits and byte counts in it were put back.
+        case sendFailed
+        /// The provider stopped.
+        case stopped
+    }
+
+    let observations: FlowObservationQueue
+    let hits: RuleHitTally
+    let bytes: FlowByteTally
+    let send: (Data) -> Bool
+    var maxCount = InsightsLimits.maxBatchCount
+    var maxBytes = InsightsLimits.maxBatchBytes
+
+    func run(isStopped: () -> Bool, afterTakingObservations: () -> Void = {}) -> Outcome {
+        while true {
+            guard !isStopped() else { return .stopped }
+            let observations = self.observations.drain(maximum: maxCount)
+            afterTakingObservations()
+            // Rule hits ride along with the observations of the flows they
+            // decided (#434), or alone when those were already sent.
+            let hits = self.hits.drain(maximum: maxCount)
+            // Byte counts only go once every queued observation is in a
+            // batch, so the record they add to is stored first (#467).
+            let bytes = self.observations.isEmpty ? self.bytes.drain(maximum: maxCount) : []
+            guard !observations.isEmpty || !hits.isEmpty || !bytes.isEmpty else { return .idle }
+            var candidate = observations
+            var payload: Data?
+            repeat {
+                payload = try? FreeSnitchWireCodec.encode(FlowObservationBatch(observations: candidate, ruleHits: hits,
+                                                                               byteCounts: bytes))
+                if let payload, payload.count <= maxBytes { break }
+                guard !candidate.isEmpty else { break }
+                candidate.removeLast()
+            } while true
+
+            var sent = false
+            if let payload, payload.count <= maxBytes { sent = send(payload) }
+            if !sent && (!hits.isEmpty || !bytes.isEmpty) {
+                // Kept for a later drain. Looping here would take the same
+                // hits and counts straight back out while the app is away.
+                self.hits.restore(hits)
+                self.bytes.restore(bytes)
+                return .sendFailed
+            }
+        }
+    }
+
+    /// Whether the drain must run again right away once it has finished. Only
+    /// queued observations ask for that: byte counts put back after a failed
+    /// send wait for their flow's next report to signal, so a drain never
+    /// loops while the app is away (#467).
+    var needsAnotherDrain: Bool { !observations.isEmpty }
+}

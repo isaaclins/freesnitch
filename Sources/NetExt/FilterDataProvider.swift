@@ -714,48 +714,18 @@ final class FilterDataProvider: NEFilterDataProvider {
     // MARK: - Observation drain
 
     private func drainObservationBatch() {
-        while true {
+        let drain = ObservationBatchDrain(observations: observationQueue, hits: ruleHitTally, bytes: flowByteTally,
+                                          send: { IPCConnection.shared.sendObservationBatch($0) })
+        let outcome = drain.run(isStopped: {
             os_unfair_lock_lock(observationSignalLock)
-            let stopped = observationStopped
-            os_unfair_lock_unlock(observationSignalLock)
-            guard !stopped else { return }
-
-            let observations = observationQueue.drain(maximum: InsightsLimits.maxBatchCount)
-            logObservationDropsIfNeeded()
-            // Rule hits ride along with the observations of the flows they
-            // decided (#434), or alone when those were already sent. A batch
-            // that cannot be sent puts them back.
-            let hits = ruleHitTally.drain(maximum: InsightsLimits.maxBatchCount)
-            // Byte counts only go once every queued observation is in a
-            // batch, so the record they add to is stored first (#467).
-            let bytes = observationQueue.isEmpty ? flowByteTally.drain(maximum: InsightsLimits.maxBatchCount) : []
-            guard !observations.isEmpty || !hits.isEmpty || !bytes.isEmpty else {
-                finishObservationDrainIfIdle()
-                return
-            }
-            var candidate = observations
-            var payload: Data?
-            repeat {
-                payload = try? FreeSnitchWireCodec.encode(FlowObservationBatch(observations: candidate, ruleHits: hits,
-                                                                               byteCounts: bytes))
-                if let payload, payload.count <= InsightsLimits.maxBatchBytes { break }
-                guard !candidate.isEmpty else { break }
-                candidate.removeLast()
-            } while true
-
-            var sent = false
-            if let payload, payload.count <= InsightsLimits.maxBatchBytes {
-                sent = IPCConnection.shared.sendObservationBatch(payload)
-            }
-            if !sent && (!hits.isEmpty || !bytes.isEmpty) {
-                // Kept for the next flow's drain. Looping here would take
-                // the same hits straight back out while the app is away.
-                ruleHitTally.restore(hits)
-                flowByteTally.restore(bytes)
-                finishObservationDrainIfIdle()
-                return
-            }
-        }
+            defer { os_unfair_lock_unlock(observationSignalLock) }
+            return observationStopped
+        }, afterTakingObservations: { logObservationDropsIfNeeded() })
+        guard outcome != .stopped else { return }
+        os_unfair_lock_lock(observationSignalLock)
+        observationDrainScheduled = false
+        os_unfair_lock_unlock(observationSignalLock)
+        if drain.needsAnotherDrain { signalObservationDrain() }
     }
 
     private func signalObservationDrain() {
@@ -765,16 +735,6 @@ final class FilterDataProvider: NEFilterDataProvider {
         os_unfair_lock_unlock(observationSignalLock)
         guard shouldSchedule else { return }
         observationDrainQueue.async { [weak self] in self?.drainObservationBatch() }
-    }
-
-    private func finishObservationDrainIfIdle() {
-        os_unfair_lock_lock(observationSignalLock)
-        observationDrainScheduled = false
-        os_unfair_lock_unlock(observationSignalLock)
-        // Only queued observations reschedule. Byte counts put back after a
-        // failed send wait for the flow's next report to signal, so a drain
-        // never loops while the app is away (#467).
-        if !observationQueue.isEmpty { signalObservationDrain() }
     }
 
     private func logObservationDropsIfNeeded() {
