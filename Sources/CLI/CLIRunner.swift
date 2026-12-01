@@ -377,8 +377,17 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let values = Array(try await helper.connections().prefix(limit))
         let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
-                                       warning: status.connectionHistoryWriteFailure?.warning)
-        return CommandResult(data: report, human: humanConnections(report))
+                                       warning: await savedRowsWarning(helper, prepared: status, rows: values))
+        return CommandResult(data: report, human: Self.humanConnections(report))
+    }
+
+    /// Whether saved rows come with a save-failure warning (#277). The status
+    /// is read again after the rows, so a save that started failing between
+    /// the two reads is not missed; if that second read fails, the status from
+    /// before the rows is used.
+    private func savedRowsWarning(_ helper: CLIHelperClient, prepared: HelperStatus, rows: [Connection]) async -> String? {
+        let latest = await helper.refreshedStatus() ?? prepared
+        return latest.connectionHistoryWriteFailure?.warning(forSavedRows: rows)
     }
 
     private func traffic(_ limit: Int) async throws -> CommandResult {
@@ -406,8 +415,8 @@ final class CLIRunner {
         let connections = try await helper.connections()
         let usage = try await helper.processUsage()
         var report = aggregate(connections: connections, usage: usage, limit: limit)
-        report.warning = status.connectionHistoryWriteFailure?.warning
-        return CommandResult(data: report, human: humanSummary(report))
+        report.warning = await savedRowsWarning(helper, prepared: status, rows: connections)
+        return CommandResult(data: report, human: Self.humanSummary(report))
     }
 
     private func blocked(_ limit: Int) async throws -> CommandResult {
@@ -415,8 +424,8 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let values = Array(try await helper.recentBlocked(limit: limit).prefix(limit))
         let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
-                                       warning: status.connectionHistoryWriteFailure?.warning)
-        return CommandResult(data: report, human: humanConnections(report, title: "Recently Blocked"))
+                                       warning: await savedRowsWarning(helper, prepared: status, rows: values))
+        return CommandResult(data: report, human: Self.humanConnections(report, title: "Recently Blocked"))
     }
 
     private func denied(_ limit: Int) async throws -> CommandResult {
@@ -424,8 +433,8 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let values = Array(try await helper.recentDenied(limit: limit).prefix(limit))
         let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
-                                       warning: status.connectionHistoryWriteFailure?.warning)
-        return CommandResult(data: report, human: humanConnections(report, title: "Recently Denied"))
+                                       warning: await savedRowsWarning(helper, prepared: status, rows: values))
+        return CommandResult(data: report, human: Self.humanConnections(report, title: "Recently Denied"))
     }
 
     private func listBlocklists() async throws -> CommandResult {
@@ -1041,7 +1050,7 @@ final class CLIRunner {
           PF anchor: \(humanBool(report.helper.pfctlActive))
           DNS proxy on port \(report.helper.dnsProxyPort): \(report.helper.dnsProxySummary)
           DoH upstream: \(report.dohUpstream)
-          Connection history: \(report.helper.connectionHistoryWriteFailure.map { $0.warning } ?? "saving")
+          Connection history: \(report.helper.connectionHistoryWriteFailure.map { $0.statusLine } ?? "saving")
           Extension approval: \(report.extensionStatus.approval)
           Extension XPC running: \(report.extensionStatus.running)
           Filter configuration: \(report.extensionStatus.filterConfiguration) (enabled \(report.extensionStatus.filterEnabled))
@@ -1077,7 +1086,7 @@ final class CLIRunner {
         return "\(rule.id.uuidString)  \(rule.enabled ? "enabled" : "disabled")  \(rule.action.rawValue)\n  \(process) -> \(destination)\(port)\n  direction=\(rule.direction.rawValue) scope=\(rule.scope.rawValue) priority=\(rule.priority) profile=\(rule.profile)\n  group=\(rule.groupName ?? "-") temporary=\(rule.temporary ? "yes" : "no") hits=\(rule.hitCount)\n  created=\(formatDate(rule.createdAt))\(rule.expiresAt.map { " expires=\(formatDate($0))" } ?? "")\(rule.notes.map { "\n  notes=\($0)" } ?? "")"
     }
 
-    private func humanConnections(_ report: ConnectionsReport, title: String = "Connections") -> String {
+    static func humanConnections(_ report: ConnectionsReport, title: String = "Connections") -> String {
         // The warning goes first, so an old or empty list is never read as current (#277).
         let warning = report.warning.map { "Warning: \($0)\n" } ?? ""
         if report.connections.isEmpty { return warning + "\(title): none." }
@@ -1097,7 +1106,7 @@ final class CLIRunner {
         return "Per-process usage (\(report.returned), limit \(report.requestedLimit))\n" + report.usage.map { "  \($0.processName)\($0.pid.map { " [pid \($0)]" } ?? "") in=\($0.bytesIn) out=\($0.bytesOut)" }.joined(separator: "\n")
     }
 
-    private func humanSummary(_ report: AggregateSummary) -> String {
+    static func humanSummary(_ report: AggregateSummary) -> String {
         let processes = report.topProcesses.map { "  \($0.name): \($0.totalBytes) bytes" }.joined(separator: "\n")
         let domains = report.topDomains.map { "  \($0.domain): \($0.totalBytes) bytes" }.joined(separator: "\n")
         let countries = report.topCountries.map { "  \($0.country) (\($0.countryCode)): \($0.totalBytes) bytes" }.joined(separator: "\n")

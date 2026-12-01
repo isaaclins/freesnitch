@@ -25,21 +25,44 @@ public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
     }
 
     /// One plain sentence for anything that shows saved connections.
+    ///
+    /// Counts are connection records: the monitor saves every open socket on
+    /// each poll, so one long-lived connection can be several records.
     public var warning: String {
         let first = Self.format(firstFailedAt)
         let last = Self.format(lastFailedAt)
-        let noun = unsavedCount == 1 ? "connection" : "connections"
+        let noun = unsavedCount == 1 ? "connection record" : "connection records"
         if failingNow {
             return "The helper has not been able to save new connections since \(first) (\(unsavedCount) \(noun) not saved, last error: \(lastError)). "
                 + "These are the last saved records, not the current ones."
         }
         return "The helper could not save \(unsavedCount) \(noun) between \(first) and \(last) (last error: \(lastError)). "
-            + "Saving works again, but those connections are missing from this list."
+            + "Saving works again, but this list may be missing connections from that time."
     }
 
+    /// The warning for a list of saved rows, or nil when the failure cannot
+    /// affect it. While saves fail the list is never current. After they work
+    /// again the gap only matters while it is inside the rows shown: once the
+    /// newest saved rows all postdate the last failure, the list is complete
+    /// for the time it covers and a warning would be false.
+    public func warning(forSavedRows rows: [Connection]) -> String? {
+        if failingNow { return warning }
+        guard let oldest = rows.map(\.lastSeen).min() else { return warning }
+        return lastFailedAt >= oldest ? warning : nil
+    }
+
+    /// The `freesnitch status` line.
+    public var statusLine: String {
+        if failingNow { return warning }
+        let noun = unsavedCount == 1 ? "connection record" : "connection records"
+        return "saving (\(unsavedCount) \(noun) could not be saved between \(Self.format(firstFailedAt)) and \(Self.format(lastFailedAt)), last error: \(lastError))"
+    }
+
+    /// Local time, as everywhere else the command line prints a time for people.
     private static func format(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss zzz"
         return formatter.string(from: date)
     }
 }

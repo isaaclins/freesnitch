@@ -142,6 +142,14 @@ final class CLIHelperClient: NSObject {
         }
     }
 
+    /// The helper status once more, after `prepare`, or nil when it cannot be
+    /// read. For callers that must see state changed while they worked.
+    func refreshedStatus() async -> HelperStatus? {
+        guard let data: Data = try? await perform(timeout: timeout, { proxy, reply in proxy.getStatus(reply: reply) }),
+              !data.isEmpty else { return nil }
+        return try? FreeSnitchWireCodec.decode(HelperStatus.self, from: data)
+    }
+
     func connections() async throws -> [Connection] {
         let data: Data = try await perform { proxy, reply in
             proxy.currentConnections(reply: reply)

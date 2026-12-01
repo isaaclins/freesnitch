@@ -2,8 +2,8 @@
 # Failed connection saves are reported, not dropped (#277). Saves connections
 # into a real RuleStore, breaks the connections table from a second SQLite
 # connection so the next saves fail the way a storage error would, and checks
-# the helper's counter, the status payload it sends and the warning the
-# command line prints, including after saving works again.
+# the helper's counter, the status payload it sends and what the command
+# line's real formatters print and encode, including after saving works again.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -72,7 +72,7 @@ struct ConnectionHistoryHarness {
         }
         check(failing.failingNow && failing.unsavedCount == 3, "three unsaved connections are counted (\(failing.unsavedCount))")
         check(failing.lastError.contains("connections"), "the SQLite reason is kept (\(failing.lastError))")
-        check(failing.warning.contains("not the current ones") && failing.warning.contains("3 connections not saved"),
+        check(failing.warning.contains("not the current ones") && failing.warning.contains("3 connection records not saved"),
               "the warning says the list is not current (\(failing.warning))")
 
         // The status payload the CLI reads carries it, and an older helper's
@@ -94,36 +94,79 @@ struct ConnectionHistoryHarness {
         check(recovered == [.recovered(unsaved: 3), .none], "recovery is reported once with the unsaved count")
         let after = health.snapshot()
         check(after?.failingNow == false && after?.unsavedCount == 3, "the unsaved count is kept after recovery")
-        check(after?.warning.contains("missing from this list") == true, "the warning says rows are missing (\(after?.warning ?? "nil"))")
+        check(after?.warning.contains("may be missing connections") == true, "the warning says rows may be missing (\(after?.warning ?? "nil"))")
         check(store.recentConnections().count == 4, "only the saved connections are in the table")
 
         let one = ConnectionHistoryHealth()
         one.recordFailure(NSError(domain: "t", code: 1, userInfo: [NSLocalizedDescriptionKey: "disk I/O error"]))
-        check(one.snapshot()?.warning.contains("1 connection not saved") == true, "a single unsaved connection reads singular")
+        check(one.snapshot()?.warning.contains("1 connection record not saved") == true, "a single unsaved record reads singular")
+
+        try cliOutput(failing: failing, recovered: after!, saved: store.recentConnections())
+        if failures > 0 { exit(1) }
+    }
+
+    /// What the command line prints and encodes, through its real formatters.
+    static func cliOutput(failing: ConnectionHistoryWriteFailure, recovered: ConnectionHistoryWriteFailure,
+                          saved: [Connection]) throws {
+        // While saves fail: a warning on a full list and on an empty one.
+        let failingWarning = failing.warning(forSavedRows: saved)
+        check(failingWarning == failing.warning, "while failing, saved rows always carry the warning")
+        let report = ConnectionsReport(requestedLimit: 50, returned: saved.count, connections: saved, warning: failingWarning)
+        let human = CLIRunner.humanConnections(report)
+        check(human.hasPrefix("Warning: The helper has not been able to save"), "`monitor connections` prints the warning first")
+        let empty = ConnectionsReport(requestedLimit: 50, returned: 0, connections: [],
+                                      warning: failing.warning(forSavedRows: []))
+        let emptyHuman = CLIRunner.humanConnections(empty, title: "Recently Denied")
+        check(emptyHuman.hasPrefix("Warning: ") && emptyHuman.hasSuffix("Recently Denied: none."),
+              "an empty list is not shown as current (\(emptyHuman))")
+        let json = String(data: try JSONEncoder().encode(report), encoding: .utf8) ?? ""
+        check(json.contains("\"warning\""), "the JSON report carries the warning")
+        let clean = ConnectionsReport(requestedLimit: 50, returned: saved.count, connections: saved, warning: nil)
+        check(!CLIRunner.humanConnections(clean).contains("Warning"), "no warning without a failure")
+
+        var summary = AggregateSummary(requestedLimit: 5, topProcesses: [], topDomains: [], topCountries: [], countryData: "")
+        summary.warning = failingWarning
+        check(CLIRunner.humanSummary(summary).hasPrefix("Warning: "), "`monitor summary` prints the warning first")
+
+        // After recovery the warning stays only while the gap is inside the
+        // rows shown, so it cannot stay on forever.
+        check(recovered.warning(forSavedRows: saved) != nil, "rows from before the failure still get the gap warning")
+        let later = recovered.lastFailedAt.addingTimeInterval(60)
+        let newer = (0..<3).map { _ in
+            Connection(pid: 1, processName: "curl", processPath: "/usr/bin/curl", firstSeen: later, lastSeen: later)
+        }
+        check(recovered.warning(forSavedRows: newer) == nil, "rows that all postdate the gap get no warning")
+        check(recovered.statusLine.hasPrefix("saving (3 connection records could not be saved"),
+              "status says saving works again and what was lost (\(recovered.statusLine))")
+        check(failing.statusLine == failing.warning, "status shows the full warning while saves fail")
 
         if failures > 0 { exit(1) }
     }
 }
 SWIFT
 
-swiftc -parse-as-library \
+# shellcheck disable=SC2046
+xcrun swiftc -parse-as-library \
+  $(ls "$ROOT"/Sources/CLI/*.swift | grep -v '/CLIEntry.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
   "$TMP/verify.swift" \
   -lsqlite3 \
   -o "$TMP/verify"
 "$TMP/verify" "$TMP"
 
-# The command line puts the warning on every command that reads saved
-# connections, and on status.
+# Every command that reads saved connections asks for the warning after it
+# read the rows, so a failure that starts in between is not missed.
 for fn in 'func connections(' 'func blocked(' 'func denied(' 'func summary('; do
   body="$(awk -v f="$fn" 'index($0, f) {p=1} p {print} p && /^    }$/ {exit}' "$ROOT/Sources/CLI/CLIRunner.swift")"
-  if ! grep -q 'connectionHistoryWriteFailure?.warning' <<<"$body"; then
-    echo "connection history harness: FAIL: CLI $fn does not carry the save warning" >&2
+  rows_line="$(grep -n 'try await helper\.\(connections\|recentBlocked\|recentDenied\)' <<<"$body" | head -1 | cut -d: -f1)"
+  warn_line="$(grep -n 'savedRowsWarning(' <<<"$body" | head -1 | cut -d: -f1)"
+  if [ -z "$rows_line" ] || [ -z "$warn_line" ] || [ "$warn_line" -le "$rows_line" ]; then
+    echo "connection history harness: FAIL: CLI $fn must read the save warning after the rows" >&2
     exit 1
   fi
 done
-grep -q 'Connection history:' "$ROOT/Sources/CLI/CLIRunner.swift" \
-  || { echo "connection history harness: FAIL: status does not show connection history" >&2; exit 1; }
+grep -q 'refreshedStatus()' "$ROOT/Sources/CLI/CLIRunner.swift" \
+  || { echo "connection history harness: FAIL: the warning is not read after the rows" >&2; exit 1; }
 grep -q 'try? self.store.recordConnection' "$ROOT/Sources/Helper/HelperService.swift" \
   && { echo "connection history harness: FAIL: the helper still drops save errors" >&2; exit 1; }
-echo "connection history harness: PASS: the CLI and helper wiring is in place"
+echo "connection history harness: PASS: every saved-connection command reads the warning after its rows"
