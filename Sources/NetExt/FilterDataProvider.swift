@@ -771,7 +771,10 @@ final class FilterDataProvider: NEFilterDataProvider {
         os_unfair_lock_lock(observationSignalLock)
         observationDrainScheduled = false
         os_unfair_lock_unlock(observationSignalLock)
-        if !observationQueue.isEmpty || !flowByteTally.isEmpty { signalObservationDrain() }
+        // Only queued observations reschedule. Byte counts put back after a
+        // failed send wait for the flow's next report to signal, so a drain
+        // never loops while the app is away (#467).
+        if !observationQueue.isEmpty { signalObservationDrain() }
     }
 
     private func logObservationDropsIfNeeded() {
@@ -800,8 +803,10 @@ final class FilterDataProvider: NEFilterDataProvider {
             lock.lock(); defer { lock.unlock() }
             guard let self, !settled else { return }
             settled = true
-            self.resume(flow, with: self.reportingLateDestination(self.reportingBytes(verdict), for: flow,
-                                                                  port: conn.remotePort,
+            // Every outcome but a block lets the flow through, so its bytes
+            // are reported (#467). A dropped flow moves nothing.
+            let reported = decision == .blocked ? verdict : self.reportingBytes(verdict)
+            self.resume(flow, with: self.reportingLateDestination(reported, for: flow, port: conn.remotePort,
                                                                   destinationKnown: destinationKnown),
                         notBefore: notBefore)
             observe(decision)
