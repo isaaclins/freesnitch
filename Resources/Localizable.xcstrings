@@ -4847,6 +4847,26 @@
         }
       }
     },
+    "Could not confirm that recording was turned off. %@ The switch shows what the helper reports." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось подтвердить, что запись выключена. %@ Переключатель показывает то, что сообщает служба."
+          }
+        }
+      }
+    },
+    "Could not confirm that recording was turned on. %@ The switch shows what the helper reports." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось подтвердить, что запись включена. %@ Переключатель показывает то, что сообщает служба."
+          }
+        }
+      }
+    },
     "Could not encode the Insights query within the transport limit." : {
       "localizations" : {
         "ru" : {
@@ -7264,6 +7284,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Список соединений не обновляется"
+          }
+        }
+      }
+    },
+    "The connection to the FreeSnitch helper dropped before it answered: %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Соединение со службой FreeSnitch прервалось до её ответа: %@"
+          }
+        }
+      }
+    },
+    "The FreeSnitch helper did not answer within 10 seconds." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба FreeSnitch не ответила в течение 10 секунд."
           }
         }
       }

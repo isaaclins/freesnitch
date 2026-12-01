@@ -806,14 +806,39 @@ final class HelperClient: NSObject, ObservableObject {
         }
     }
 
+    /// Always answers exactly once. `remote` swallows transport errors, so a
+    /// helper that went away mid-call used to leave this completion uncalled
+    /// and the switch showing a value nobody confirmed (#285). A dropped
+    /// connection or a helper silent for 10 seconds now ends it as unconfirmed.
     func setInsightsRecordingEnabled(_ enabled: Bool,
-                                     completion: @MainActor @escaping (Bool, String?) -> Void) {
-        guard let proxy = remote else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
+                                     completion: @MainActor @escaping (InsightsRecordingChangeResult) -> Void) {
+        let lock = NSLock()
+        var finished = false
+        var timeoutWork: DispatchWorkItem?
+        let finish: (InsightsRecordingChangeResult) -> Void = { result in
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            lock.unlock()
+            timeoutWork?.cancel()
+            Task { @MainActor in completion(result) }
+        }
+        guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
+            finish(.unconfirmed(String(localized: "The connection to the FreeSnitch helper dropped before it answered: \(error.sentence)")))
+        }) as? HelperProtocol else {
+            completion(.refused(String(localized: "The FreeSnitch helper is not connected.")))
             return
         }
+        let work = DispatchWorkItem {
+            finish(.unconfirmed(String(localized: "The FreeSnitch helper did not answer within 10 seconds.")))
+        }
+        timeoutWork = work
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: work)
         proxy.setInsightsRecordingEnabled(enabled) { ok, message in
-            Task { @MainActor in completion(ok, message) }
+            finish(ok ? .applied : .refused(message ?? String(localized: "The helper refused the recording change.")))
         }
     }
 
