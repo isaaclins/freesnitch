@@ -533,6 +533,14 @@ final class BlocklistManager: @unchecked Sendable {
         kept[feed.id] = good
         let remaining = max(0, IPBlocklistLimits.maxRanges - entries.count)
         let loaded = min(remaining, good.entries.count)
+        // A copy the range limit leaves no room for blocks nothing, and says
+        // so like any other feed that blocks nothing.
+        guard loaded > 0 || good.entries.isEmpty else {
+            feeds[index].loadedEntryCount = 0
+            feeds[index].keptLastDownload = nil
+            PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) unavailable: \(reason); its last download does not fit under the range limit, so it is enforcing nothing")
+            return
+        }
         entries.append(contentsOf: good.entries.prefix(loaded))
         feeds[index].loadedEntryCount = loaded
         feeds[index].keptLastDownload = true

@@ -79,14 +79,14 @@ struct IPFeedsSection: View {
         guard feed.enabled else {
             return URL(string: feed.url)?.host ?? feed.url
         }
-        if feed.isPartlyLoaded, let loaded = feed.loadedEntryCount {
-            return String(localized: "Only \(loaded) of \(feed.entryCount) entries fit under the address limit and block.")
-        }
         if feed.isBlockingFromLastDownload, let loaded = feed.loadedEntryCount {
             let when = feed.lastUpdated.map { $0.formatted(.relative(presentation: .named)) }
             let reason = feed.lastError ?? ""
             return when.map { String(localized: "Couldn't download again, so it still blocks its \(loaded) entries from \($0): \(reason)") }
                 ?? String(localized: "Couldn't download again, so it still blocks its \(loaded) entries from the last download: \(reason)")
+        }
+        if feed.isPartlyLoaded, let loaded = feed.loadedEntryCount {
+            return String(localized: "Only \(loaded) of \(feed.entryCount) entries fit under the address limit and block.")
         }
         if let error = feed.lastError {
             return String(localized: "Not loaded, so it blocks nothing: \(error)")
