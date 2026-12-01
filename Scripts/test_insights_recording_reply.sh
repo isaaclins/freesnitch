@@ -49,6 +49,7 @@ final class FakeHelper {
     var transportFailed: ((String) -> Void)?
     var reply: ((Bool, String?) -> Void)?
     var deadlines: [(TimeInterval, () -> Void)] = []
+    var cancelled = 0
     var results: [InsightsRecordingChangeResult] = []
 
     func send() {
@@ -60,6 +61,7 @@ final class FakeHelper {
             return true
         }, schedule: { seconds, fire in
             self.deadlines.append((seconds, fire))
+            return { self.cancelled += 1 }
         }, completion: { self.results.append($0) })
     }
     func fireDeadline() { deadlines.forEach { $0.1() } }
@@ -131,6 +133,7 @@ check(page3.shown == true, "a report that lands while the change is out doesn't 
 yes.reply?(true, nil)
 yes.fireDeadline()
 check(yes.results == [.applied], "an answered change ends once, as applied")
+check(yes.cancelled == 1, "an answer stops the deadline timer")
 check(page3.finish(id3, yes.results[0]) == .reload && page3.shown == true, "an applied change reloads and shows the new value")
 
 // The helper says no: nothing changed, back to its last value, with its reason.
@@ -162,7 +165,7 @@ for _ in 0..<200 {
     var reply: ((Bool, String?) -> Void)?
     var fire: (() -> Void)?
     InsightsRecordingRequest.run(send: { f, r in failed = f; reply = r; return true },
-                                 schedule: { _, f in fire = f },
+                                 schedule: { _, f in fire = f; return {} },
                                  completion: { _ in lock.lock(); endings += 1; lock.unlock() })
     let group = DispatchGroup()
     for work in [{ failed?("dropped") }, { reply?(true, nil) }, { fire?() }] {

@@ -820,7 +820,9 @@ final class HelperClient: NSObject, ObservableObject {
             proxy.setInsightsRecordingEnabled(enabled, reply: reply)
             return true
         }, schedule: { seconds, fire in
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: fire)
+            let work = DispatchWorkItem(block: fire)
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: work)
+            return { work.cancel() }
         }, completion: { result in
             Task { @MainActor in completion(result) }
         })

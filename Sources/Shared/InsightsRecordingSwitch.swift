@@ -87,13 +87,15 @@ enum InsightsRecordingRequest {
     /// `send` hands the request to the helper and returns false when there is
     /// no connection to send it on. It gets a closure for a transport error
     /// (with its reason) and one for the helper's reply. `schedule` runs its
-    /// closure after the given number of seconds.
+    /// closure after the given number of seconds and returns a way to cancel
+    /// it, used when the request ends first.
     static func run(send: (_ transportFailed: @escaping (String) -> Void,
                            _ reply: @escaping (Bool, String?) -> Void) -> Bool,
-                    schedule: (TimeInterval, @escaping () -> Void) -> Void,
+                    schedule: (TimeInterval, @escaping () -> Void) -> () -> Void,
                     completion: @escaping (InsightsRecordingChangeResult) -> Void) {
         let lock = NSLock()
         var finished = false
+        var cancelDeadline: (() -> Void)?
         let finish: (InsightsRecordingChangeResult) -> Void = { result in
             lock.lock()
             guard !finished else {
@@ -101,7 +103,10 @@ enum InsightsRecordingRequest {
                 return
             }
             finished = true
+            let cancel = cancelDeadline
+            cancelDeadline = nil
             lock.unlock()
+            cancel?()
             completion(result)
         }
         let sent = send({ reason in
@@ -113,8 +118,17 @@ enum InsightsRecordingRequest {
             finish(.refused(String(localized: "The FreeSnitch helper is not connected.")))
             return
         }
-        schedule(deadlineSeconds) {
+        let cancel = schedule(deadlineSeconds) {
             finish(.unconfirmed(String(localized: "The FreeSnitch helper did not answer within 10 seconds.")))
+        }
+        // The reply may already have come while this was being set up.
+        lock.lock()
+        if finished {
+            lock.unlock()
+            cancel()
+        } else {
+            cancelDeadline = cancel
+            lock.unlock()
         }
     }
 }
