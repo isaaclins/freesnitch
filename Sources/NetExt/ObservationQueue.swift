@@ -132,9 +132,12 @@ struct ObservationBatchDrain {
         }
     }
 
-    /// Whether the drain must run again right away once it has finished. Only
-    /// queued observations ask for that: byte counts put back after a failed
-    /// send wait for their flow's next report to signal, so a drain never
-    /// loops while the app is away (#467).
-    var needsAnotherDrain: Bool { !observations.isEmpty }
+    /// Whether the drain must run again right away once it has finished:
+    /// observations still queued, or byte counts recorded while it was
+    /// finishing (their own signal found it still scheduled). Counts put back
+    /// after a failed send never ask for it, so a drain never loops while the
+    /// app is away (#467); they go with their flow's next report.
+    func needsAnotherDrain(after outcome: Outcome) -> Bool {
+        !observations.isEmpty || (outcome == .idle && !bytes.isEmpty)
+    }
 }

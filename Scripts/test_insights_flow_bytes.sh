@@ -211,7 +211,7 @@ struct FlowBytesHarness {
             equal(away.run(isStopped: { false }), .sendFailed, "a failed send ends the drain")
             equal(sends, 1, "the drain tries once, not in a loop")
             check(!byteTally.isEmpty, "the counts of a failed send are kept")
-            check(!away.needsAnotherDrain, "kept counts alone never reschedule the drain")
+            check(!away.needsAnotherDrain(after: .sendFailed), "kept counts alone never reschedule the drain")
         }
         // The app is there: observations go first, the counts that add to
         // them only once every queued observation is in a batch.
@@ -234,7 +234,11 @@ struct FlowBytesHarness {
             check(batches.first?.byteCounts == nil, "no counts go while observations are still queued")
             equal(batches.last?.byteCounts?.first?.flowID, flows[2].id,
                   "counts go in the batch that empties the queue, after their flow's record")
-            check(byteTally.isEmpty && !drain.needsAnotherDrain, "nothing is left over")
+            check(byteTally.isEmpty && !drain.needsAnotherDrain(after: .idle), "nothing is left over")
+            // A flow closes just as the drain finishes: its signal finds the
+            // drain still scheduled, so the drain must go again for it.
+            byteTally.record(FlowByteCount(flowID: flows[0].id, bytesIn: 70, bytesOut: 7))
+            check(drain.needsAnotherDrain(after: .idle), "a count that arrives as the drain finishes is sent right away")
             equal(drain.run(isStopped: { true }), .stopped, "a stopped provider sends nothing")
         }
 

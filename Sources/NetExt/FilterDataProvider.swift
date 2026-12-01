@@ -725,7 +725,7 @@ final class FilterDataProvider: NEFilterDataProvider {
         os_unfair_lock_lock(observationSignalLock)
         observationDrainScheduled = false
         os_unfair_lock_unlock(observationSignalLock)
-        if drain.needsAnotherDrain { signalObservationDrain() }
+        if drain.needsAnotherDrain(after: outcome) { signalObservationDrain() }
     }
 
     private func signalObservationDrain() {
