@@ -111,6 +111,9 @@ final class ProfileClient: ObservableObject {
             snapshot.profiles.removeAll { $0.name == name }
             if snapshot.activeProfile == name { snapshot.activeProfile = Profile.defaultName }
         case .setActiveProfile(let name):
+            if DemoMode.refusesProfileSwitch {
+                return RuleStore.StoreError.profileNotFound(name).localizedDescription
+            }
             snapshot.activeProfile = name
         case .setBlocklistEnabled(let id, let profileName, let enabled):
             if let index = snapshot.blocklists.firstIndex(where: { $0.id == id }) {
@@ -190,12 +193,16 @@ final class ProfileClient: ObservableObject {
         send(.snapshot)
     }
 
-    func activate(profileName: String) {
-        send(.setActiveProfile(name: profileName))
+    /// A caller that passes a completion shows a refusal where the switch was
+    /// asked for. The menu bar's picker did not, so a refused switch closed
+    /// the picker and said nothing there; the reason only reached the
+    /// Profiles page (#286).
+    func activate(profileName: String, completion: ((Bool, String?) -> Void)? = nil) {
+        send(.setActiveProfile(name: profileName), completion: completion)
     }
 
-    func undoSwitch() {
-        send(.undoSwitch)
+    func undoSwitch(completion: ((Bool, String?) -> Void)? = nil) {
+        send(.undoSwitch, completion: completion)
     }
 
     func createProfile(name: String, mode: AppMode, icon: String) {

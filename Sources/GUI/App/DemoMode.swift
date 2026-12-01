@@ -34,6 +34,13 @@ enum DemoMode {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REFUSE_LIST_EDITS"] == "1"
     }
 
+    /// `FREESNITCH_DEMO_REFUSE_PROFILE_SWITCH=1`: switching profiles is refused
+    /// the way the helper refuses a profile that is gone, for reviewing what
+    /// the menu bar says (#286).
+    static var refusesProfileSwitch: Bool {
+        isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REFUSE_PROFILE_SWITCH"] == "1"
+    }
+
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.
     static var settingsPane: String? {
         isOn ? ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SETTINGS_PANE"] : nil
