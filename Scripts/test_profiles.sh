@@ -737,6 +737,77 @@ expect(retryCoordinator.activeProfileName == "lockdown", "a later poll overrode 
 pass("a manual pick made during an automatic switch is applied after it and stands")
 retryCoordinator.stopWatchingNetworks()
 
+// MARK: - a switch whose policy read fails is never half done (#517)
+
+// Replays the issue: the profile is saved as active, then reading its policy
+// fails, so nothing republishes it and the old policy stays enforced while the
+// store says the new profile is active. The read now happens inside the
+// switch's own transaction, so a failure there leaves the old profile active.
+struct PolicyReadFault: Error {}
+let faultPath = databasePath + ".fault"
+let faultStore = try RuleStore(path: faultPath)
+_ = try faultStore.createProfile(name: "office")
+let faultProvider = FixedGatewayProvider("aa:bb:cc:dd:ee:02")
+let faultQueue = DispatchQueue(label: "profiles-harness.fault")
+faultQueue.suspend()
+let faultCoordinator = ProfileCoordinator(store: faultStore,
+                                          watcher: GatewayMACWatcher(provider: faultProvider, queue: faultQueue))
+var enforced: [String] = []
+faultCoordinator.onSwitch = { enforced.append($0.policy.profile.name) }
+_ = try faultCoordinator.bindNetwork(gatewayMAC: "12:34:56:78:9a:c0", toProfile: "office")
+var failingReads: Set<String> = []
+faultStore.profilePolicyReadFaultForTesting = { name in
+    if failingReads.contains(name) { throw PolicyReadFault() }
+}
+let faultGeneration = try faultStore.activePolicyState().generation
+
+// A switch the user makes.
+failingReads = ["office"]
+var userSwitchFailed = false
+do { _ = try faultCoordinator.activate(profileName: "office", reason: .user) } catch is PolicyReadFault { userSwitchFailed = true }
+expect(userSwitchFailed, "a switch whose policy could not be read did not fail")
+expect(faultStore.activeProfileName() == Profile.defaultName,
+       "the store says office is active although its policy was never published: \(faultStore.activeProfileName())")
+let generationAfterFailure = try faultStore.activePolicyState().generation
+expect(generationAfterFailure == faultGeneration,
+       "the failed switch still advanced the policy generation")
+expect(enforced.isEmpty, "a failed switch was announced as a switch")
+failingReads = []
+_ = try faultCoordinator.activate(profileName: "office", reason: .user)
+expect(enforced == ["office"] && faultStore.activeProfileName() == "office",
+       "the same switch did not work once the policy could be read: \(enforced)")
+pass("a user switch whose policy read fails leaves the old profile active and enforced")
+
+// Undo hits the same failure: the undo stays available instead of being used up.
+failingReads = [Profile.defaultName]
+var undoFailed = false
+do { _ = try faultCoordinator.undoLastSwitch() } catch is PolicyReadFault { undoFailed = true }
+expect(undoFailed && faultStore.activeProfileName() == "office", "a failed undo switched profile")
+expect(faultCoordinator.canUndo, "a failed undo used up the undo")
+failingReads = []
+_ = try faultCoordinator.undoLastSwitch()
+expect(faultStore.activeProfileName() == Profile.defaultName && enforced.last == Profile.defaultName,
+       "the undo did not work once the policy could be read")
+pass("an undo whose policy read fails can be tried again")
+
+// An automatic switch: the retry from #269 must still see it as owed. Before
+// the fix the next poll found office already active and cleared the notice.
+failingReads = ["office"]
+let switchesBefore = enforced.count
+expect(!faultCoordinator.applyObservedGatewayMAC("12:34:56:78:9a:c0"), "a failed automatic switch was taken as handled")
+expect(faultCoordinator.pendingNetworkSwitch?.profileName == "office", "the failed automatic switch is not pending")
+expect(faultStore.activeProfileName() == Profile.defaultName, "the failed automatic switch left office active")
+expect(!faultCoordinator.applyObservedGatewayMAC("12:34:56:78:9a:c0"), "the next poll took the unenforced switch as done")
+expect(faultCoordinator.pendingNetworkSwitch != nil, "the next poll cleared the notice although nothing was enforced")
+expect(enforced.count == switchesBefore, "a failed automatic switch was announced")
+failingReads = []
+expect(faultCoordinator.applyObservedGatewayMAC("12:34:56:78:9a:c0"), "the retry did not succeed once the policy could be read")
+expect(faultStore.activeProfileName() == "office" && enforced.last == "office" && enforced.count == switchesBefore + 1,
+       "the retried switch was not enforced exactly once: \(enforced)")
+expect(faultCoordinator.pendingNetworkSwitch == nil, "the pending switch stayed after it was enforced")
+faultStore.profilePolicyReadFaultForTesting = nil
+pass("an automatic switch whose policy read fails stays pending and is enforced on the next poll")
+
 // A gateway that cannot be read says why instead of looking like no gateway.
 struct BrokenGatewayProvider: GatewayMACProviding {
     func currentGatewayMAC() -> String? { nil }

@@ -155,8 +155,11 @@ public final class ProfileCoordinator: @unchecked Sendable {
         defer { switchSerial.unlock() }
         let previousName = store.activeProfileName()
         let previousPolicy = try? store.profilePolicy(named: previousName)
-        let activated = try store.setActiveProfile(name: profileName)
-        let policy = try store.profilePolicy(named: activated.name)
+        // The policy comes from the same transaction that makes the profile
+        // active: a read that fails there leaves the old profile active and
+        // enforced, so the store never names a profile nothing enforces (#517).
+        let policy = try store.activateProfile(name: profileName)
+        let activated = policy.profile
 
         let changed = previousName != activated.name
         lock.lock()
@@ -208,7 +211,15 @@ public final class ProfileCoordinator: @unchecked Sendable {
         undoTarget = nil
         lock.unlock()
         guard let target else { return nil }
-        return try activate(profileName: target, reason: .undo)
+        do {
+            return try activate(profileName: target, reason: .undo)
+        } catch {
+            // Nothing switched, so the undo is still there to try again.
+            lock.lock()
+            if undoTarget == nil { undoTarget = target }
+            lock.unlock()
+            throw error
+        }
     }
 
     // MARK: - networks
