@@ -140,7 +140,7 @@ resolve_home_child() {
     die "refusing to remove $path: $parent resolves to $parent_real, outside ${home_real}${relative_parent}. A folder on the way is a symlink; the legacy data was left in place."
   fi
   if [[ -L "$parent_real/$leaf" ]]; then
-    die "refusing to remove $path: it is a symlink. Remove the link yourself if you do not need it; nothing was deleted."
+    die "refusing to remove $path: it is a symlink. Remove the link yourself if you do not need it; the legacy data was left in place."
   fi
   LEGACY_REMOVAL_PATH="$parent_real/$leaf"
 }
@@ -248,11 +248,12 @@ report_path "$OLD_APP_GROUP_PATH"
 if (( remove_user_data == 1 )); then
   # Both paths are checked before either is removed, so a refusal never
   # leaves the legacy data half deleted.
-  for legacy in "$OLD_USER_SUPPORT|/Library/Application Support" "$OLD_APP_GROUP_PATH|/Library/Group Containers"; do
-    if [[ -e "${legacy%%|*}" || -L "${legacy%%|*}" ]]; then
-      resolve_home_child "${legacy%%|*}" "${legacy#*|}"
-    fi
-  done
+  if [[ -e "$OLD_USER_SUPPORT" || -L "$OLD_USER_SUPPORT" ]]; then
+    resolve_home_child "$OLD_USER_SUPPORT" "/Library/Application Support"
+  fi
+  if [[ -e "$OLD_APP_GROUP_PATH" || -L "$OLD_APP_GROUP_PATH" ]]; then
+    resolve_home_child "$OLD_APP_GROUP_PATH" "/Library/Group Containers"
+  fi
   remove_directory "$OLD_USER_SUPPORT" "/Library/Application Support"
   remove_directory "$OLD_APP_GROUP_PATH" "/Library/Group Containers"
 else

@@ -223,6 +223,25 @@ set -e
 (( RUN_STATUS == 0 )) || fail "symlinked HOME: exited $RUN_STATUS: $RUN_OUTPUT"
 [[ ! -e "$WORK/user-data-home-link-target/home/$SUPPORT_REL" ]] || fail "symlinked HOME: the legacy data was kept"
 
+# 12. A home folder whose name has a | in it is checked like any other: the
+#     symlinked Group Containers is refused before Application Support goes.
+mkdir -p "$WORK/pipe/a|b" "$WORK/pipe/outside"
+make_legacy_data "$WORK/pipe/a|b"
+make_legacy_data "$WORK/pipe/outside"
+rm -rf "$WORK/pipe/a|b/Library/Group Containers"
+ln -s "$WORK/pipe/outside/Library/Group Containers" "$WORK/pipe/a|b/Library/Group Containers"
+set +e
+RUN_OUTPUT="$(HOME="$WORK/pipe/a|b" STUB_LOG="$WORK/pipe.log" \
+  PURESNITCH_UNINSTALL_TEST_ROOT="$CASE_ROOT" \
+  PURESNITCH_LAUNCHCTL="$WORK/user-data-home-link-target/stubs/launchctl" \
+  PURESNITCH_SYSTEMEXTENSIONSCTL="$WORK/user-data-home-link-target/stubs/systemextensionsctl" \
+  FAKE_PRINT=absent bash "$UNINSTALL" --remove-user-data 2>&1)"
+RUN_STATUS=$?
+set -e
+(( RUN_STATUS != 0 )) || fail "HOME with |: the script exited 0"
+[[ -e "$WORK/pipe/a|b/$SUPPORT_REL/rules.json" ]] || fail "HOME with |: Application Support was removed before the refusal"
+[[ -e "$WORK/pipe/outside/$GROUP_REL/state.json" ]] || fail "HOME with |: the app group outside the home was deleted"
+
 SCRIPT_ARGS=()
 prepare_home() { :; }
 
