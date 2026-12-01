@@ -20,6 +20,9 @@ struct MenubarPopoverView: View {
     /// reason used to reach only the Profiles page, so a refused switch closed
     /// the picker and left the old name in the chip with no word why (#286).
     @State private var switchFailure: String?
+    /// Only the latest request may speak: an older refusal arriving after a
+    /// newer pick must not put its sentence back.
+    @State private var switchRequest = 0
     @ObservedObject private var profileClient = ProfileClient.shared
 
     /// Control Center's panels are 320 points wide. So is this. The hosting
@@ -30,17 +33,17 @@ struct MenubarPopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            if let switchFailure {
+                SwitchFailureLine(message: switchFailure) { self.switchFailure = nil }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
             HelperBanner(systemExtension: systemExtension, compact: true)
             if let notice = profileClient.visibleNotice {
                 ProfileSwitchBanner(notice: notice,
                                     canUndo: profileClient.canUndo,
                                     onUndo: undoSwitch,
                                     onDismiss: { profileClient.dismissNotice() })
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
-            }
-            if let switchFailure {
-                SwitchFailureLine(message: switchFailure) { self.switchFailure = nil }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
             }
@@ -133,8 +136,10 @@ struct MenubarPopoverView: View {
 
     private func switchTo(_ name: String) {
         switchFailure = nil
+        switchRequest += 1
+        let request = switchRequest
         profileClient.activate(profileName: name) { ok, message in
-            guard !ok else { return }
+            guard !ok, request == switchRequest else { return }
             let reason = message ?? String(localized: "The helper did not say why.")
             switchFailure = String(localized: "Could not switch to \(name). \(reason)")
         }
@@ -142,8 +147,10 @@ struct MenubarPopoverView: View {
 
     private func undoSwitch() {
         switchFailure = nil
+        switchRequest += 1
+        let request = switchRequest
         profileClient.undoSwitch { ok, message in
-            guard !ok else { return }
+            guard !ok, request == switchRequest else { return }
             let reason = message ?? String(localized: "The helper did not say why.")
             switchFailure = String(localized: "Could not undo the switch. \(reason)")
         }

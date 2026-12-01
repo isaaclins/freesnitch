@@ -19,6 +19,7 @@ fail() { printf 'menu bar switch refusal: FAIL: %s\n' "$*" >&2; exit 1; }
 
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
+import Combine
 
 @MainActor
 func activate(_ client: ProfileClient, _ name: String) async -> (Bool, String?) {
@@ -97,8 +98,16 @@ struct Verify {
         }
 
         // Callers without a completion (the Profiles page) still see the refusal there.
-        client.activate(profileName: "Nowhere")
-        for _ in 0..<50 where client.errorMessage == nil { try? await Task.sleep(nanoseconds: 20_000_000) }
+        let published: String? = await withCheckedContinuation { done in
+            var token: AnyCancellable?
+            token = client.$errorMessage.dropFirst().first().sink { value in
+                done.resume(returning: value)
+                token?.cancel()
+            }
+            client.activate(profileName: "Nowhere")
+        }
+        expect(published?.contains("Nowhere") == true,
+               "the refusal published to errorMessage was not the helper's reason: \(published ?? "nil")")
         expect(client.errorMessage?.contains("Nowhere") == true,
                "a refusal without a completion no longer reaches the Profiles page")
 
