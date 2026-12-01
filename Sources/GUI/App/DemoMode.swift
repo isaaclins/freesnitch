@@ -55,6 +55,13 @@ enum DemoMode {
                                         reason: $0 == .nettop ? "exited with status 1" : "could not start (The file “lsof” doesn’t exist.)") }
     }
 
+    /// `FREESNITCH_DEMO_PF_RESTART=1`: enforcement is on, but pf only attaches
+    /// FreeSnitch's anchor after the next restart, for reviewing what Settings
+    /// and the Rules sidebar say about it (#485).
+    static var pfWaitsForRestart: Bool {
+        isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_RESTART"] == "1"
+    }
+
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.
     static var settingsPane: String? {
         isOn ? ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SETTINGS_PANE"] : nil

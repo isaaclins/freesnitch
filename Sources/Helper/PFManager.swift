@@ -37,6 +37,11 @@ final class PFManager: @unchecked Sendable {
     private var ipBlocklistRefused = false
     private var resolverAddresses: [String] = []
     private var lastRules: [Rule] = []
+    /// Whether the running pf ruleset sends packets through the anchor, as
+    /// last read from `pfctl -s rules`: nil while enforcement is off or the
+    /// read failed. Guarded by `stateLock` (#485).
+    private var anchorAttached: Bool?
+    private var anchorAttachmentCheckedAt: Date?
 
     /// Serializes every write and load of the anchor, so the expiry timer can
     /// never load an older rule set over a newer one.
@@ -78,6 +83,55 @@ final class PFManager: @unchecked Sendable {
         // the feed rather than leaving enforcement in a half-applied state.
         try writeAndLoad(rules: rules)
         setAnchorState(loaded: true, leftoverMayBeActive: false)
+        if checkAnchorAttachment() == false {
+            PSLog.error(PSLog.pf, "\(public: PFManager.anchorNotAttachedMessage)")
+            onWarning?(PFManager.anchorNotAttachedMessage)
+        }
+    }
+
+    /// What the user is told when the anchor holds the rules but the running
+    /// ruleset does not attach it. FreeSnitch adds the attach to /etc/pf.conf,
+    /// which macOS loads at startup, but does not reload pf.conf itself:
+    /// that replaces the whole main ruleset and drops the rules a VPN or
+    /// another firewall added since, so their protection could silently stop
+    /// (#485). Waiting for the restart only delays FreeSnitch's own pf rules.
+    static let anchorNotAttachedMessage =
+        "FreeSnitch's address, port and IP blocklist rules start applying after you restart this Mac. "
+        + "FreeSnitch added itself to /etc/pf.conf, which macOS reads when it starts. Reloading that "
+        + "file now could remove firewall rules a VPN or another app added. Rules for apps and "
+        + "hostnames already apply."
+
+    /// Whether the running ruleset attaches the anchor, nil while enforcement
+    /// is off or when that could not be read. A false answer is read again at
+    /// most once a minute, so a pf.conf reload by macOS, a VPN or another
+    /// tool clears the notice without a rule change.
+    var isAnchorAttached: Bool? {
+        stateLock.lock()
+        let attached = anchorAttached
+        let stale = anchorAttachmentCheckedAt.map { Date().timeIntervalSince($0) >= 60 } ?? true
+        let isLoaded = loaded
+        stateLock.unlock()
+        guard attached == false, stale, isLoaded else { return attached }
+        return checkAnchorAttachment()
+    }
+
+    /// Reads the running main ruleset and records whether it attaches the
+    /// anchor. Only reads: nothing here changes pf.
+    @discardableResult
+    private func checkAnchorAttachment() -> Bool? {
+        let attached = (try? run(pfctl, ["-s", "rules"], quiet: true)).map(PFManager.rulesetAttachesAnchor)
+        stateLock.lock()
+        anchorAttached = attached
+        anchorAttachmentCheckedAt = Date()
+        stateLock.unlock()
+        return attached
+    }
+
+    /// Whether `pfctl -s rules` output has a top-level attach of the anchor
+    /// for all traffic. pfctl prints the attach from pf.conf as
+    /// `anchor "puresnitch" all`.
+    static func rulesetAttachesAnchor(_ output: String) -> Bool {
+        pfConfDirectives(output).contains { $0 == ["anchor", anchorName] || $0 == ["anchor", anchorName, "all"] }
     }
 
     /// Turns enforcement off. Throws when FreeSnitch cannot confirm the kernel
@@ -148,6 +202,10 @@ final class PFManager: @unchecked Sendable {
         expiryTimer?.cancel()
         expiryTimer = nil
         setAnchorState(loaded: false, leftoverMayBeActive: false)
+        stateLock.lock()
+        anchorAttached = nil
+        anchorAttachmentCheckedAt = nil
+        stateLock.unlock()
         return nil
     }
 
@@ -764,7 +822,7 @@ final class PFManager: @unchecked Sendable {
     }
 
     @discardableResult
-    private func run(_ exec: String, _ args: [String]) throws -> String {
+    private func run(_ exec: String, _ args: [String], quiet: Bool = false) throws -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exec)
         p.arguments = args
@@ -780,7 +838,7 @@ final class PFManager: @unchecked Sendable {
         if p.terminationStatus != 0 {
             let message: PSLogMessage = "\(public: exec) \(args.joined(separator: " ")) -> rc=\(public: p.terminationStatus) err=\(err)"
             PSLog.error(PSLog.pf, message)
-            onWarning?("PF command failed: \(message.unredacted)")
+            if !quiet { onWarning?("PF command failed: \(message.unredacted)") }
             throw NSError(domain: "PFManager", code: Int(p.terminationStatus), userInfo: [NSLocalizedDescriptionKey: err.isEmpty ? out : err])
         }
         return out

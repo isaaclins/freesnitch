@@ -488,10 +488,18 @@ public struct HelperStatus: Codable, Sendable {
     /// The GUI shows that, but must not save it as the user's choice: the next
     /// reconnect would then turn enforcement on for real (#510).
     public var enforcementIsOnlyLeftover: Bool { pfctlActive && pfctlLeftover == true && !dnsProxyActive }
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil) {
+    /// Whether the running pf ruleset sends packets through FreeSnitch's
+    /// anchor. False when the anchor holds the rules but pf only attaches it
+    /// after the next restart (#485). Nil while enforcement is off, when it
+    /// could not be read, or from helpers that predate the check.
+    public var pfAnchorAttached: Bool?
+    /// The anchor is loaded but packets do not pass through it yet.
+    public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil) {
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.monitorSourceFailures = monitorSourceFailures
         self.pfctlLeftover = pfctlLeftover
+        self.pfAnchorAttached = pfAnchorAttached
         self.appPath = appPath
         self.dnsProxyFailedListeners = dnsProxyFailedListeners
         self.mode = mode

@@ -57,5 +57,11 @@ enum EnforcementControl {
     /// clear the rules a previous helper left in pf (#510).
     static let leftoverWarning = String(localized: "Earlier FreeSnitch firewall rules may still be blocking, and your current rules aren't in force. Turn this off to clear them.")
 
+    /// Shown while the pf anchor holds the rules but macOS only attaches it at
+    /// the next startup (#485).
+    static let restartNotice = String(localized: "Your address, port and IP blocklist rules start applying after you restart this Mac. FreeSnitch added itself to the Mac's firewall settings, which macOS reads when it starts. Reloading them now could remove rules a VPN or another app added. Rules for apps and hostnames already apply.")
+
+    static let restartCaption = String(localized: "On. Address rules and IP blocklists start after you restart this Mac.")
+
     static let explanation = String(localized: "Off by default. Turning this on lets FreeSnitch load a pf firewall anchor and run a DNS proxy, which changes how this Mac resolves names and filters packets. With it off, blocklists and pf rules do nothing, though decisions you make in Alert mode still apply to new connections.")
 }

@@ -171,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
             state.monitorSourceFailures = DemoMode.monitorSourceFailures
+            state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
             if DemoMode.showsVPN {
                 // The DNS pane only reaches its VPN answer with the proxy up.
                 state.showDemoEnforcement()

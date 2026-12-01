@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Harness for how the helper makes /etc/pf.conf attach its anchor (issue #206).
+# Harness for how the helper makes /etc/pf.conf attach its anchor (issue #206),
+# and how it tells the user when the running ruleset only attaches it after the
+# next restart (issue #485).
 #
 # The harness is compiled from the real helper and shared sources, never from a
 # copy. It checks that only active pf.conf directives count: a comment or a
@@ -21,6 +23,11 @@ TARGET="arm64-apple-macos13.0"
 cat > "$TMP/pfctl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PF_STUB_LOG"
+# `pfctl -s rules` prints the running main ruleset the harness wrote.
+if [[ "$*" == "-s rules" ]]; then
+  [[ -e "$PF_STUB_RULES_FAIL" ]] && { echo "pfctl: DIOCGETRULES: Permission denied" >&2; exit 1; }
+  [[ -e "$PF_STUB_RULES" ]] && cat "$PF_STUB_RULES"
+fi
 exit 0
 STUB
 chmod +x "$TMP/pfctl"
@@ -193,6 +200,83 @@ struct Verify {
         checks.expect((try? String(contentsOfFile: conf + ".puresnitch.bak", encoding: .utf8)) == "changed by hand",
                       "a second enable overwrote the backup")
 
+        // #485: the running ruleset is read, never reloaded, and a missing
+        // attach is said plainly instead of reported as enforcing.
+        let rulesFile = env["PF_STUB_RULES"]!
+        let rulesFail = env["PF_STUB_RULES_FAIL"]!
+        let stockRuleset = """
+        scrub-anchor "com.apple/*" all fragment reassemble
+        anchor "com.apple/*" all
+
+        """
+        checks.expect(!PFManager.rulesetAttachesAnchor(stockRuleset), "the stock ruleset read as attaching the anchor")
+        checks.expect(PFManager.rulesetAttachesAnchor(stockRuleset + "anchor \"puresnitch\" all\n"),
+                      "pfctl's printed attach was not recognised")
+        for (name, line) in [
+            ("sub-anchors only", "anchor \"puresnitch/*\" all"),
+            ("one interface", "anchor \"puresnitch\" on lo0 all"),
+            ("a longer name", "anchor \"puresnitch2\" all"),
+            ("another anchor's rule", "block drop out quick to 198.51.100.1 label \"puresnitch\""),
+        ] {
+            checks.expect(!PFManager.rulesetAttachesAnchor(stockRuleset + line + "\n"),
+                          "\(name) read as attaching the anchor for all traffic")
+        }
+
+        func enable(ruleset: String?, failRead: Bool = false) throws -> (PFManager, [String], String) {
+            try original.write(toFile: conf, atomically: true, encoding: .utf8)
+            try "".write(toFile: log, atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(atPath: rulesFile)
+            try? FileManager.default.removeItem(atPath: rulesFail)
+            if let ruleset { try ruleset.write(toFile: rulesFile, atomically: true, encoding: .utf8) }
+            if failRead { try "".write(toFile: rulesFail, atomically: true, encoding: .utf8) }
+            let pf = PFManager(anchorPath: anchor, pfctl: stub, pfConfPath: conf)
+            var warnings: [String] = []
+            pf.onWarning = { warnings.append($0) }
+            try pf.install(rules: [])
+            return (pf, warnings, (try? String(contentsOfFile: log, encoding: .utf8)) ?? "")
+        }
+        func reloadsMainRuleset(_ calls: String) -> Bool {
+            calls.split(separator: "\n").contains { call in
+                let words = call.split(separator: " ").map(String.init)
+                return words.contains("-f") && !words.contains("-a")
+            }
+        }
+
+        // First enable on a Mac that has not restarted since: the anchor is
+        // loaded, pf just doesn't send packets through it yet.
+        var (detached, warned, calls) = try enable(ruleset: stockRuleset)
+        checks.expect(detached.isLoaded, "a detached anchor was not loaded")
+        checks.expect(detached.isAnchorAttached == false, "a ruleset without the attach was reported attached")
+        checks.expect(warned == [PFManager.anchorNotAttachedMessage],
+                      "the user was not told the pf rules wait for a restart: \(warned)")
+        checks.expect(calls.contains("-s rules"), "the running ruleset was not read")
+        checks.expect(!reloadsMainRuleset(calls), "pf.conf was reloaded over other tools' rules: \(calls)")
+        let status = HelperStatus(version: "t", running: true, pfctlActive: true, dnsProxyActive: true,
+                                  dnsProxyPort: 53, activeRules: 0, blockedToday: 0,
+                                  pfAnchorAttached: detached.isAnchorAttached)
+        checks.expect(status.pfAnchorWaitsForRestart, "status did not say the anchor waits for a restart")
+        let decoded = try FreeSnitchWireCodec.decode(HelperStatus.self, from: FreeSnitchWireCodec.encode(status))
+        checks.expect(decoded.pfAnchorWaitsForRestart, "the restart state did not survive the wire")
+
+        // Turning enforcement off forgets it.
+        try detached.uninstall()
+        checks.expect(detached.isAnchorAttached == nil, "a turned-off anchor still reported its attachment")
+
+        // Attached (after a restart, or a pf.conf reload by macOS or a VPN).
+        (detached, warned, calls) = try enable(ruleset: stockRuleset + "anchor \"puresnitch\" all\n")
+        checks.expect(detached.isAnchorAttached == true, "an attached anchor was not reported attached")
+        checks.expect(warned.isEmpty, "an attached anchor warned: \(warned)")
+        checks.expect(!reloadsMainRuleset(calls), "pf.conf was reloaded although the anchor was attached")
+
+        // A ruleset that can't be read is unknown, not a restart notice.
+        (detached, warned, calls) = try enable(ruleset: nil, failRead: true)
+        checks.expect(detached.isLoaded, "a failed ruleset read stopped enforcement")
+        checks.expect(detached.isAnchorAttached == nil, "an unreadable ruleset was reported as known")
+        checks.expect(warned.isEmpty, "an unreadable ruleset warned: \(warned)")
+        let unknown = HelperStatus(version: "t", running: true, pfctlActive: true, dnsProxyActive: true,
+                                   dnsProxyPort: 53, activeRules: 0, blockedToday: 0)
+        checks.expect(!unknown.pfAnchorWaitsForRestart, "an older helper's status read as waiting for a restart")
+
         // A Mac without a readable pf.conf gets none created.
         let missing = (work as NSString).appendingPathComponent("missing.conf")
         try PFManager(anchorPath: anchor, pfctl: stub, pfConfPath: missing).install(rules: [])
@@ -212,6 +296,7 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   "$TMP/verify.swift"
 
 mkdir -p "$TMP/work"
-PF_WORK="$TMP/work" PF_STUB="$TMP/pfctl" PF_STUB_LOG="$TMP/pfctl.log" "$TMP/run"
+PF_WORK="$TMP/work" PF_STUB="$TMP/pfctl" PF_STUB_LOG="$TMP/pfctl.log" \
+  PF_STUB_RULES="$TMP/pfctl.rules" PF_STUB_RULES_FAIL="$TMP/pfctl.rules-fail" "$TMP/run"
 
 printf 'pf.conf anchor verification: PASS\n'
