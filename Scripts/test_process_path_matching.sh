@@ -67,6 +67,32 @@ struct Verify {
             print("path match harness: FAIL: allow for node in Silent deny (node \(nodeVerdict), nodemon \(nodemonVerdict))")
         }
 
+        // What the Rules page says a rule covers agrees with the matcher (#291).
+        // A deny made by choosing an app is saved by its folder: an unchanged
+        // copy launched from another folder is outside it and falls back to
+        // the default mode, which is what the page says. A deny by bundle id
+        // alone covers the same copy wherever it runs.
+        let copied = "/Users/me/Downloads/Discord.app/Contents/MacOS/Discord"
+        let copiedConnection = Connection(pid: 1, processName: "Discord", processPath: copied,
+                                          processBundleId: "com.hnc.Discord",
+                                          remoteIP: "198.51.100.1", remotePort: 443)
+        let byFolder = Rule(processPath: "/Applications/Discord.app/", direction: .any, action: .deny, scope: .process)
+        let byBundleId = Rule(processBundleId: "com.hnc.Discord", direction: .any, action: .deny, scope: .process)
+        let byFile = Rule(processPath: "/usr/local/bin/node", direction: .any, action: .deny, scope: .process)
+        let folderVerdict = matcher.decision(for: copiedConnection, rules: [byFolder], defaultMode: .silentAllow)
+        let bundleVerdict = matcher.decision(for: copiedConnection, rules: [byBundleId], defaultMode: .silentAllow)
+        if byFolder.locationCoverage == .insideFolder && folderVerdict == .allow
+            && byBundleId.locationCoverage == .anyFolder && bundleVerdict == .deny
+            && byFile.locationCoverage == .thisPath
+            && Rule(processPath: "/opt/homebrew/bin", direction: .any, action: .deny, scope: .process).locationCoverage == .thisPath
+            && Rule(processPath: "/Applications/Discord.app", direction: .any, action: .deny, scope: .process).locationCoverage == .insideFolder
+            && Rule(direction: .any, action: .deny, scope: .process).locationCoverage == nil {
+            print("path match harness: PASS: a copied app is outside its folder rule and inside its bundle id rule, as the Rules page says")
+        } else {
+            failures += 1
+            print("path match harness: FAIL: coverage of a copied app (folder rule \(folderVerdict), bundle id rule \(bundleVerdict))")
+        }
+
         if failures == 0 {
             print("path match harness: PASS (all checks)")
         } else {

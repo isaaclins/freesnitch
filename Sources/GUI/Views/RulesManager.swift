@@ -1080,6 +1080,13 @@ struct RulesManagerView: View {
                 if let b = r.processBundleId, !b.isEmpty, r.action != .deny {
                     infoField("Signed by", RuleSigningTeam.label(r.processTeamId))
                 }
+                // A path rule stays with the folder the app was in when the
+                // rule was made, so say so where the path is shown (#291).
+                if let coverage = r.locationCoverageDetail {
+                    Text(coverage)
+                        .font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 infoField("Host", ruleHost(r))
                 if let port = r.remotePort { infoField("Port", "\(port)") }
             }
@@ -1719,6 +1726,9 @@ struct RuleApplication: Equatable {
     let name: String
     let processPath: String
     let fileURL: URL
+    /// The app's bundle id, only to tell the person which id would cover a
+    /// copy of the app in another folder. The rule itself is saved by path.
+    var bundleID: String? = nil
 
     init?(url: URL) {
         // realpath, not resolvingSymlinksInPath: Foundation strips /private,
@@ -1735,6 +1745,7 @@ struct RuleApplication: Equatable {
             name = FileManager.default.displayName(atPath: url.path)
                 .replacingOccurrences(of: ".app", with: "", options: [.anchored, .backwards])
             processPath = url.path + "/"
+            bundleID = Bundle(url: url)?.bundleIdentifier
         } else {
             guard FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
             name = url.lastPathComponent
@@ -1825,9 +1836,9 @@ struct RuleEditorView: View {
                         }
                         Text(!hasProcess
                              ? (processBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? "Choose an app or drop one here. Without one, the rule applies to every app."
-                                : "Applies to the app with the bundle ID below. Choose the app to cover the helpers inside it too.")
-                             : "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
+                                ? String(localized: "Choose an app or drop one here. Without one, the rule applies to every app.")
+                                : String(localized: "Applies to the app with the bundle ID below. Choose the app to cover the helpers inside it too."))
+                             : processCoverageFooter)
                             .font(.caption).foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1912,6 +1923,25 @@ struct RuleEditorView: View {
 
     private var hasProcess: Bool {
         app != nil || keepsOriginalProcess
+    }
+
+    /// What the chosen app covers. A rule saved by path covers the app only in
+    /// the folder it was chosen from (#291), so the footer says so, and for a
+    /// deny names the bundle id that would also cover a copy elsewhere.
+    private var processCoverageFooter: String {
+        let path = app?.processPath ?? existingRule?.processPath ?? ""
+        guard !path.isEmpty else {
+            return String(localized: "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
+        }
+        let probe = Rule(processPath: path, direction: .any, action: action, scope: .process)
+        guard probe.locationCoverage == .insideFolder else {
+            return String(localized: "Covers only what is at this path. A copy at another path is not covered.")
+        }
+        var text = String(localized: "Covers the app in this folder and the helpers inside it. A copy of the app in another folder is not covered. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
+        if action == .deny, let bundleID = app?.bundleID, !bundleID.isEmpty {
+            text += " " + String(localized: "To block a copy in another folder too, add a second deny rule with only its bundle ID, \(bundleID).")
+        }
+        return text
     }
 
     private func load(_ rule: Rule) {
@@ -2122,6 +2152,25 @@ extension Rule {
     /// Rules saved before #151 could name an app only by its name, which the
     /// matcher cannot use (#157). They are shown as what they really do.
     static let nameOnlyWarning = String(localized: "This rule names the app only by its name, so it applies to every app. Turn it off, or remove it and add it again for the app.")
+
+    /// Where the app has to be for this rule to cover it (#291).
+    var locationCoverageDetail: String? {
+        switch locationCoverage {
+        case .insideFolder:
+            return String(localized: "Covers the app in this folder and the helpers inside it. A copy of the app in another folder is not covered.")
+        case .thisPath:
+            return String(localized: "Covers only what is at this path. A copy at another path is not covered.")
+        case .anyFolder:
+            // An allow by bundle id also needs the developer who signed the
+            // app it was made for (#364).
+            if action == .allow, let team = processTeamId, !team.isEmpty {
+                return String(localized: "Covers the app with this bundle ID in any folder, when the same developer signed it.")
+            }
+            return String(localized: "Covers the app with this bundle ID in any folder.")
+        case nil:
+            return nil
+        }
+    }
 
     var displayDestination: String {
         if let host = remoteHost, !host.isEmpty { return host }

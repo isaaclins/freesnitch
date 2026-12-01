@@ -225,6 +225,21 @@ func processPathCovers(_ rulePath: String, _ processPath: String) -> Bool {
     return rest.isEmpty || rest.first == "/"
 }
 
+/// Where an app has to be on disk for a rule to cover it (#291). A rule that
+/// names a path covers only what is at that path: a copy of the app in another
+/// folder runs from another path and is not covered, so a deny made by
+/// choosing an app stops at its folder. A rule with only a bundle id covers
+/// the app wherever it is. The Rules page says which one a rule is.
+public enum RuleLocationCoverage: Sendable, Equatable {
+    /// An app bundle or folder: what is inside it, nothing outside it.
+    case insideFolder
+    /// Whatever is at one path: a program, or a folder named without its
+    /// trailing slash, which the matcher also treats as covering its contents.
+    case thisPath
+    /// The bundle id, in any folder.
+    case anyFolder
+}
+
 extension Rule {
     /// An address or CIDR in the hostname field of a rule that has no
     /// address of its own (#307). The rule editor and the CLI accept one
@@ -238,6 +253,16 @@ extension Rule {
         case .ip, .cidr: return host
         case .hostname, nil: return nil
         }
+    }
+
+    /// Where the rule's app has to be for the rule to cover it, or nil for a
+    /// rule that names no app.
+    public var locationCoverage: RuleLocationCoverage? {
+        if let path = processPath, !path.isEmpty {
+            return path.hasSuffix("/") || path.hasSuffix(".app") ? .insideFolder : .thisPath
+        }
+        if let bundleId = processBundleId, !bundleId.isEmpty { return .anyFolder }
+        return nil
     }
 
     /// The matcher knows an app only by its bundle id or path. A rule that
