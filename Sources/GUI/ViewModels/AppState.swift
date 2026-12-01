@@ -184,12 +184,23 @@ final class AppState: ObservableObject {
 
     /// Puts the toggle back where reality is after the helper refuses or rolls
     /// back an enforcement change, without bouncing another request off it.
+    ///
+    /// "On" is shown but not saved while the helper says it is only old pf
+    /// rules a helper start could not clear: the user never chose that, and a
+    /// saved "on" would make the next reconnect turn enforcement on for real.
+    /// That covers both the status poll and a failed turn-off that reverts
+    /// the toggle (#510).
     func setEnforcementFlagWithoutApplying(_ value: Bool) {
         suppressEnforcementSideEffect = true
         enforcementEnabled = value
         suppressEnforcementSideEffect = false
+        if value && helperReportsOnlyLeftover { return }
         AppPreferences.set(value, forKey: AppPreferences.Key.enforcement)
     }
+
+    /// The latest helper status said pf reads as on only because of rules a
+    /// previous helper left (#510).
+    private var helperReportsOnlyLeftover = false
 
     /// Demo only: shows enforcement as on without asking a helper and
     /// without saving the preference, so a demo run leaves nothing behind.
@@ -232,18 +243,12 @@ final class AppState: ObservableObject {
         pfctlFailure = status.pfctlError
         let monitorFailures = status.running ? (status.monitorSourceFailures ?? []) : []
         if monitorFailures != monitorSourceFailures { monitorSourceFailures = monitorFailures }
+        helperReportsOnlyLeftover = status.enforcementIsOnlyLeftover
         guard !enforcementChangePending else { return }
         let live = status.enforcementActive
         guard live != enforcementEnabled else { return }
-        // Old pf rules a helper start could not clear read as on, but the
-        // user never chose that: show it without saving it, or the next
-        // reconnect would turn enforcement on for real (#510).
-        if status.enforcementIsOnlyLeftover {
-            suppressEnforcementSideEffect = true
-            enforcementEnabled = live
-            suppressEnforcementSideEffect = false
-            return
-        }
+        // Old pf rules a helper start could not clear read as on; this shows
+        // them without saving them as the user's choice (#510).
         setEnforcementFlagWithoutApplying(live)
     }
 
@@ -353,7 +358,9 @@ final class AppState: ObservableObject {
         showSpeedsInMenuBar = AppPreferences.bool(forKey: AppPreferences.Key.showSpeeds)
         showAlertsOnAllSpaces = AppPreferences.defaults.object(forKey: AppPreferences.Key.alertsAllSpaces) as? Bool ?? true
         showDockIcon = AppPreferences.defaults.object(forKey: AppPreferences.Key.showDockIcon) as? Bool ?? true
-        enforcementEnabled = AppPreferences.bool(forKey: AppPreferences.Key.enforcement)
+        // The saved choice, unless the helper says old pf rules may still be
+        // blocking: those keep showing as on (#510).
+        enforcementEnabled = AppPreferences.bool(forKey: AppPreferences.Key.enforcement) || helperReportsOnlyLeftover
         askAboutKnownContacts = AppPreferences.bool(forKey: AppPreferences.Key.askKnownContacts)
         let externalMode = AppPreferences.string(forKey: AppPreferences.Key.mode).flatMap(AppMode.init(rawValue:))
         applyingExternalPreferences = false
