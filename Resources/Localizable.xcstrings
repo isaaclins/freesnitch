@@ -430,6 +430,58 @@
         }
       }
     },
+    "%lld feed(s) could not be downloaded again and still block the entries from their last download." : {
+      "localizations" : {
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld источник не удалось скачать заново, он по-прежнему блокирует записи из последней загрузки."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld источника не удалось скачать заново, они по-прежнему блокируют записи из последней загрузки."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld источников не удалось скачать заново, они по-прежнему блокируют записи из последней загрузки."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld источников не удалось скачать заново, они по-прежнему блокируют записи из последней загрузки."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld feed could not be downloaded again and still blocks the entries from its last download."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld feeds could not be downloaded again and still block the entries from their last download."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld VPNs are connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules." : {
       "localizations" : {
         "ru" : {
@@ -4233,12 +4285,12 @@
         }
       }
     },
-    "Blocks connections to the addresses and ranges a feed lists, for every app, while enforcement is on. A feed that can't be downloaded blocks nothing. Loopback, DHCP, private and shared ranges and your DNS servers are never blocked." : {
+    "Blocks connections to the addresses and ranges a feed lists, for every app, while enforcement is on. A feed that can't be downloaded blocks nothing, and one that can't be downloaded again keeps blocking what it had. Loopback, DHCP, private and shared ranges and your DNS servers are never blocked." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Блокирует соединения с адресами и диапазонами из источника для всех приложений, пока включено применение правил. Источник, который не удалось скачать, ничего не блокирует. Loopback, DHCP, частные и общие диапазоны и ваши DNS-серверы никогда не блокируются."
+            "value" : "Блокирует соединения с адресами и диапазонами из источника для всех приложений, пока включено применение правил. Источник, который не удалось скачать, ничего не блокирует, а источник, который не удалось скачать повторно, продолжает блокировать то, что у него было. Loopback, DHCP, частные и общие диапазоны и ваши DNS-серверы никогда не блокируются."
           }
         }
       }
@@ -4991,6 +5043,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось сохранить изменения в %@"
+          }
+        }
+      }
+    },
+    "Couldn't download again, so it still blocks its %lld entries from %@: %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось скачать заново, поэтому по-прежнему блокируются записи, полученные %2$@ (%1$lld): %3$@"
+          }
+        }
+      }
+    },
+    "Couldn't download again, so it still blocks its %lld entries from the last download: %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось скачать заново, поэтому по-прежнему блокируются записи из последней загрузки (%1$lld): %2$@"
           }
         }
       }

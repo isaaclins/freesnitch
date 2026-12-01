@@ -1118,6 +1118,8 @@ final class CLIRunner {
             if let date = feed.lastUpdated { line += " updated=\(formatDate(date))" }
             if feed.isPartlyLoaded {
                 line += "\n      partly loaded: \(feed.loadedEntryCount ?? 0) of \(feed.entryCount) entries fit under the address limit"
+            } else if feed.isBlockingFromLastDownload, let error = feed.lastError {
+                line += "\n      download failed, still blocking \(feed.loadedEntryCount ?? 0) entries from the last download: \(error)"
             } else if feed.enabled, let error = feed.lastError {
                 line += "\n      not loaded: \(error)"
             }

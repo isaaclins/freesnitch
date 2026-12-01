@@ -53,7 +53,7 @@ struct IPFeedsSection: View {
                     .font(.caption).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Blocks connections to the addresses and ranges a feed lists, for every app, while enforcement is on. A feed that can't be downloaded blocks nothing. Loopback, DHCP, private and shared ranges and your DNS servers are never blocked.")
+            Text("Blocks connections to the addresses and ranges a feed lists, for every app, while enforcement is on. A feed that can't be downloaded blocks nothing, and one that can't be downloaded again keeps blocking what it had. Loopback, DHCP, private and shared ranges and your DNS servers are never blocked.")
                 .font(.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -81,6 +81,12 @@ struct IPFeedsSection: View {
         }
         if feed.isPartlyLoaded, let loaded = feed.loadedEntryCount {
             return String(localized: "Only \(loaded) of \(feed.entryCount) entries fit under the address limit and block.")
+        }
+        if feed.isBlockingFromLastDownload, let loaded = feed.loadedEntryCount {
+            let when = feed.lastUpdated.map { $0.formatted(.relative(presentation: .named)) }
+            let reason = feed.lastError ?? ""
+            return when.map { String(localized: "Couldn't download again, so it still blocks its \(loaded) entries from \($0): \(reason)") }
+                ?? String(localized: "Couldn't download again, so it still blocks its \(loaded) entries from the last download: \(reason)")
         }
         if let error = feed.lastError {
             return String(localized: "Not loaded, so it blocks nothing: \(error)")
