@@ -16,6 +16,13 @@ struct MenubarPopoverView: View {
     let close: () -> Void
     @State private var showModePicker = false
     @State private var showProfilePicker = false
+    /// Why the last profile switch asked for here was refused. The helper's
+    /// reason used to reach only the Profiles page, so a refused switch closed
+    /// the picker and left the old name in the chip with no word why (#286).
+    @State private var switchFailure: String?
+    /// Only the latest request may speak: an older refusal arriving after a
+    /// newer pick must not put its sentence back.
+    @State private var switchRequest = 0
     @ObservedObject private var profileClient = ProfileClient.shared
 
     /// Control Center's panels are 320 points wide. So is this. The hosting
@@ -26,11 +33,16 @@ struct MenubarPopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            if let switchFailure {
+                SwitchFailureLine(message: switchFailure) { self.switchFailure = nil }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
             HelperBanner(systemExtension: systemExtension, compact: true)
             if let notice = profileClient.visibleNotice {
                 ProfileSwitchBanner(notice: notice,
                                     canUndo: profileClient.canUndo,
-                                    onUndo: { profileClient.undoSwitch() },
+                                    onUndo: undoSwitch,
                                     onDismiss: { profileClient.dismissNotice() })
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
@@ -44,6 +56,17 @@ struct MenubarPopoverView: View {
         // and clip the header and the last menu item whenever a banner
         // appeared (#91); the panel is now as tall as what it has to say.
         .frame(width: Self.width)
+        // A switch that took effect since, from here or anywhere else, makes
+        // the refusal old news.
+        .onChange(of: profileClient.activeProfileName) { _ in switchFailure = nil }
+        .onAppear {
+            // Demo review of #286: ask for the switch a reader would make, so
+            // the refusal is on screen without clicking through the picker.
+            guard DemoMode.refusesProfileSwitch, switchFailure == nil,
+                  let other = profileClient.profiles.first(where: { $0.name != profileClient.activeProfileName })
+            else { return }
+            switchTo(other.name)
+        }
     }
 
     // MARK: Header
@@ -100,7 +123,7 @@ struct MenubarPopoverView: View {
                           isAvailable: profileClient.isAvailable,
                           unavailableReason: profileClient.unavailableReason,
                           onPick: { name in
-                              profileClient.activate(profileName: name)
+                              switchTo(name)
                               showProfilePicker = false
                           },
                           onManage: {
@@ -108,6 +131,28 @@ struct MenubarPopoverView: View {
                               close()
                               windows.showProfiles()
                           })
+        }
+    }
+
+    private func switchTo(_ name: String) {
+        switchFailure = nil
+        switchRequest += 1
+        let request = switchRequest
+        profileClient.activate(profileName: name) { ok, message in
+            guard !ok, request == switchRequest else { return }
+            let reason = message ?? String(localized: "The helper did not say why.")
+            switchFailure = String(localized: "Could not switch to \(name). \(reason)")
+        }
+    }
+
+    private func undoSwitch() {
+        switchFailure = nil
+        switchRequest += 1
+        let request = switchRequest
+        profileClient.undoSwitch { ok, message in
+            guard !ok, request == switchRequest else { return }
+            let reason = message ?? String(localized: "The helper did not say why.")
+            switchFailure = String(localized: "Could not undo the switch. \(reason)")
         }
     }
 
@@ -441,5 +486,33 @@ struct TrafficBarsChart: View {
                 }
             }
         }
+    }
+}
+
+/// A refused profile switch, said under the chip it was asked from (#286).
+private struct SwitchFailureLine: View {
+    let message: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption2)
+                    .accessibilityLabel("Dismiss")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
