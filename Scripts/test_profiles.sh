@@ -805,8 +805,42 @@ expect(faultCoordinator.applyObservedGatewayMAC("12:34:56:78:9a:c0"), "the retry
 expect(faultStore.activeProfileName() == "office" && enforced.last == "office" && enforced.count == switchesBefore + 1,
        "the retried switch was not enforced exactly once: \(enforced)")
 expect(faultCoordinator.pendingNetworkSwitch == nil, "the pending switch stayed after it was enforced")
-faultStore.profilePolicyReadFaultForTesting = nil
 pass("an automatic switch whose policy read fails stays pending and is enforced on the next poll")
+
+// The same gap after editing or deleting the active profile: the change was
+// committed and then a separate read, whose failure was ignored, fed the
+// republish. Office is active here.
+let faultService = ProfileCommandService(store: faultStore, coordinator: faultCoordinator)
+var published: [ProfilePolicy] = []
+faultService.onPolicyChanged = { published.append($0) }
+var stricter = faultStore.profile(named: "office")!
+expect(stricter.mode != .silentDeny, "office already blocks silently")
+stricter.mode = .silentDeny
+failingReads = ["office"]
+var editFailed = false
+do { _ = try faultService.execute(.updateProfile(stricter)) } catch is PolicyReadFault { editFailed = true }
+expect(editFailed, "an edit of the active profile whose policy could not be read did not fail")
+expect(faultStore.profile(named: "office")?.mode != .silentDeny,
+       "the edit was saved although the policy it enforces was never published")
+expect(published.isEmpty, "a failed edit published a policy")
+failingReads = []
+_ = try faultService.execute(.updateProfile(stricter))
+expect(published.last?.profile.name == "office" && published.last?.profile.mode == .silentDeny,
+       "the edit did not publish office's new mode once the policy could be read")
+pass("an edit of the active profile whose policy read fails is not saved, and is published once it works")
+
+failingReads = [Profile.defaultName]
+var deleteFailed = false
+do { _ = try faultService.execute(.deleteProfile(name: "office")) } catch is PolicyReadFault { deleteFailed = true }
+expect(deleteFailed, "deleting the active profile did not fail when its replacement's policy could not be read")
+expect(faultStore.activeProfileName() == "office", "the replacement became active although its policy was never published")
+expect(published.count == 1, "a failed delete published a policy")
+failingReads = []
+_ = try faultService.execute(.deleteProfile(name: "office"))
+expect(faultStore.activeProfileName() == Profile.defaultName && published.last?.profile.name == Profile.defaultName,
+       "deleting the active profile did not publish its replacement once the policy could be read")
+faultStore.profilePolicyReadFaultForTesting = nil
+pass("deleting the active profile whose replacement's policy can't be read leaves it in place")
 
 // A gateway that cannot be read says why instead of looking like no gateway.
 struct BrokenGatewayProvider: GatewayMACProviding {
