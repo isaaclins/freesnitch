@@ -46,19 +46,26 @@ public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
 
     /// The warning for a list of saved rows, or nil when the failure cannot
     /// affect it. While saves fail the list is never current. After they work
-    /// again the gap only matters while it is inside the rows shown: once the
-    /// newest saved rows all postdate the last failure, the list is complete
-    /// for the time it covers and a warning would be false.
-    public func warning(forSavedRows rows: [Connection]) -> String? {
-        if failingNow { return warning }
+    /// again the gap only matters while it is inside the time the list covers.
+    /// A list that came back shorter than its limit holds everything saved,
+    /// so it covers the gap however new its rows are. A full list covers only
+    /// back to its oldest row: once every row postdates the last failure, a
+    /// warning would be false.
+    /// - Parameter coversAllSaved: the helper returned fewer rows than it was
+    ///   asked for, so nothing older was left out.
+    public func warning(forSavedRows rows: [Connection], coversAllSaved: Bool) -> String? {
+        if failingNow || coversAllSaved { return warning }
         guard let oldest = rows.map(\.lastSeen).min() else { return warning }
         return lastFailedAt >= oldest ? warning : nil
     }
 
     /// The `freesnitch status` line.
     public var statusLine: String {
-        if failingNow { return warning }
         let noun = unsavedCount == 1 ? "connection record" : "connection records"
+        if failingNow {
+            return "not saving since \(Self.format(failingSince)) (\(unsavedCount) \(noun) not saved, last error: \(lastError)); "
+                + "saved connection lists are out of date"
+        }
         return "saving (\(unsavedCount) \(noun) could not be saved between \(Self.format(firstFailedAt)) and \(Self.format(lastFailedAt)), last error: \(lastError))"
     }
 
@@ -69,6 +76,11 @@ public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss zzz"
         return formatter.string(from: date)
     }
+}
+
+extension Connection {
+    /// How many saved connections the helper hands out for the current list.
+    public static let savedListLimit = 500
 }
 
 /// Counts failed connection saves in the helper so they can be reported

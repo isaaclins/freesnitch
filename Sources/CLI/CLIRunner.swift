@@ -375,9 +375,11 @@ final class CLIRunner {
     private func connections(_ limit: Int) async throws -> CommandResult {
         let helper = CLIHelperClient()
         let status = try await helper.prepare()
-        let values = Array(try await helper.connections().prefix(limit))
+        let saved = try await helper.connections()
+        let values = Array(saved.prefix(limit))
         let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
-                                       warning: await savedRowsWarning(helper, prepared: status, rows: values))
+                                       warning: await savedRowsWarning(helper, prepared: status, rows: values,
+                                                                       coversAllSaved: saved.count < Connection.savedListLimit))
         return CommandResult(data: report, human: Self.humanConnections(report))
     }
 
@@ -385,9 +387,10 @@ final class CLIRunner {
     /// is read again after the rows, so a save that started failing between
     /// the two reads is not missed; if that second read fails, the status from
     /// before the rows is used.
-    private func savedRowsWarning(_ helper: CLIHelperClient, prepared: HelperStatus, rows: [Connection]) async -> String? {
+    private func savedRowsWarning(_ helper: CLIHelperClient, prepared: HelperStatus, rows: [Connection],
+                                  coversAllSaved: Bool) async -> String? {
         let latest = await helper.refreshedStatus(timeout: 3) ?? prepared
-        return latest.connectionHistoryWriteFailure?.warning(forSavedRows: rows)
+        return latest.connectionHistoryWriteFailure?.warning(forSavedRows: rows, coversAllSaved: coversAllSaved)
     }
 
     private func traffic(_ limit: Int) async throws -> CommandResult {
@@ -415,7 +418,8 @@ final class CLIRunner {
         let connections = try await helper.connections()
         let usage = try await helper.processUsage()
         var report = aggregate(connections: connections, usage: usage, limit: limit)
-        report.warning = await savedRowsWarning(helper, prepared: status, rows: connections)
+        report.warning = await savedRowsWarning(helper, prepared: status, rows: connections,
+                                                coversAllSaved: connections.count < Connection.savedListLimit)
         return CommandResult(data: report, human: Self.humanSummary(report))
     }
 
@@ -424,7 +428,8 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let values = Array(try await helper.recentBlocked(limit: limit).prefix(limit))
         let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
-                                       warning: await savedRowsWarning(helper, prepared: status, rows: values))
+                                       warning: await savedRowsWarning(helper, prepared: status, rows: values,
+                                                                       coversAllSaved: values.count < limit))
         return CommandResult(data: report, human: Self.humanConnections(report, title: "Recently Blocked"))
     }
 
@@ -433,7 +438,8 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let values = Array(try await helper.recentDenied(limit: limit).prefix(limit))
         let report = ConnectionsReport(requestedLimit: limit, returned: values.count, connections: values,
-                                       warning: await savedRowsWarning(helper, prepared: status, rows: values))
+                                       warning: await savedRowsWarning(helper, prepared: status, rows: values,
+                                                                       coversAllSaved: values.count < limit))
         return CommandResult(data: report, human: Self.humanConnections(report, title: "Recently Denied"))
     }
 

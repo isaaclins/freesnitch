@@ -126,13 +126,13 @@ struct ConnectionHistoryHarness {
     static func cliOutput(failing: ConnectionHistoryWriteFailure, recovered: ConnectionHistoryWriteFailure,
                           saved: [Connection]) throws {
         // While saves fail: a warning on a full list and on an empty one.
-        let failingWarning = failing.warning(forSavedRows: saved)
+        let failingWarning = failing.warning(forSavedRows: saved, coversAllSaved: false)
         check(failingWarning == failing.warning, "while failing, saved rows always carry the warning")
         let report = ConnectionsReport(requestedLimit: 50, returned: saved.count, connections: saved, warning: failingWarning)
         let human = CLIRunner.humanConnections(report)
         check(human.hasPrefix("Warning: The helper has not been able to save"), "`monitor connections` prints the warning first")
         let empty = ConnectionsReport(requestedLimit: 50, returned: 0, connections: [],
-                                      warning: failing.warning(forSavedRows: []))
+                                      warning: failing.warning(forSavedRows: [], coversAllSaved: true))
         let emptyHuman = CLIRunner.humanConnections(empty, title: "Recently Denied")
         check(emptyHuman.hasPrefix("Warning: ") && emptyHuman.hasSuffix("Recently Denied: none."),
               "an empty list is not shown as current (\(emptyHuman))")
@@ -147,15 +147,19 @@ struct ConnectionHistoryHarness {
 
         // After recovery the warning stays only while the gap is inside the
         // rows shown, so it cannot stay on forever.
-        check(recovered.warning(forSavedRows: saved) != nil, "rows from before the failure still get the gap warning")
+        check(recovered.warning(forSavedRows: saved, coversAllSaved: false) != nil, "rows from before the failure still get the gap warning")
         let later = recovered.lastFailedAt.addingTimeInterval(60)
         let newer = (0..<3).map { _ in
             Connection(pid: 1, processName: "curl", processPath: "/usr/bin/curl", firstSeen: later, lastSeen: later)
         }
-        check(recovered.warning(forSavedRows: newer) == nil, "rows that all postdate the gap get no warning")
+        check(recovered.warning(forSavedRows: newer, coversAllSaved: false) == nil,
+              "a full list whose rows all postdate the gap gets no warning")
+        check(recovered.warning(forSavedRows: newer, coversAllSaved: true) != nil,
+              "a short list holds all saved history, so the gap is in it even when every row is newer")
         check(recovered.statusLine.hasPrefix("saving (3 connection records could not be saved"),
               "status says saving works again and what was lost (\(recovered.statusLine))")
-        check(failing.statusLine == failing.warning, "status shows the full warning while saves fail")
+        check(failing.statusLine.hasPrefix("not saving since ") && failing.statusLine.hasSuffix("saved connection lists are out of date"),
+              "status says saving stopped while saves fail (\(failing.statusLine))")
 
         // `freesnitch status`: the helper part of the JSON and the human line
         // come from the helper status through the real mapping.
@@ -172,7 +176,7 @@ struct ConnectionHistoryHarness {
         let helperJSON = String(data: try JSONEncoder().encode(helperReport), encoding: .utf8) ?? ""
         check(helperJSON.contains("\"connectionHistoryWriteFailure\"") && helperJSON.contains("\"failingNow\":true"),
               "the status JSON carries the save failure")
-        check(CLIRunner.connectionHistoryLine(helperReport) == failing.warning, "the status line shows the warning while saves fail")
+        check(CLIRunner.connectionHistoryLine(helperReport) == failing.statusLine, "the status line shows the failure while saves fail")
         let healthy = CLIRunner.helperReport(HelperStatus(version: "1", running: true, pfctlActive: false, dnsProxyActive: false,
                                                           dnsProxyPort: 53, activeRules: 0, blockedToday: 0))
         check(CLIRunner.connectionHistoryLine(healthy) == "saving", "the status line says saving without a failure")
