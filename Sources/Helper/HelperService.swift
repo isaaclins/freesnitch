@@ -1622,7 +1622,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         do {
             reply(try insights.recordingEnabled())
         } catch {
-            PSLog.error(PSLog.helper, "Insights recording setting could not be read: \(error.localizedDescription)")
+            PSLog.error(PSLog.helper, "Insights recording setting could not be read: \(error: error)")
             reply(false)
         }
     }
