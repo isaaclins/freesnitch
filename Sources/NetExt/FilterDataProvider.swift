@@ -209,7 +209,6 @@ final class FilterDataProvider: NEFilterDataProvider {
     private let observationSignalLock: UnsafeMutablePointer<os_unfair_lock_s>
     private var observationDrainScheduled = false
     private var observationStopped = false
-    private var lastObservationDropLog = Date.distantPast
     private let askTimeout: TimeInterval = 60
     /// Accounting for flows whose destination is unknown when the verdict is
     /// required. Held at a stable address, taken with trylock only, and never
@@ -725,9 +724,7 @@ final class FilterDataProvider: NEFilterDataProvider {
     }
 
     private func logObservationDropsIfNeeded() {
-        let dropped = observationQueue.takeFullDropCount()
-        guard dropped > 0, Date().timeIntervalSince(lastObservationDropLog) >= 60 else { return }
-        lastObservationDropLog = Date()
+        guard let dropped = observationQueue.takeFullDropReport(now: Date(), minimumInterval: 60) else { return }
         PSLog.error(PSLog.netext,
                     "insights observation queue dropped \(dropped) full-ring observations; contention drops are immediate and uncounted")
     }

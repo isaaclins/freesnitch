@@ -17,6 +17,7 @@ final class FlowObservationQueue: @unchecked Sendable {
     private var tail = 0
     private var count = 0
     private var fullDrops = 0
+    private var lastFullDropReport: Date?
     private let lock: UnsafeMutablePointer<os_unfair_lock_s>
 
     init(capacity: Int = 1024) {
@@ -69,10 +70,18 @@ final class FlowObservationQueue: @unchecked Sendable {
         return count == 0
     }
 
-    func takeFullDropCount() -> Int {
+    /// The full-ring drops counted since the last report, or nil when there
+    /// are none or the last report was less than `minimumInterval` ago. A
+    /// rate-limited call leaves the count in place, so drops that happen
+    /// while warnings are suppressed are still in the next one (#280).
+    func takeFullDropReport(now: Date, minimumInterval: TimeInterval) -> Int? {
         os_unfair_lock_lock(lock)
         defer { os_unfair_lock_unlock(lock) }
-        defer { fullDrops = 0 }
-        return fullDrops
+        guard fullDrops > 0 else { return nil }
+        if let last = lastFullDropReport, now.timeIntervalSince(last) < minimumInterval { return nil }
+        let dropped = fullDrops
+        fullDrops = 0
+        lastFullDropReport = now
+        return dropped
     }
 }
