@@ -990,7 +990,7 @@ final class FilterDataProvider: NEFilterDataProvider {
                 PSLog.info(PSLog.netext, "ignoring invalid boot policy snapshot because a trusted live GUI snapshot is already active")
                 return
             }
-            PSLog.error(PSLog.netext, "Network extension persisted boot policy was invalid. \(status.message ?? "")")
+            PSLog.error(PSLog.netext, "Network extension persisted boot policy was invalid: \(error: error)")
         }
     }
 
@@ -1148,7 +1148,7 @@ final class FilterDataProvider: NEFilterDataProvider {
             snapshotLock.lock()
             snapshotStatus = status
             snapshotLock.unlock()
-            PSLog.error(PSLog.netext, "Network extension received an invalid rule snapshot. \(status.message ?? "")")
+            PSLog.error(PSLog.netext, "Network extension received an invalid rule snapshot: \(error: error)")
             return status
         }
     }

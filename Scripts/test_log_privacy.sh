@@ -27,10 +27,12 @@ if grep -rn 'os_log(' "$ROOT/Sources/Helper" "$ROOT/Sources/NetExt" "$ROOT/Sourc
      | grep -v '^'"$ROOT"'/Sources/Shared/Logger.swift:' ; then
   fail "os_log is called outside PSLog in helper, extension or shared code"
 fi
-# Values a reader could identify someone by must never be marked public.
+# Values a reader could identify someone by must never be marked public. The
+# DNS proxy's listener hosts are its own loopback addresses, so only there.
 if grep -rnE '\\\(public: *[^)]*(domain|[Pp]ath|[Hh]ost|url|URL|bundleId|storedValue|mac|name)\b' \
      "$ROOT/Sources/Helper" "$ROOT/Sources/NetExt" "$ROOT/Sources/Shared" \
-     | grep -vE 'anchorPath|anchorName|hosts\.joined|\(public: host\)|rejectionReason\(for:' ; then
+     | grep -vE 'anchorPath|anchorName|rejectionReason\(for:' \
+     | grep -vE '^[^:]*/Sources/Helper/DNSProxy\.swift:[0-9]+:.*(hosts\.joined|\(public: host\))' ; then
   fail "a host name, path, URL or name is logged as public"
 fi
 
