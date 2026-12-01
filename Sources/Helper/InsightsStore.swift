@@ -85,6 +85,22 @@ final class InsightsStore: @unchecked Sendable {
         }
     }
 
+    /// Adds what flows already on record have moved since (#467). Each count
+    /// is the flow's total so far, so only the part above what the record
+    /// already holds is added, to the record and to its day's rollup. A count
+    /// for a flow with no record (never recorded, trimmed, or purged) is
+    /// dropped: there is nothing it could be attributed to.
+    func recordByteCounts(_ counts: [FlowByteCount]) throws {
+        let counts = counts.filter(\.isValid)
+        guard !counts.isEmpty else { return }
+        try queue.sync {
+            guard try recordingEnabledLocked() else { return }
+            try writeWithinBudgetLocked {
+                for count in counts { try self.addBytesLocked(count) }
+            }
+        }
+    }
+
     func recordDNSMappings(_ mappings: [DNSMapping]) throws {
         guard !mappings.isEmpty else { return }
         try queue.sync {
@@ -555,19 +571,79 @@ final class InsightsStore: @unchecked Sendable {
             }
     }
 
+    /// The daily rollup row a flow counts toward, or nil when it has none.
+    /// Lookups stay in the raw events only. The daily rollups carry no port,
+    /// so a lookup there would read as a contact with the DNS server that
+    /// ranges past 14 days propose blocking, or under an old update's
+    /// findings (#167).
+    private func rollupKey(bundleId: String?, path: String, host: String, ip: String,
+                           port: Int) -> (app: String, destination: String)? {
+        guard port != 53 else { return nil }
+        let app = bundleId?.isEmpty == false ? bundleId! : path
+        let destination = PFHostValidator.kind(for: host) == .hostname ? host : ip
+        guard !app.isEmpty, !destination.isEmpty else { return nil }
+        return (app, destination)
+    }
+
+    private struct RecordedFlow {
+        let observedAt: Double
+        let bundleId: String?
+        let path: String
+        let host: String
+        let ip: String
+        let port: Int
+        let bytesIn: Int64
+        let bytesOut: Int64
+    }
+
+    private func addBytesLocked(_ count: FlowByteCount) throws {
+        var found: RecordedFlow?
+        try queryLocked("""
+            SELECT observed_at,process_bundle_id,process_path,remote_host,remote_ip,remote_port,
+                   COALESCE(bytes_in,0),COALESCE(bytes_out,0)
+            FROM flow_observations WHERE id=?;
+            """, bind: { statement in
+                try self.bindText(statement, index: 1, value: count.flowID.uuidString)
+            }) { statement in
+                found = RecordedFlow(observedAt: sqlite3_column_double(statement, 0),
+                                     bundleId: self.columnText(statement, index: 1),
+                                     path: self.columnText(statement, index: 2) ?? "",
+                                     host: self.columnText(statement, index: 3) ?? "",
+                                     ip: self.columnText(statement, index: 4) ?? "",
+                                     port: Int(sqlite3_column_int(statement, 5)),
+                                     bytesIn: self.columnInt64(statement, index: 6),
+                                     bytesOut: self.columnInt64(statement, index: 7))
+            }
+        guard let row = found else { return }
+        let addIn = max(count.bytesIn - row.bytesIn, 0)
+        let addOut = max(count.bytesOut - row.bytesOut, 0)
+        guard addIn > 0 || addOut > 0 else { return }
+        try executeLocked("UPDATE flow_observations SET bytes_in=?, bytes_out=? WHERE id=?;") { statement in
+            try self.bindInt64(statement, index: 1, value: row.bytesIn + addIn)
+            try self.bindInt64(statement, index: 2, value: row.bytesOut + addOut)
+            try self.bindText(statement, index: 3, value: count.flowID.uuidString)
+        }
+        guard let key = rollupKey(bundleId: row.bundleId, path: row.path, host: row.host, ip: row.ip,
+                                  port: row.port) else { return }
+        try executeLocked("""
+            UPDATE daily_rollups SET bytes_in=bytes_in+?, bytes_out=bytes_out+?
+            WHERE app_identity=? AND destination_key=? AND utc_day=?;
+            """) { statement in
+                try self.bindInt64(statement, index: 1, value: addIn)
+                try self.bindInt64(statement, index: 2, value: addOut)
+                try self.bindText(statement, index: 3, value: key.app)
+                try self.bindText(statement, index: 4, value: key.destination)
+                try self.bindText(statement, index: 5,
+                                  value: self.utcDay(for: Date(timeIntervalSince1970: row.observedAt)))
+            }
+    }
+
     private func rollupLocked(_ observation: FlowObservation) throws {
-        // Lookups stay in the raw events only. The daily rollups carry no
-        // port, so a lookup there would read as a contact with the DNS server
-        // that ranges past 14 days propose blocking, or under an old
-        // update's findings (#167).
-        guard observation.remotePort != 53 else { return }
-        let app = observation.processBundleId?.isEmpty == false
-            ? observation.processBundleId!
-            : observation.processPath
-        let destination = PFHostValidator.kind(for: observation.remoteHost) == .hostname
-            ? observation.remoteHost
-            : observation.remoteIP
-        guard !app.isEmpty, !destination.isEmpty else { return }
+        guard let key = rollupKey(bundleId: observation.processBundleId, path: observation.processPath,
+                                  host: observation.remoteHost, ip: observation.remoteIP,
+                                  port: observation.remotePort) else { return }
+        let app = key.app
+        let destination = key.destination
         try executeLocked("""
             INSERT INTO daily_rollups(app_identity,destination_key,utc_day,connection_count,bytes_in,bytes_out,
                                       allowed_count,blocked_count,unfiltered_count)
