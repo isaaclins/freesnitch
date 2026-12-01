@@ -12,6 +12,8 @@
 #   - a readable plist without a bundle id, and an executable outside an .app,
 #     are still a plain "no bundle id" and are not logged as failures
 #   - an app whose plist stays broken is retried with growing gaps, not on every flow
+#   - an Info.plist over 1 MiB, or one that is not a regular file (a FIFO), is
+#     refused without being read whole or blocking the reader (#274)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -181,6 +183,48 @@ do {
     flow(cache, app.executable)
     expect(flow(cache, app.executable) == "com.example.broken", "and picked up once it reads again")
     expect(PSLog.infos.count == 1 && PSLog.infos[0].contains("com.example.broken"), "the recovery is logged once")
+}
+
+// 5. #274: any app can write its own Info.plist, so the reader never takes
+//    more than its limit and never blocks on something that is not a file.
+func appPath(_ app: (plist: URL, executable: String)) -> String {
+    app.plist.deletingLastPathComponent().deletingLastPathComponent().path
+}
+do {
+    PSLog.reset()
+    let limit = BundleIdentifierCache.maxInfoPlistBytes
+    let big = makeApp("Huge")
+    // A valid plist just past the limit: before the fix it was read and parsed whole.
+    let filler = String(repeating: "x", count: limit)
+    writePlist(big.plist, ["CFBundleIdentifier": "com.example.huge", "Filler": filler])
+    let size = (try! FileManager.default.attributesOfItem(atPath: big.plist.path)[.size] as! NSNumber).intValue
+    expect(size > limit, "the test plist is over the limit (\(size) bytes)")
+    guard case .failed(let reason) = BundleIdentifierCache.readBundleMetadata(atAppPath: appPath(big)) else {
+        expect(false, "an Info.plist over the limit is refused"); exit(1)
+    }
+    expect(reason.contains("larger than"), "an Info.plist over the limit is refused, not parsed (\(reason))")
+
+    let fifo = makeApp("Fifo")
+    expect(mkfifo(fifo.plist.path, 0o644) == 0, "a FIFO stands in for the Info.plist")
+    let started = Date()
+    guard case .failed(let fifoReason) = BundleIdentifierCache.readBundleMetadata(atAppPath: appPath(fifo)) else {
+        expect(false, "a FIFO Info.plist is refused"); exit(1)
+    }
+    expect(Date().timeIntervalSince(started) < 1 && fifoReason.contains("not a regular file"),
+           "a FIFO Info.plist is refused at once instead of blocking the reader (\(fifoReason))")
+
+    let normal = makeApp("Normal")
+    writePlist(normal.plist, ["CFBundleIdentifier": "com.example.normal", "Filler": String(repeating: "y", count: 200_000)])
+    guard case .read(let metadata?) = BundleIdentifierCache.readBundleMetadata(atAppPath: appPath(normal)) else {
+        expect(false, "a 200 KB Info.plist is still read"); exit(1)
+    }
+    expect(metadata.bundleIdentifier == "com.example.normal", "an Info.plist well under the limit is still read")
+
+    // Through the cache: the oversized app gets no claimed id and is logged once.
+    let cache = BundleIdentifierCache()
+    flow(cache, big.executable)
+    expect(flow(cache, big.executable) == nil, "the oversized app gets no id from its plist")
+    expect(PSLog.errors.count == 1 && PSLog.errors[0].contains("larger than"), "and the refusal is logged once with the reason")
 }
 
 print("bundle metadata harness: PASS")
