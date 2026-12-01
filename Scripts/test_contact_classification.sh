@@ -36,12 +36,12 @@ struct ContactHarness {
 
     static func observation(app: String, bundle: String?, host: String, ip: String,
                             version: String? = nil, port: Int = 443, team: String? = nil,
-                            at date: Date) -> FlowObservation {
+                            decision: FlowDecision? = nil, at date: Date) -> FlowObservation {
         let connection = Connection(pid: 501, processName: app,
                                     processPath: "/Applications/\(app).app/Contents/MacOS/\(app)",
                                     processBundleId: bundle, processTeamId: team, remoteHost: host, remoteIP: ip,
                                     remotePort: port, direction: .outgoing)
-        return FlowObservation(connection: connection, observedAt: date, processVersion: version)
+        return FlowObservation(connection: connection, observedAt: date, processVersion: version, decision: decision)
     }
 
     static func main() {
@@ -90,6 +90,47 @@ struct ContactHarness {
               "a destination seen by another app is first contact for this app")
         check(classifier.decision(for: seen) == .knownContact,
               "known contact has an explicit silent allow verdict")
+
+        // #451: a destination FreeSnitch only ever blocked for the app is not
+        // a known contact, so a Deny (once, or by a rule deleted later) keeps
+        // asking. One connection that got through, or one recorded before
+        // decisions were kept, still makes the pair known.
+        let mail = "com.example.mail"
+        let mailAt = now.addingTimeInterval(-3000)
+        try! store.record([
+            observation(app: "Mail", bundle: mail, host: "denied.example.com", ip: "203.0.113.60",
+                        decision: .blocked, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "denied.example.com", ip: "203.0.113.60",
+                        decision: .blocked, at: mailAt.addingTimeInterval(1)),
+            observation(app: "Mail", bundle: mail, host: "mixed.example.com", ip: "203.0.113.61",
+                        decision: .blocked, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "mixed.example.com", ip: "203.0.113.61",
+                        decision: .allowed, at: mailAt.addingTimeInterval(1)),
+            observation(app: "Mail", bundle: mail, host: "passed.example.com", ip: "203.0.113.62",
+                        decision: .unfiltered, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "legacy.example.com", ip: "203.0.113.63",
+                        decision: nil, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "legacy.example.com", ip: "203.0.113.63",
+                        decision: .blocked, at: mailAt.addingTimeInterval(1)),
+        ])
+        func mailDecision(_ host: String, _ ip: String, at date: Date) -> InsightsContactDecision {
+            let snapshot = try! store.contactSnapshot(now: date)
+            return InsightsContactClassifier(snapshot: snapshot, now: date)
+                .decision(for: observation(app: "Mail", bundle: mail, host: host, ip: ip, at: date))
+        }
+        // While the raw events are kept, and again once only the daily
+        // rollups are left (past raw retention).
+        for (label, date) in [("raw events", now),
+                              ("daily rollups", now.addingTimeInterval(InsightsLimits.rawRetention + 24 * 60 * 60))] {
+            check(mailDecision("denied.example.com", "203.0.113.60", at: date) == .firstContact,
+                  "\(label): a destination the app was only ever blocked from is asked about again")
+            check(mailDecision("mixed.example.com", "203.0.113.61", at: date) == .knownContact,
+                  "\(label): a destination the app got through to once stays known, blocked ones besides")
+            check(mailDecision("passed.example.com", "203.0.113.62", at: date) == .knownContact,
+                  "\(label): a connection let through unfiltered still counts")
+            check(mailDecision("legacy.example.com", "203.0.113.63", at: date) == .knownContact,
+                  "\(label): history recorded before decisions were kept still counts")
+        }
 
         let stale = InsightsContactSnapshot(contacts: snapshot.contacts,
                                             preparedAt: now.addingTimeInterval(-InsightsLimits.maxContactSnapshotAge - 1))

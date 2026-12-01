@@ -1265,6 +1265,11 @@ extension InsightsStore {
     /// Builds the bounded evidence set used by Alert mode. This method is only
     /// called by helper background work or a helper query, never by the
     /// extension's verdict callback.
+    ///
+    /// A connection FreeSnitch blocked is not evidence that the app may reach
+    /// that destination (#451): a pair counts only once one of its
+    /// connections got through, or was recorded before decisions were kept
+    /// (#447), so upgrading does not start asking about every known pair.
     func contactSnapshot(now: Date = Date()) throws -> InsightsContactSnapshot {
         try queue.sync {
             var contacts: [InsightsContact] = []
@@ -1272,10 +1277,11 @@ extension InsightsStore {
                 SELECT app_identity, destination FROM (
                     SELECT \(Self.appIdentitySQL) AS app_identity, \(Self.destinationSQL) AS destination
                     FROM flow_observations
-                    WHERE observed_at >= ?
+                    WHERE observed_at >= ? AND (decision IS NULL OR decision <> 'blocked')
                     UNION
                     SELECT app_identity, destination_key AS destination
                     FROM daily_rollups
+                    WHERE blocked_count < connection_count
                 )
                 WHERE app_identity <> '' AND destination <> ''
                 GROUP BY app_identity, destination
