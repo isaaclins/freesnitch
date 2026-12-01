@@ -14,10 +14,14 @@ public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
     public let unsavedCount: Int
     public let firstFailedAt: Date
     public let lastFailedAt: Date
+    /// When the current run of failures began. Saves that worked between an
+    /// earlier failure and this one are not part of it.
+    public let failingSince: Date
     public let lastError: String
 
-    public init(failingNow: Bool, unsavedCount: Int, firstFailedAt: Date, lastFailedAt: Date, lastError: String) {
+    public init(failingNow: Bool, unsavedCount: Int, firstFailedAt: Date, lastFailedAt: Date, failingSince: Date, lastError: String) {
         self.failingNow = failingNow
+        self.failingSince = failingSince
         self.unsavedCount = unsavedCount
         self.firstFailedAt = firstFailedAt
         self.lastFailedAt = lastFailedAt
@@ -33,7 +37,7 @@ public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
         let last = Self.format(lastFailedAt)
         let noun = unsavedCount == 1 ? "connection record" : "connection records"
         if failingNow {
-            return "The helper has not been able to save new connections since \(first) (\(unsavedCount) \(noun) not saved, last error: \(lastError)). "
+            return "The helper has not been able to save new connections since \(Self.format(failingSince)) (\(unsavedCount) \(noun) not saved, last error: \(lastError)). "
                 + "These are the last saved records, not the current ones."
         }
         return "The helper could not save \(unsavedCount) \(noun) between \(first) and \(last) (last error: \(lastError)). "
@@ -83,6 +87,7 @@ public final class ConnectionHistoryHealth: @unchecked Sendable {
     private var unsavedCount = 0
     private var firstFailedAt: Date?
     private var lastFailedAt: Date?
+    private var failingSince: Date?
     private var lastError = ""
     private var failingNow = false
 
@@ -96,6 +101,7 @@ public final class ConnectionHistoryHealth: @unchecked Sendable {
         lastFailedAt = date
         lastError = error.localizedDescription
         let wasFailing = failingNow
+        if !wasFailing { failingSince = date }
         failingNow = true
         return wasFailing ? .none : .startedFailing
     }
@@ -111,8 +117,9 @@ public final class ConnectionHistoryHealth: @unchecked Sendable {
     /// Nil while every save since the helper started has worked.
     public func snapshot() -> ConnectionHistoryWriteFailure? {
         lock.lock(); defer { lock.unlock() }
-        guard let first = firstFailedAt, let last = lastFailedAt else { return nil }
+        guard let first = firstFailedAt, let last = lastFailedAt, let since = failingSince else { return nil }
         return ConnectionHistoryWriteFailure(failingNow: failingNow, unsavedCount: unsavedCount,
-                                             firstFailedAt: first, lastFailedAt: last, lastError: lastError)
+                                             firstFailedAt: first, lastFailedAt: last, failingSince: since,
+                                             lastError: lastError)
     }
 }

@@ -101,6 +101,23 @@ struct ConnectionHistoryHarness {
         one.recordFailure(NSError(domain: "t", code: 1, userInfo: [NSLocalizedDescriptionKey: "disk I/O error"]))
         check(one.snapshot()?.warning.contains("1 connection record not saved") == true, "a single unsaved record reads singular")
 
+        // A second failure later on: "since" names when this one began, not
+        // the first failure, because saving worked in between.
+        let secondStart = Date().addingTimeInterval(3600)
+        let tracker = ConnectionHistoryHealth()
+        let early = Date().addingTimeInterval(-3600)
+        tracker.recordFailure(NSError(domain: "t", code: 1), at: early)
+        tracker.recordSuccess()
+        tracker.recordFailure(NSError(domain: "t", code: 2), at: secondStart)
+        let second = tracker.snapshot()!
+        check(second.failingSince == secondStart && second.firstFailedAt == early,
+              "a later failure keeps its own start and the first failure time")
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss zzz"
+        check(second.warning.contains("since \(fmt.string(from: secondStart))"),
+              "the warning says since when the current failure began (\(second.warning))")
+
         try cliOutput(failing: failing, recovered: after!, saved: store.recentConnections())
         if failures > 0 { exit(1) }
     }
@@ -140,6 +157,22 @@ struct ConnectionHistoryHarness {
               "status says saving works again and what was lost (\(recovered.statusLine))")
         check(failing.statusLine == failing.warning, "status shows the full warning while saves fail")
 
+        // `freesnitch status`: the helper part of the JSON and the human line
+        // come from the helper status through the real mapping.
+        let status = HelperStatus(version: "1", running: true, pfctlActive: false, dnsProxyActive: false,
+                                  dnsProxyPort: 53, activeRules: 0, blockedToday: 0,
+                                  connectionHistoryWriteFailure: failing)
+        let helperReport = CLIRunner.helperReport(status)
+        let helperJSON = String(data: try JSONEncoder().encode(helperReport), encoding: .utf8) ?? ""
+        check(helperJSON.contains("\"connectionHistoryWriteFailure\"") && helperJSON.contains("\"failingNow\":true"),
+              "the status JSON carries the save failure")
+        check(CLIRunner.connectionHistoryLine(helperReport) == failing.warning, "the status line shows the warning while saves fail")
+        let healthy = CLIRunner.helperReport(HelperStatus(version: "1", running: true, pfctlActive: false, dnsProxyActive: false,
+                                                          dnsProxyPort: 53, activeRules: 0, blockedToday: 0))
+        check(CLIRunner.connectionHistoryLine(healthy) == "saving", "the status line says saving without a failure")
+        let summaryJSON = String(data: try JSONEncoder().encode(summary), encoding: .utf8) ?? ""
+        check(summaryJSON.contains("\"warning\""), "the summary JSON carries the warning")
+
         if failures > 0 { exit(1) }
     }
 }
@@ -165,7 +198,7 @@ for fn in 'func connections(' 'func blocked(' 'func denied(' 'func summary('; do
     exit 1
   fi
 done
-grep -q 'refreshedStatus()' "$ROOT/Sources/CLI/CLIRunner.swift" \
+grep -q 'refreshedStatus(' "$ROOT/Sources/CLI/CLIRunner.swift" \
   || { echo "connection history harness: FAIL: the warning is not read after the rows" >&2; exit 1; }
 grep -q 'try? self.store.recordConnection' "$ROOT/Sources/Helper/HelperService.swift" \
   && { echo "connection history harness: FAIL: the helper still drops save errors" >&2; exit 1; }

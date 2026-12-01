@@ -100,7 +100,7 @@ final class CLIRunner {
             .flatMap { CLIExitCode(rawValue: $0) } ?? .success
         let report = DoctorReport(healthy: healthy,
                                   findings: findings,
-                                  helper: helperStatus.map(helperReport),
+                                  helper: helperStatus.map(Self.helperReport),
                                   extensionStatus: extensionInspection.report,
                                   pf: pf)
         let doctorError = healthy
@@ -386,7 +386,7 @@ final class CLIRunner {
     /// the two reads is not missed; if that second read fails, the status from
     /// before the rows is used.
     private func savedRowsWarning(_ helper: CLIHelperClient, prepared: HelperStatus, rows: [Connection]) async -> String? {
-        let latest = await helper.refreshedStatus() ?? prepared
+        let latest = await helper.refreshedStatus(timeout: 3) ?? prepared
         return latest.connectionHistoryWriteFailure?.warning(forSavedRows: rows)
     }
 
@@ -516,7 +516,7 @@ final class CLIRunner {
         }
         AppPreferences.set(enabled, forKey: AppPreferences.Key.enforcement)
         let status = try await helper.prepare()
-        let report = helperReport(status)
+        let report = Self.helperReport(status)
         return CommandResult(data: report,
                              human: "Enforcement: \(humanBool(enabled)).\nPF anchor: \(humanBool(status.pfctlActive)).\nDNS proxy: \(status.dnsProxySummary).")
     }
@@ -557,7 +557,7 @@ final class CLIRunner {
             if let value { return try await setEnforcement(value) }
             let helper = CLIHelperClient()
             let status = try await helper.prepare()
-            let report = helperReport(status)
+            let report = Self.helperReport(status)
             return CommandResult(data: report, human: "Enforcement: \(humanBool(status.enforcementActive)).")
         case .mode(let mode): return try await setMode(mode)
         case .doh(let url): return try await setDoH(url)
@@ -778,7 +778,7 @@ final class CLIRunner {
                      modeLabel: modeLabel(helperStatus.mode),
                      enforcement: helperStatus.enforcementActive,
                      dohUpstream: dohUpstream,
-                     helper: helperReport(helperStatus),
+                     helper: Self.helperReport(helperStatus),
                      extensionStatus: extensionReport)
     }
 
@@ -789,7 +789,7 @@ final class CLIRunner {
         return error.observedHelperVersion
     }
 
-    private func helperReport(_ status: HelperStatus) -> HelperReport {
+    static func helperReport(_ status: HelperStatus) -> HelperReport {
         HelperReport(reachable: true,
                      version: status.version,
                      expectedVersion: CLIAppBundle.expectedBuildIdentity,
@@ -1040,6 +1040,11 @@ final class CLIRunner {
         }
     }
 
+    /// The status line for connection saving (#277).
+    static func connectionHistoryLine(_ helper: HelperReport) -> String {
+        helper.connectionHistoryWriteFailure.map { $0.statusLine } ?? "saving"
+    }
+
     private func humanStatus(_ report: StatusReport) -> String {
         """
         FreeSnitch status
@@ -1050,7 +1055,7 @@ final class CLIRunner {
           PF anchor: \(humanBool(report.helper.pfctlActive))
           DNS proxy on port \(report.helper.dnsProxyPort): \(report.helper.dnsProxySummary)
           DoH upstream: \(report.dohUpstream)
-          Connection history: \(report.helper.connectionHistoryWriteFailure.map { $0.statusLine } ?? "saving")
+          Connection history: \(Self.connectionHistoryLine(report.helper))
           Extension approval: \(report.extensionStatus.approval)
           Extension XPC running: \(report.extensionStatus.running)
           Filter configuration: \(report.extensionStatus.filterConfiguration) (enabled \(report.extensionStatus.filterEnabled))
