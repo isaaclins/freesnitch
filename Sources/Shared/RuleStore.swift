@@ -639,8 +639,19 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
+    /// The active profile's policy, or nil when no profile is active. A read
+    /// that fails throws: it is not the same as no active profile.
+    private func activeProfilePolicyLocked() throws -> ProfilePolicy? {
+        try readActiveProfileLocked().map { try profilePolicyLocked($0) }
+    }
+
+    /// Fails a profile's policy read on purpose. Only the profiles harness
+    /// sets it, to replay a read that fails in the middle of a switch (#517).
+    var profilePolicyReadFaultForTesting: ((String) throws -> Void)?
+
     private func profilePolicyLocked(_ profile: Profile) throws -> ProfilePolicy {
-        ProfilePolicy(profile: profile,
+        try profilePolicyReadFaultForTesting?(profile.name)
+        return ProfilePolicy(profile: profile,
                       alwaysRules: try readRulesLocked(profile: Profile.alwaysName),
                       profileRules: try readRulesLocked(profile: profile.name),
                       selectedBlocklistIDs: profileBlocklistIDsLocked(profileName: profile.name))
@@ -935,6 +946,15 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     public func updateProfile(_ profile: Profile) throws -> Profile {
+        try updateProfileAndReadActivePolicy(profile).profile
+    }
+
+    /// Commits like `updateProfile` and returns the policy enforced afterwards,
+    /// read inside the same transaction. A read that fails rolls the change
+    /// back, so an edit of the active profile is never saved unpublished
+    /// (#517). The policy is nil only when no profile is active at all.
+    public func updateProfileAndReadActivePolicy(_ profile: Profile) throws
+        -> (profile: Profile, activePolicy: ProfilePolicy?) {
         let normalizedName = try ProfileNameValidator.normalized(profile.name)
         return try queue.sync {
             guard let current = profileLocked(id: profile.id) else {
@@ -973,18 +993,28 @@ public final class RuleStore: @unchecked Sendable {
                 try replaceProfileBlocklistsLocked(profileName: normalizedName, blocklistIDs: profile.blocklistIDs)
                 try syncGlobalBlocklistEnabledLocked()
                 try advancePolicyGenerationLocked()
+                let activePolicy = try activeProfilePolicyLocked()
                 try execLocked("COMMIT;")
+                return (Profile(id: profile.id, name: normalizedName, mode: profile.mode, icon: profile.icon,
+                                isActive: current.isActive, blocklistIDs: profile.blocklistIDs),
+                        activePolicy)
             } catch {
                 try? execLocked("ROLLBACK;")
                 throw error
             }
-            return Profile(id: profile.id, name: normalizedName, mode: profile.mode, icon: profile.icon,
-                           isActive: current.isActive, blocklistIDs: profile.blocklistIDs)
         }
     }
 
     @discardableResult
     public func deleteProfile(name: String) throws -> Profile? {
+        try deleteProfileAndReadActivePolicy(name: name).replacement
+    }
+
+    /// Deletes like `deleteProfile` and returns the policy enforced afterwards,
+    /// read inside the same transaction, so deleting the active profile never
+    /// leaves its replacement active but unpublished (#517).
+    public func deleteProfileAndReadActivePolicy(name: String) throws
+        -> (replacement: Profile?, activePolicy: ProfilePolicy?) {
         let normalizedName = try ProfileNameValidator.normalized(name)
         return try queue.sync {
             guard let profile = profileLocked(named: normalizedName) else {
@@ -1022,17 +1052,26 @@ public final class RuleStore: @unchecked Sendable {
                 }
                 try syncGlobalBlocklistEnabledLocked()
                 try advancePolicyGenerationLocked()
+                let activePolicy = try activeProfilePolicyLocked()
                 try execLocked("COMMIT;")
+                return (replacement, activePolicy)
             } catch {
                 try? execLocked("ROLLBACK;")
                 throw error
             }
-            return replacement
         }
     }
 
     @discardableResult
     public func setActiveProfile(name: String) throws -> Profile {
+        try activateProfile(name: name).profile
+    }
+
+    /// Makes a profile active and returns the policy that is enforced from
+    /// then on, read inside the same transaction just before it commits. A
+    /// read that fails rolls the switch back, so a profile is never saved as
+    /// active without the policy the caller then publishes (#517).
+    public func activateProfile(name: String) throws -> ProfilePolicy {
         let normalizedName = try ProfileNameValidator.normalized(name)
         return try queue.sync {
             guard let profile = profileLocked(named: normalizedName) else {
@@ -1046,13 +1085,15 @@ public final class RuleStore: @unchecked Sendable {
                 }
                 try syncGlobalBlocklistEnabledLocked()
                 try advancePolicyGenerationLocked()
+                let active = Profile(id: profile.id, name: profile.name, mode: profile.mode, icon: profile.icon,
+                                     isActive: true, blocklistIDs: profile.blocklistIDs)
+                let policy = try profilePolicyLocked(active)
                 try execLocked("COMMIT;")
+                return policy
             } catch {
                 try? execLocked("ROLLBACK;")
                 throw error
             }
-            return Profile(id: profile.id, name: profile.name, mode: profile.mode, icon: profile.icon,
-                           isActive: true, blocklistIDs: profile.blocklistIDs)
         }
     }
 

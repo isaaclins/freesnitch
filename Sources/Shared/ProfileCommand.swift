@@ -186,11 +186,9 @@ public final class ProfileCommandService: @unchecked Sendable {
             // layering is computed, not copied. Nothing is duplicated here.
             _ = try store.createProfile(name: name, mode: mode, icon: icon)
         case .updateProfile(let profile):
-            _ = try store.updateProfile(profile)
-            notePolicyChange()
+            publish(try store.updateProfileAndReadActivePolicy(profile).activePolicy)
         case .deleteProfile(let name):
-            _ = try store.deleteProfile(name: name)
-            notePolicyChange()
+            publish(try store.deleteProfileAndReadActivePolicy(name: name).activePolicy)
         case .setActiveProfile(let name):
             _ = try coordinator.activate(profileName: name, reason: .user)
         case .undoSwitch:
@@ -252,8 +250,11 @@ public final class ProfileCommandService: @unchecked Sendable {
         )
     }
 
-    private func notePolicyChange() {
-        guard let policy = try? store.activeProfilePolicy() else { return }
+    /// Publishes the policy read in the same transaction as the change, so
+    /// there is no read after the commit that could fail and leave the change
+    /// saved but never enforced (#517).
+    private func publish(_ policy: ProfilePolicy?) {
+        guard let policy else { return }
         onBlocklistsChanged?()
         onPolicyChanged?(policy)
     }
