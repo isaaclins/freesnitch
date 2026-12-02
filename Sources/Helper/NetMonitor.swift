@@ -108,6 +108,10 @@ final class NetMonitor: @unchecked Sendable {
                 protocolName = "tcp"
             case "c":
                 pname = rest
+            case "f":
+                // Each file starts with `f`; a file without its own `P`
+                // must not inherit the previous socket's protocol.
+                protocolName = "tcp"
             case "P":
                 let name = rest.lowercased()
                 if !name.isEmpty { protocolName = name }

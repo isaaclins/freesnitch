@@ -31,22 +31,38 @@ struct Verify {
         let dump = """
         p1905
         cRadioplayer
+        f23
         PTCP
         n192.168.1.144:50123->178.248.48.9:443
+        TST=ESTABLISHED
+        TQR=0
+        TQS=0
+        f24
         PUDP
         n192.168.1.144:57686->52.85.185.61:443
         p2681
         ccurl
+        f5
         PUDP
         n10.0.0.2:5353->8.8.8.8:53
+        f6
         PTCP
         n10.0.0.2:54321->1.1.1.1:443
+        TST=ESTABLISHED
+        TQR=0
+        TQS=0
+        f7
         PUDP
         n10.0.0.2:5353->8.8.8.8:53
         p99
         clistener
+        f3
         PTCP
         n*:445
+        TST=LISTEN
+        TQR=0
+        TQS=0
+        f4
         PUDP
         n*:53
         """
@@ -79,6 +95,19 @@ struct Verify {
         """)
         check("missing P falls back to tcp",
               noP.count == 1 && noP[0].protocolName == "tcp")
+
+        // A file without its own P does not inherit the socket before it.
+        let noPAfterUDP = monitor.parseLsofOutput("""
+        p7
+        capp
+        f3
+        PUDP
+        n10.0.0.2:6000->9.9.9.9:443
+        f4
+        n10.0.0.2:6001->9.9.9.9:443
+        """)
+        check("a file without P after a UDP file falls back to tcp",
+              noPAfterUDP.contains { $0.localPort == 6001 && $0.protocolName == "tcp" })
 
         if failures > 0 {
             print("monitor protocol harness: \(failures) FAILURES")
