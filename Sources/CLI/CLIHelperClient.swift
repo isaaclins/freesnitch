@@ -225,9 +225,14 @@ final class CLIHelperClient: NSObject {
 
     private func ipFeedsReport(from reply: (Data?, String?)) throws -> IPFeedsReport {
         if let message = reply.1 {
+            // Only an unknown id is fixed by looking up the ids. A change the
+            // helper could not save changed nothing and is worth retrying.
+            let unknownID = message.hasPrefix("No address feed has that id")
             throw CLIError(.operationFailed,
                            message: message,
-                           remediation: "Run `freesnitch ip-feeds` to see current IDs and names.")
+                           remediation: unknownID
+                               ? "Run `freesnitch ip-feeds` to see current IDs and names."
+                               : "Nothing was changed. Try again in a moment.")
         }
         guard let data = reply.0 else {
             throw CLIError(.helperVersionMismatch,

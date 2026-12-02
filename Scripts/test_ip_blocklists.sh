@@ -1247,6 +1247,32 @@ struct IPBlocklistHarness {
         checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] != nil
                         && BlocklistManager(store: freshStore).ipFeeds().first(where: { $0.id.uuidString == feedID })?.enabled == true,
                       "a refused switch-off must leave the saved state as it was")
+
+        // A new download too large to save must not leave the older saved
+        // copy behind. When removing that older copy fails, it is tried again
+        // on the next publish even though the download did not change.
+        // Every group non-zero, so the normalised entries stay long: over
+        // 8 MB in all, though well under the entry limits.
+        let oversized = (0..<300_000).map { "2001:db8:\(String($0 / 4096 + 0x1000, radix: 16)):\(String($0 % 4096 + 0x1000, radix: 16)):2222:3333:4444:5555/128" }.joined(separator: "\n")
+        fresh.ipFeedFetcher = { _ in .body(oversized) }
+        var cleanupLocker: OpaquePointer?
+        if sqlite3_open(freshPath, &cleanupLocker) == SQLITE_OK,
+           sqlite3_exec(cleanupLocker, "BEGIN EXCLUSIVE;", nil, nil, nil) == SQLITE_OK {
+            await fresh.refreshIPBlocklists()
+            sqlite3_exec(cleanupLocker, "ROLLBACK;", nil, nil, nil)
+            let heldEntries = fresh.ipFeeds().first(where: { $0.id.uuidString == feedID })?.loadedEntryCount ?? 0
+            checks.expect(heldEntries == 300_000, "the oversized download must load in full, got \(heldEntries)")
+            checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!]?.entries == ["203.0.113.0/24"],
+                          "with the store locked, the older copy must still be there (the removal really failed)")
+            await fresh.refreshIPBlocklists()
+            checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] == nil,
+                          "a failed removal of an older copy must be retried on the next publish, and succeed")
+        } else {
+            checks.expect(false, "the harness must be able to lock the store to refuse a removal")
+        }
+        sqlite3_close(cleanupLocker)
+        fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
+        await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
         checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] == nil,
                       "switching a feed off must drop its saved copy at once")
