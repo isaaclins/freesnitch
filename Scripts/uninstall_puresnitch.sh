@@ -162,10 +162,25 @@ printf 'FreeSnitch paths are never modified by this script.\n'
 
 if command -v "$SYSTEMEXTENSIONSCTL" >/dev/null 2>&1; then
   printf 'Requesting uninstall of system extension %s.\n' "$OLD_NETEXT_BUNDLE_ID"
-  if run_privileged "$SYSTEMEXTENSIONSCTL" uninstall "$TEAM_ID" "$OLD_NETEXT_BUNDLE_ID" >/dev/null 2>&1; then
+  # The answer decides what is said: only systemextensionsctl's own words
+  # name SIP as the cause. Any other failure is shown as it came back, with its
+  # exit status, and its cause is called unknown (#261).
+  sysext_status=0
+  sysext_output="$(run_privileged "$SYSTEMEXTENSIONSCTL" uninstall "$TEAM_ID" "$OLD_NETEXT_BUNDLE_ID" 2>&1)" || sysext_status=$?
+  if (( sysext_status == 0 )); then
     printf 'Uninstall request accepted for %s; removal is not complete yet.\n' "$OLD_NETEXT_BUNDLE_ID"
   else
-    printf 'systemextensionsctl cannot remove a system extension while System Integrity Protection is enabled; this is expected on a normal macOS installation.\n'
+    if [[ "$sysext_output" == *"System Integrity Protection"* ]]; then
+      printf 'systemextensionsctl refused because System Integrity Protection is enabled; this is expected on a normal macOS installation.\n'
+    else
+      printf 'systemextensionsctl could not uninstall %s (exit status %d); the cause is unknown.\n' "$OLD_NETEXT_BUNDLE_ID" "$sysext_status"
+      if [[ -n "$sysext_output" ]]; then
+        printf 'systemextensionsctl said:\n'
+        printf '%s\n' "$sysext_output" | sed 's/^/  /'
+      else
+        printf 'systemextensionsctl printed nothing.\n'
+      fi
+    fi
     printf 'After the containing app is deleted, macOS removes the orphaned system extension, typically completing on reboot.\n'
     printf 'You can also remove it under System Settings > General > Login Items and Extensions > Network Extensions.\n'
   fi
