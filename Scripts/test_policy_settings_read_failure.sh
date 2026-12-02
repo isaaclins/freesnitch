@@ -131,12 +131,15 @@ struct Verify {
         sql(path, """
             ALTER TABLE settings RENAME TO settings_real;
             CREATE VIEW settings AS SELECT key,
-              CASE WHEN key = 'policy_generation' THEN json('{') ELSE value END AS value FROM settings_real;
+              CASE WHEN key IN ('policy_generation', 'policy_epoch') THEN json('{') ELSE value END AS value FROM settings_real;
             CREATE TRIGGER settings_write INSTEAD OF INSERT ON settings BEGIN
               INSERT OR REPLACE INTO settings_real(key, value) VALUES (NEW.key, NEW.value);
             END;
             """)
+        let epochBefore = value(path, "SELECT value FROM settings_real WHERE key='policy_epoch';")
         expectSettingsReadsFail("a settings step fails")
+        check(epochBefore != nil && value(path, "SELECT value FROM settings_real WHERE key='policy_epoch';") == epochBefore,
+              "a settings step fails: a session that cannot read the epoch does not write over it")
         check(store.activeProfileName() == activeBefore, "the refused switch left the active profile as it was")
         sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
 

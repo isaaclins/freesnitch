@@ -578,10 +578,15 @@ public final class RuleStore: @unchecked Sendable {
         queue.sync {
             // An epoch that cannot be read is not written over: the stored one
             // may be higher than the first epoch this session falls back to.
-            let storedEpoch = try? readSettingLocked(Self.policyEpochSettingKey)
-            let epoch = PolicyEpoch.next(after: UInt64(storedEpoch.flatMap { $0 } ?? "") ?? PolicyEpoch.unknown)
+            var persisted = true
+            var storedEpoch = PolicyEpoch.unknown
+            do {
+                storedEpoch = UInt64(try readSettingLocked(Self.policyEpochSettingKey) ?? "") ?? PolicyEpoch.unknown
+            } catch {
+                persisted = false
+            }
+            let epoch = PolicyEpoch.next(after: storedEpoch)
             sessionEpoch = epoch
-            var persisted = storedEpoch != nil
             if persisted {
                 do {
                     try setSettingLocked(Self.policyEpochSettingKey, String(epoch))
