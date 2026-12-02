@@ -82,6 +82,7 @@ SWIFT
 
 xcrun swiftc -O \
     "$ROOT/Sources/Shared/Models.swift" \
+    "$ROOT/Sources/Shared/ConnectionHistoryHealth.swift" \
     "$ROOT/Sources/GUI/Views/RuleDraft.swift" \
     "$TMP/main.swift" \
     -o "$TMP/rule-draft" 2>"$TMP/build.log" || { cat "$TMP/build.log" >&2; exit 1; }

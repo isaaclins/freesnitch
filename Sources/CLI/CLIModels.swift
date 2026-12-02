@@ -52,6 +52,8 @@ struct HelperReport: Encodable {
     let activeRules: Int
     let blockedToday: Int
     let policyGeneration: UInt64?
+    /// Connections the helper could not save since it started (#277).
+    let connectionHistoryWriteFailure: ConnectionHistoryWriteFailure?
 }
 
 struct BlocklistReport: Encodable {
@@ -139,6 +141,9 @@ struct ConnectionsReport: Encodable {
     let requestedLimit: Int
     let returned: Int
     let connections: [Connection]
+    /// Set when the helper could not save some connections, so these saved
+    /// rows are not the whole or current picture (#277).
+    var warning: String? = nil
 }
 
 struct TrafficReport: Encodable {
@@ -160,6 +165,8 @@ struct AggregateSummary: Encodable {
     let topDomains: [AggregateDomain]
     let topCountries: [AggregateCountry]
     let countryData: String
+    /// Same as `ConnectionsReport.warning`: the totals come from saved rows (#277).
+    var warning: String? = nil
 }
 
 struct AggregateProcess: Encodable {
