@@ -18,8 +18,10 @@
 #      address feed never leaks into the domain blocklist.
 #      Feeds are downloaded again after start (issue #491): "Refresh Lists"
 #      reaches them, a schedule does so daily, retries a failed download after
-#      an hour and backs off up to a day, a failed download still fails open,
-#      and a list or feed switched off mid-download stays off.
+#      an hour and backs off up to a day, and a list or feed switched off
+#      mid-download stays off. A failed re-download keeps blocking the feed's
+#      last good download and says so (issue #525); a feed that never
+#      downloaded, or was switched off since, blocks nothing.
 #   5. Matching is bounded: a lookup allocates nothing that grows with the set,
 #      and a lookup takes at most floor(log2(n)) + 1 search steps, counted, not timed.
 #   6. A feed of more than 100k entries loads fully and answers correctly. The
@@ -1087,22 +1089,89 @@ struct IPBlocklistHarness {
         checks.expect(scheduled.currentIPBlocklist().contains("203.0.113.9"),
                       "the scheduled download must load what the feed serves now")
 
-        // A scheduled download that fails fails open and is retried within the hour.
+        // A scheduled download that fails keeps blocking what the feed's last
+        // good download carried, says so, and is retried within the hour (#525).
         serve(nil)
         advance(BlocklistManager.scheduledRefreshInterval)
+        let goodBefore = scheduled.ipFeeds().first(where: { $0.id.uuidString == feedID })
         checks.expect(await scheduled.refreshIfDue(), "the schedule must try again after another day")
-        checks.expect(scheduled.currentIPBlocklist().isEmpty, "a failed scheduled download must fail open")
+        checks.expect(scheduled.currentIPBlocklist().contains("203.0.113.9"),
+                      "a failed re-download must keep blocking the feed's last good download")
         checks.expect(scheduled.ipBlocklistPolicy(enforcementEnabled: true)
-                        .verdict(remoteIP: "203.0.113.9", remotePort: 443, isOwnTraffic: false) == .allowed,
-                      "a failed scheduled download must block nothing")
-        checks.expect(scheduled.ipFeeds().first(where: { $0.id.uuidString == feedID })?.lastError != nil,
-                      "a failed scheduled download must record why the feed enforces nothing")
+                        .verdict(remoteIP: "203.0.113.9", remotePort: 443, isOwnTraffic: false) != .allowed,
+                      "a failed re-download must still block an address from the last good download")
+        checks.expect(!scheduled.currentIPBlocklist().contains("198.51.100.9"),
+                      "a failed re-download must keep only the last good download, not anything older")
+        let keptFeed = scheduled.ipFeeds().first(where: { $0.id.uuidString == feedID })
+        checks.expect(keptFeed?.lastError != nil && keptFeed?.keptLastDownload == true && keptFeed?.isBlockingFromLastDownload == true,
+                      "a failed re-download must say why, and that the feed blocks from its last download")
+        checks.expect(keptFeed?.loadedEntryCount == 1 && keptFeed?.entryCount == goodBefore?.entryCount
+                        && keptFeed?.lastUpdated == goodBefore?.lastUpdated,
+                      "a failed re-download must keep the counts and date of the copy that still blocks")
+        let keptReport = scheduled.ipFeedsReport(enforcementEnabled: true)
+        checks.expect(keptReport.status.failedFeedCount == 0 && keptReport.status.keptFeedCount == 1,
+                      "a feed blocking from its last download must not be reported as enforcing nothing")
+        checks.expect(keptReport.status.summary.contains("could not be downloaded again"),
+                      "the summary must say a feed blocks from its last download: \(keptReport.status.summary)")
         advance(BlocklistManager.failedRefreshRetryInterval - 60)
         checks.expect(!(await scheduled.refreshIfDue()), "a failed download must not be retried in a tight loop")
         serve("203.0.113.0/24\n")
         advance(120)
         checks.expect(await scheduled.refreshIfDue(), "a failed download must be retried after an hour, not a day")
         checks.expect(scheduled.currentIPBlocklist().contains("203.0.113.9"), "the retry must restore the feed")
+
+        // A feed that never downloaded in this helper run blocks nothing when
+        // its download fails, and a feed switched off loses its copy: switched
+        // back on during an outage it blocks nothing rather than old addresses.
+        let fresh = BlocklistManager(store: store)
+        fresh.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        await fresh.refreshIPBlocklists()
+        checks.expect(fresh.currentIPBlocklist().isEmpty,
+                      "a feed that has never downloaded must block nothing when its download fails")
+        let neverFeed = fresh.ipFeeds().first(where: { $0.id.uuidString == feedID })
+        checks.expect(neverFeed?.keptLastDownload != true && neverFeed?.lastError != nil,
+                      "a feed that has never downloaded must say it is enforcing nothing")
+        checks.expect(fresh.ipFeedsReport(enforcementEnabled: true).status.failedFeedCount == 1,
+                      "a feed that has never downloaded must count as enforcing nothing")
+        fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
+        await fresh.refreshIPBlocklists()
+        checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9"), "the feed must load once it downloads")
+        checks.expect(fresh.ipFeeds().first(where: { $0.id.uuidString == feedID })?.keptLastDownload == nil,
+                      "a good download must clear the kept-copy flag")
+        fresh.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        await fresh.refreshIPBlocklists()
+        await fresh.refreshIPBlocklists()
+        checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9"),
+                      "failing again and again must keep the same last good download, not drop it")
+        checks.expect(await fresh.setIPFeedEnabledAndRefresh(idString: feedID, enabled: false), "switching the feed off must succeed")
+        checks.expect(fresh.currentIPBlocklist().isEmpty, "a feed switched off must block nothing")
+        checks.expect(await fresh.setIPFeedEnabledAndRefresh(idString: feedID, enabled: true),
+                      "switching the feed back on during an outage must succeed")
+        checks.expect(fresh.currentIPBlocklist().isEmpty,
+                      "a feed switched off and on again must not bring back addresses from before it was off")
+        checks.expect(fresh.ipFeeds().first(where: { $0.id.uuidString == feedID })?.keptLastDownload != true,
+                      "a feed switched off and on again must not claim to block from an old download")
+
+        // A feed switched off while its failing download is in flight keeps
+        // nothing either, even though that download would have kept a copy.
+        fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
+        await fresh.refreshIPBlocklists()
+        fresh.ipFeedFetcher = { [fresh] feed in
+            fresh.setIPFeedEnabled(idString: feed.id.uuidString, enabled: false)
+            return .failure("simulated network unreachable")
+        }
+        await fresh.refreshIPBlocklists()
+        fresh.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        await fresh.refreshIPBlocklists()
+        checks.expect(fresh.currentIPBlocklist().isEmpty,
+                      "a feed switched off during a failing download must block nothing")
+        fresh.setIPFeedEnabled(idString: feedID, enabled: true)
+        await fresh.refreshIPBlocklists()
+        checks.expect(fresh.currentIPBlocklist().isEmpty,
+                      "a feed switched off during a failing download must not keep its old copy when switched on again")
+        // Leave the shared store as the schedule below expects it.
+        fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
+        await fresh.refreshIPBlocklists()
 
         // A source that stays gone backs off instead of costing a full
         // download every hour: 1 h, 2 h, 4 h ... and never longer than a day.
@@ -1230,7 +1299,7 @@ struct IPBlocklistHarness {
         _ = await scheduled.setIPFeedEnabledAndRefresh(idString: feedID, enabled: true)
         olderGate.open()
         _ = await older
-        checks.expect(scheduled.currentIPBlocklist().isEmpty,
+        checks.expect(scheduled.ipFeeds().first(where: { $0.id.uuidString == feedID })?.keptLastDownload == true,
                       "the newer failed download is what is enforced, not the older clean one")
         serve("203.0.113.0/24\n")
         advance(BlocklistManager.failedRefreshRetryInterval + 60)

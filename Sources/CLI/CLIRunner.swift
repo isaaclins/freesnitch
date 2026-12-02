@@ -489,7 +489,9 @@ final class CLIRunner {
         let report = try await helper.setIPFeed(id: target.id, enabled: enabled)
         var lines = ["IP feed \(target.name) (\(target.id.uuidString)): \(humanBool(enabled))."]
         if enabled, let feed = report.feeds.first(where: { $0.id == target.id }), let error = feed.lastError {
-            lines.append(feed.isPartlyLoaded
+            lines.append(feed.isBlockingFromLastDownload
+                         ? "It could not be downloaded again and still blocks \(feed.loadedEntryCount ?? 0) entries from its last download: \(error)"
+                         : feed.isPartlyLoaded
                          ? "Only \(feed.loadedEntryCount ?? 0) of \(feed.entryCount) entries fit under the address limit and block."
                          : "It could not be loaded and is blocking nothing: \(error)")
         }
@@ -1144,7 +1146,9 @@ final class CLIRunner {
             if feed.enabled || feed.lastUpdated != nil { line += "  entries=\(feed.entryCount)" }
             if feed.rejectedCount > 0 { line += " rejected=\(feed.rejectedCount)" }
             if let date = feed.lastUpdated { line += " updated=\(formatDate(date))" }
-            if feed.isPartlyLoaded {
+            if feed.isBlockingFromLastDownload, let error = feed.lastError {
+                line += "\n      download failed, still blocking \(feed.loadedEntryCount ?? 0) entries from the last download: \(error)"
+            } else if feed.isPartlyLoaded {
                 line += "\n      partly loaded: \(feed.loadedEntryCount ?? 0) of \(feed.entryCount) entries fit under the address limit"
             } else if feed.enabled, let error = feed.lastError {
                 line += "\n      not loaded: \(error)"

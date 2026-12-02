@@ -19,6 +19,13 @@ final class BlocklistManager: @unchecked Sendable {
     static let ipFeedsSettingKey = "ip_blocklists"
     private var ipSet: IPBlocklistSet = .empty
     private var ipFeedsCache: [IPBlocklistFeed]?
+    /// What each enabled feed's last good download in this helper run
+    /// carried, and from which address. A later download that fails blocks
+    /// from this instead of from nothing, as a domain list blocks from its
+    /// saved copy (#525). A feed switched off loses its copy at once, and a
+    /// copy from another address is never used, so neither can bring back
+    /// addresses the user no longer asks for.
+    private var ipLastGoodDownload: [UUID: (url: String, entries: [String])] = [:]
     /// Bumped by every IP feed refresh and every toggle. A refresh whose
     /// number is no longer the latest drops its result instead of publishing
     /// it, so a slow download that started before the user flipped a feed can
@@ -45,9 +52,11 @@ final class BlocklistManager: @unchecked Sendable {
     /// address feed again (#491). Without this a helper that runs for weeks
     /// keeps whatever it fetched at start.
     static let scheduledRefreshInterval: TimeInterval = 24 * 60 * 60
-    /// How soon a scheduled download that failed is tried again. A failed feed
-    /// enforces nothing (fail open), so waiting a whole day to recover from a
-    /// network that was briefly down would leave the user unprotected for it.
+    /// How soon a scheduled download that failed is tried again. A feed that
+    /// fails before its first good download enforces nothing (fail open), and
+    /// one that fails later enforces an ageing copy (#525), so waiting a whole
+    /// day to recover from a network that was briefly down would leave the
+    /// user unprotected or out of date for it.
     /// The wait doubles with every failure in a row, up to the normal day, so
     /// one source that is gone for good does not make the helper download
     /// everything every hour. Domain lists and address feeds keep their own
@@ -418,6 +427,7 @@ final class BlocklistManager: @unchecked Sendable {
                   }) else { return nil }
             feeds[index].enabled = enabled
             ipFeedsCache = feeds
+            if !enabled { ipLastGoodDownload[feeds[index].id] = nil }
             // A feed just switched on starts with a fresh backoff: its first
             // failed download is retried after an hour, not after however
             // long the other feeds have been failing (#491).
@@ -443,11 +453,13 @@ final class BlocklistManager: @unchecked Sendable {
 
     /// Downloads every enabled address feed and rebuilds the matcher.
     ///
-    /// Fail open, in both directions: a feed that cannot be fetched, is too
-    /// large, or parses to nothing usable contributes no entries and records
-    /// why, and a refresh where every feed fails leaves an empty set that
-    /// blocks nothing. An address feed must never be able to take the machine
-    /// off the network, least of all by failing.
+    /// Fail open, in both directions: a feed that cannot be fetched or is too
+    /// large records why and adds nothing new. It keeps blocking what its last
+    /// good download in this helper run carried, if it had one at the same
+    /// address (#525); otherwise it contributes no entries, and a refresh
+    /// where every such feed fails leaves an empty set that blocks nothing. An
+    /// address feed must never be able to take the machine off the network,
+    /// least of all by failing.
     /// Returns false when a newer refresh or a toggle overtook this one, so
     /// its result was dropped rather than published.
     @discardableResult
@@ -460,14 +472,14 @@ final class BlocklistManager: @unchecked Sendable {
     /// schedule backs off on (#491) even when a toggle overtook it.
     private func downloadIPFeeds() async -> (published: Bool, allRead: Bool) {
         _ = ipFeeds()
-        let (generation, snapshot): (Int, [IPBlocklistFeed]) = queue.sync {
+        let (generation, snapshot, lastGood): (Int, [IPBlocklistFeed], [UUID: (url: String, entries: [String])]) = queue.sync {
             ipRefreshGeneration += 1
-            return (ipRefreshGeneration, ipFeedsCache ?? IPBlocklistCatalog.defaults)
+            return (ipRefreshGeneration, ipFeedsCache ?? IPBlocklistCatalog.defaults, ipLastGoodDownload)
         }
         var feeds = snapshot
         let enabled = feeds.enumerated().filter { $0.element.enabled }
         guard !enabled.isEmpty else {
-            return (applyIPEntries([], to: feeds, generation: generation, allRead: true), true)
+            return (applyIPEntries([], to: feeds, lastGood: [:], generation: generation, allRead: true), true)
         }
 
         var allRead = true
@@ -481,7 +493,10 @@ final class BlocklistManager: @unchecked Sendable {
 
         var entries: [String] = []
         entries.reserveCapacity(IPBlocklistLimits.maxRanges)
-        for (index, _) in enabled {
+        /// Only enabled feeds carry a copy forward, so one switched off or
+        /// removed meanwhile drops out with this refresh.
+        var keptGood: [UUID: (url: String, entries: [String])] = [:]
+        for (index, feed) in enabled {
             switch bodies[index] {
             case .some(.body(let text)):
                 let parsed = IPBlocklistFeedParser.entries(from: text)
@@ -493,6 +508,8 @@ final class BlocklistManager: @unchecked Sendable {
                 feeds[index].rejectedCount = built.rejectedEntryCount
                 feeds[index].lastUpdated = Date()
                 feeds[index].lastError = nil
+                feeds[index].keptLastDownload = nil
+                keptGood[feed.id] = (feed.url, built.acceptedEntries)
                 let remaining = max(0, IPBlocklistLimits.maxRanges - entries.count)
                 let loaded = min(remaining, built.acceptedEntries.count)
                 entries.append(contentsOf: built.acceptedEntries.prefix(loaded))
@@ -504,18 +521,48 @@ final class BlocklistManager: @unchecked Sendable {
                 }
             case .some(.failure(let reason)):
                 allRead = false
-                feeds[index].lastError = reason
-                feeds[index].loadedEntryCount = 0
-                PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) unavailable: \(reason); it is enforcing nothing")
+                keepLastDownload(of: feed, at: index, reason: reason, lastGood: lastGood,
+                                 into: &entries, feeds: &feeds, kept: &keptGood)
             case .none:
                 allRead = false
-                feeds[index].lastError = "feed was not read"
-                feeds[index].loadedEntryCount = 0
-                PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) was not read; it is enforcing nothing")
+                keepLastDownload(of: feed, at: index, reason: "feed was not read", lastGood: lastGood,
+                                 into: &entries, feeds: &feeds, kept: &keptGood)
             }
         }
 
-        return (applyIPEntries(entries, to: feeds, generation: generation, allRead: allRead), allRead)
+        return (applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, allRead: allRead), allRead)
+    }
+
+    /// A feed whose download failed. With a good download from this helper
+    /// run at the same address, it keeps blocking those addresses and says
+    /// so; one that never downloaded, or whose address changed, blocks
+    /// nothing (fail open). Either way the reason is recorded.
+    private func keepLastDownload(of feed: IPBlocklistFeed, at index: Int, reason: String,
+                                  lastGood: [UUID: (url: String, entries: [String])],
+                                  into entries: inout [String], feeds: inout [IPBlocklistFeed],
+                                  kept: inout [UUID: (url: String, entries: [String])]) {
+        feeds[index].lastError = reason
+        guard let good = lastGood[feed.id], good.url == feed.url else {
+            feeds[index].loadedEntryCount = 0
+            feeds[index].keptLastDownload = nil
+            PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) unavailable: \(reason); it is enforcing nothing")
+            return
+        }
+        kept[feed.id] = good
+        let remaining = max(0, IPBlocklistLimits.maxRanges - entries.count)
+        let loaded = min(remaining, good.entries.count)
+        // A copy the range limit leaves no room for blocks nothing, and says
+        // so like any other feed that blocks nothing.
+        guard loaded > 0 || good.entries.isEmpty else {
+            feeds[index].loadedEntryCount = 0
+            feeds[index].keptLastDownload = nil
+            PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) unavailable: \(reason); its last download does not fit under the range limit, so it is enforcing nothing")
+            return
+        }
+        entries.append(contentsOf: good.entries.prefix(loaded))
+        feeds[index].loadedEntryCount = loaded
+        feeds[index].keptLastDownload = true
+        PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) unavailable: \(reason); still enforcing \(loaded) entries from its last download")
     }
 
     /// A toggle, then a refresh, returning once a refresh that started after
@@ -565,7 +612,9 @@ final class BlocklistManager: @unchecked Sendable {
     }
 
     @discardableResult
-    private func applyIPEntries(_ entries: [String], to feeds: [IPBlocklistFeed], generation: Int, allRead: Bool) -> Bool {
+    private func applyIPEntries(_ entries: [String], to feeds: [IPBlocklistFeed],
+                                lastGood: [UUID: (url: String, entries: [String])],
+                                generation: Int, allRead: Bool) -> Bool {
         let set = IPBlocklistSet(entries: entries)
         let finished = clock()
         ipPublishLock.lock()
@@ -576,6 +625,7 @@ final class BlocklistManager: @unchecked Sendable {
             guard generation == ipRefreshGeneration else { return nil }
             ipSet = set
             ipFeedsCache = feeds
+            ipLastGoodDownload = lastGood
             ipPublishedGeneration = generation
             // The schedule follows the result that is enforced, whichever
             // path downloaded it: a toggle's download that failed brings the

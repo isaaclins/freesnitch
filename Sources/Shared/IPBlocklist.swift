@@ -74,6 +74,12 @@ public struct IPBlocklistFeed: Codable, Sendable, Identifiable, Hashable {
     /// hit the range limit and this feed's tail was left out (#492). Nil for
     /// feeds stored before this was recorded.
     public var loadedEntryCount: Int?
+    /// True when the last download failed and the feed still blocks the
+    /// addresses of its last good download from this helper run, instead of
+    /// nothing (#525). `lastError` then says why the new download failed, and
+    /// `lastUpdated` and the counts still describe the copy that blocks. Nil
+    /// for feeds stored, or helpers built, before this was recorded.
+    public var keptLastDownload: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -84,7 +90,8 @@ public struct IPBlocklistFeed: Codable, Sendable, Identifiable, Hashable {
         entryCount: Int = 0,
         rejectedCount: Int = 0,
         lastError: String? = nil,
-        loadedEntryCount: Int? = nil
+        loadedEntryCount: Int? = nil,
+        keptLastDownload: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -95,6 +102,7 @@ public struct IPBlocklistFeed: Codable, Sendable, Identifiable, Hashable {
         self.rejectedCount = rejectedCount
         self.lastError = lastError
         self.loadedEntryCount = loadedEntryCount
+        self.keptLastDownload = keptLastDownload
     }
 
     /// Enabled, with some entries blocking but not all of them: the error
@@ -102,6 +110,12 @@ public struct IPBlocklistFeed: Codable, Sendable, Identifiable, Hashable {
     public var isPartlyLoaded: Bool {
         guard enabled, lastError != nil, let loaded = loadedEntryCount else { return false }
         return loaded > 0 && loaded < entryCount
+    }
+
+    /// Enabled, its last download failed, and it still blocks from the copy
+    /// it downloaded before (#525).
+    public var isBlockingFromLastDownload: Bool {
+        enabled && lastError != nil && keptLastDownload == true
     }
 }
 
@@ -652,7 +666,8 @@ public struct IPBlocklistPolicy: Sendable {
             rejectedEntryCount: blocked.rejectedEntryCount,
             truncated: blocked.truncated,
             enabledFeedCount: feeds.filter { $0.enabled }.count,
-            failedFeedCount: feeds.filter { $0.enabled && $0.lastError != nil }.count
+            failedFeedCount: feeds.filter { $0.enabled && $0.lastError != nil && $0.keptLastDownload != true }.count,
+            keptFeedCount: feeds.filter(\.isBlockingFromLastDownload).count
         )
     }
 }
@@ -700,6 +715,10 @@ public struct IPBlocklistStatus: Codable, Sendable, Equatable {
     public var truncated: Bool
     public var enabledFeedCount: Int
     public var failedFeedCount: Int
+    /// Enabled feeds whose last download failed and that still block from
+    /// their previous download (#525). Not counted in `failedFeedCount`. Nil
+    /// from a helper built before this was reported.
+    public var keptFeedCount: Int?
 
     public init(
         enforcementEnabled: Bool,
@@ -708,7 +727,8 @@ public struct IPBlocklistStatus: Codable, Sendable, Equatable {
         rejectedEntryCount: Int,
         truncated: Bool,
         enabledFeedCount: Int,
-        failedFeedCount: Int
+        failedFeedCount: Int,
+        keptFeedCount: Int? = nil
     ) {
         self.enforcementEnabled = enforcementEnabled
         self.loadedEntryCount = loadedEntryCount
@@ -717,6 +737,7 @@ public struct IPBlocklistStatus: Codable, Sendable, Equatable {
         self.truncated = truncated
         self.enabledFeedCount = enabledFeedCount
         self.failedFeedCount = failedFeedCount
+        self.keptFeedCount = keptFeedCount
     }
 
     /// Entries that can block a flow at this moment.
@@ -737,6 +758,9 @@ public struct IPBlocklistStatus: Codable, Sendable, Equatable {
         var text = String(localized: "Blocking \(loadedEntryCount) address entries (\(loadedRangeCount) ranges).")
         if failedFeedCount > 0 {
             text += " " + String(localized: "\(failedFeedCount) enabled feed(s) could not be fetched and are not being enforced.")
+        }
+        if let kept = keptFeedCount, kept > 0 {
+            text += " " + String(localized: "\(kept) feed(s) could not be downloaded again and still block the entries from their last download.")
         }
         if truncated {
             text += " " + String(localized: "The set hit its size limit and was truncated.")
