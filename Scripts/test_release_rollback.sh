@@ -34,7 +34,7 @@ extract() {
     p && /^}/ { exit }
   ' "$RELEASE"
 }
-for fn in die assert_file rollback_release_path release_path_matches_base \
+for fn in die assert_file release_base_has_path rollback_release_path release_path_matches_base \
           restore_versioned_paths_on_failure commit_and_publish; do
   extract "$fn" >>"$WORK/functions.sh"
   grep -q "^$fn() {" "$WORK/functions.sh" || { printf 'missing function %s in release.sh\n' "$fn" >&2; exit 1; }
@@ -51,8 +51,10 @@ order="$(grep -nE '^(RELEASE_BASE_COMMIT="\$\(git rev-parse|trap restore_version
   fail "release.sh must record RELEASE_BASE_COMMIT, then install the trap, then apply versions (got: $order)"
 
 # $1 = case name, $2 = what fails: commit (pre-commit hook), checkout (the
-# commit, then git checkout and git rm during rollback), push (no origin
-# remote), early (a build step after the bump, before anything is staged).
+# commit, then git checkout and git rm during rollback), blob (the commit, and
+# the base appcast's object is missing), lstree (the commit, and the base tree
+# can't be listed), push (no origin remote), early (a build step after the
+# bump, before anything is staged).
 run_case() {
   local name="$1" mode="$2" dir="$WORK/$1"
   mkdir -p "$dir/bin" "$dir/build" "$dir/archives" "$dir/repo/docs"
@@ -68,7 +70,7 @@ run_case() {
     git commit -q -m base
   )
 
-  if [[ "$mode" == commit || "$mode" == checkout ]]; then
+  if [[ "$mode" =~ ^(commit|checkout|blob|lstree)$ ]]; then
     printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/repo/.git/hooks/pre-commit"
     chmod +x "$dir/repo/.git/hooks/pre-commit"
   fi
@@ -80,6 +82,19 @@ case "\$1" in checkout|rm) echo "fatal: Unable to create index.lock: File exists
 exec "$(command -v git)" "\$@"
 STUB
     chmod +x "$dir/bin/git"
+  fi
+  if [[ "$mode" == lstree ]]; then
+    cat >"$dir/bin/git" <<STUB
+#!/usr/bin/env bash
+[[ "\$1" == ls-tree ]] && { echo "fatal: unable to read tree" >&2; exit 128; }
+exec "$(command -v git)" "\$@"
+STUB
+    chmod +x "$dir/bin/git"
+  fi
+  if [[ "$mode" == blob ]]; then
+    local blob
+    blob="$(cd "$dir/repo" && git rev-parse HEAD:docs/appcast.xml)"
+    rm -f "$dir/repo/.git/objects/${blob:0:2}/${blob:2}"
   fi
 
   printf 'disk image\n' >"$dir/build/FreeSnitch-9.9.9.dmg"
@@ -149,6 +164,19 @@ for path in project.yml docs/appcast.xml docs/release-notes/v9.9.9.md; do
 done
 grep -q 'Restored' "$WORK/rollback-fails/out.log" && fail "failed rollback still claimed a restore"
 grep -q 'Unable to create index.lock' "$WORK/rollback-fails/out.log" || fail "the git error was hidden"
+
+# 3b. The base appcast's object is missing, or the base tree can't be listed:
+#     the appcast must not be deleted as if the release had created it, and
+#     the rollback must not report success.
+for case_name in blob-missing:blob tree-unreadable:lstree; do
+  name="${case_name%%:*}"
+  run_case "$name" "${case_name#*:}"
+  [[ "$(cat "$WORK/$name/status")" == 3 ]] || \
+    fail "$name: rollback should exit 3, got $(cat "$WORK/$name/status"): $(cat "$WORK/$name/out.log")"
+  [[ -f "$WORK/$name/repo/docs/appcast.xml" ]] || fail "$name: the tracked appcast was deleted"
+  grep -q '^  docs/appcast.xml$' "$WORK/$name/out.log" || fail "$name: the appcast was not named as still changed"
+  grep -q 'Restored' "$WORK/$name/out.log" && fail "$name: rollback claimed a restore"
+done
 
 # 4. The release commit exists but the push fails: the trap must not rewrite
 #    files under that commit or claim a restore; it says what is left.

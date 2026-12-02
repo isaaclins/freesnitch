@@ -179,8 +179,13 @@ the product cannot strand active firewall rules; FreeSnitch reuses that anchor.
 
 ## Failure recovery
 
-Before committing or publishing, a failed release restores the tracked version
-files so the next attempt can start from a clean tree. Check the result with:
+Before committing or publishing, a failed release restores every file it
+changed (the version files, and the appcast and release notes once they are
+staged) to the commit it started from, so the next attempt can start from a
+clean tree. It says "Restored ... to their pre-release state" only after
+checking each file. If a file could not be restored, or the release commit was
+already created, it lists what is left and exits with status 3 instead of the
+release's own failure status. Check the result with:
 
 ```sh
 git status --short

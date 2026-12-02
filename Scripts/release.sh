@@ -818,28 +818,42 @@ RELEASE_ROLLBACK_PATHS=("${VERSIONED_TRACKED_PATHS[@]}")
 # can tell "release failed, tree clean" from "release failed, tree dirty".
 RELEASE_ROLLBACK_FAILED_STATUS=3
 
+# Whether RELEASE_BASE_COMMIT has the path: 0 yes, 1 no, 2 could not tell.
+# ls-tree reads only the tree, so an unreadable blob still counts as present
+# and is never mistaken for a file the release created.
+release_base_has_path() {
+  local entry
+  entry="$(git ls-tree --name-only "$RELEASE_BASE_COMMIT" -- "$1")" || return 2
+  [[ -n "$entry" ]]
+}
+
 # Puts one release path back to RELEASE_BASE_COMMIT, in the index and on disk.
 # A path the base commit does not have was created by the release (the clean
 # tree gate rules out an untracked file of the same name), so it is removed.
+# When the base commit or the file's object in it can't be read, the path is
+# left alone: git checkout would delete the file before failing on the object.
 rollback_release_path() {
-  local path="$1"
-  if git cat-file -e "$RELEASE_BASE_COMMIT:$path" 2>/dev/null; then
-    git checkout "$RELEASE_BASE_COMMIT" -- "$path"
-  else
-    git rm -q --cached --ignore-unmatch -- "$path" && rm -f -- "$path"
-  fi
+  local path="$1" has=0
+  release_base_has_path "$path" || has=$?
+  case "$has" in
+    0) git cat-file -e "$RELEASE_BASE_COMMIT:$path" &&
+         git checkout "$RELEASE_BASE_COMMIT" -- "$path" ;;
+    1) git rm -q --cached --ignore-unmatch -- "$path" && rm -f -- "$path" ;;
+    *) return 1 ;;
+  esac
 }
 
 # True only when the path matches RELEASE_BASE_COMMIT in the index and on disk.
 release_path_matches_base() {
-  local path="$1"
-  if git cat-file -e "$RELEASE_BASE_COMMIT:$path" 2>/dev/null; then
-    [[ -f "$path" ]] &&
-      git diff --quiet "$RELEASE_BASE_COMMIT" -- "$path" &&
-      git diff --cached --quiet "$RELEASE_BASE_COMMIT" -- "$path"
-  else
-    [[ ! -e "$path" ]] && ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1
-  fi
+  local path="$1" has=0
+  release_base_has_path "$path" || has=$?
+  case "$has" in
+    0) [[ -f "$path" ]] &&
+         git diff --quiet "$RELEASE_BASE_COMMIT" -- "$path" &&
+         git diff --cached --quiet "$RELEASE_BASE_COMMIT" -- "$path" ;;
+    1) [[ ! -e "$path" ]] && ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
 }
 
 # A failed release must not leave a bumped version behind, otherwise the next
@@ -1079,7 +1093,7 @@ if ! xcodebuild \
   OTHER_CODE_SIGN_FLAGS='--timestamp --options=runtime' \
   clean build > "$XCODEBUILD_LOG" 2>&1; then
   tail -100 "$XCODEBUILD_LOG" >&2 || true
-  die "xcodebuild failed; tracked versions are still unchanged"
+  die "xcodebuild failed"
 fi
 
 assert_file "$APP_BUNDLE"
