@@ -60,9 +60,11 @@ final class NetMonitor: @unchecked Sendable {
             stopLocked()   // idempotent: tear down any existing pollers before (re)starting
             startTrafficSampling()
             startNettop()
-            // The first lsof poll runs now, so an lsof that can't start is in
-            // the start reply, not only in a status a poll later.
-            pollLsof()
+            // An lsof that can't start is in the start reply, not only in a
+            // status a poll later. Only its launch is checked here: a full
+            // scan can take seconds on a busy Mac and would hold up helper
+            // launch and Restart Monitor.
+            probeLsofLaunch()
             startLsofPolling()
             isRunning = true
         }
@@ -131,10 +133,26 @@ final class NetMonitor: @unchecked Sendable {
 
     private func startLsofPolling() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + 2.0, repeating: .seconds(2))
+        t.schedule(deadline: .now() + 1.0, repeating: .seconds(2))
         t.setEventHandler { [weak self] in self?.pollLsof() }
         t.resume()
         lsofTimer = t
+    }
+
+    /// Launches `lsof -v`, which prints its version and exits, without
+    /// waiting for it. A launch that throws is the same failure a poll would
+    /// record, with the same reason; one that works leaves any earlier failure
+    /// for the next poll to clear.
+    private func probeLsofLaunch() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: lsofPath)
+        p.arguments = ["-v"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        do { try p.run() } catch {
+            setFailure(.lsof, "could not start (\(error.localizedDescription))")
+        }
     }
 
     private func pollLsof() {

@@ -18,6 +18,9 @@ trap 'rm -rf "$TMP"' EXIT
 # /usr/bin/true: a poll reads lsof to its end, so it has to exit.
 printf '#!/bin/sh\nexec sleep 30\n' > "$TMP/stays-up"
 chmod +x "$TMP/stays-up"
+# A tool that exists but can't launch: its interpreter is missing.
+printf '#!/no/such/interpreter\n' > "$TMP/broken-interpreter"
+chmod +x "$TMP/broken-interpreter"
 
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
@@ -52,6 +55,26 @@ struct Verify {
             waitFor(10) { m.lsofPollCount > count }
         }
 
+        // Copies under another name and renames, so a poll never runs a
+        // half-copied file.
+        func putInPlace(_ from: String, _ to: String) {
+            try? FileManager.default.copyItem(atPath: from, toPath: to + ".tmp")
+            _ = rename(to + ".tmp", to)
+        }
+
+        // A tool that is there but can't be launched: a script whose
+        // interpreter doesn't exist. Both sources report it at start.
+        let broken = dir + "/broken-interpreter"
+        let bad = NetMonitor(nettopPath: broken, lsofPath: broken)
+        let badStarted = bad.start()
+        check("a nettop and lsof that exist but can't launch are both in the start reply",
+              badStarted.map(\.source) == ["nettop", "lsof"]
+                && badStarted.allSatisfy { $0.reason.hasPrefix("could not start") })
+        let badPolls = bad.lsofPollCount
+        check("lsof's poll runs", polled(bad, after: badPolls))
+        check("and both are still reported", bad.sourceFailures.map(\.source) == ["nettop", "lsof"])
+        bad.stop()
+
         // nettop missing: the start reply and the status both name it.
         let a = NetMonitor(nettopPath: missing, lsofPath: lsofOK)
         let started = a.start()
@@ -79,7 +102,7 @@ struct Verify {
         let bPolls = b.lsofPollCount
         check("lsof's next failed poll runs", polled(b, after: bPolls))
         check("and it is still reported", b.sourceFailures.map(\.source) == ["lsof"])
-        try? FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: lateLsof)
+        putInPlace("/usr/bin/true", lateLsof)
         check("an lsof that appears clears the failure", waitFor(10) { b.sourceFailures.isEmpty })
         let more = b.lsofPollCount
         check("lsof polls again", polled(b, after: more))
@@ -104,7 +127,7 @@ struct Verify {
         check("a missing nettop is reported", e.start().map(\.source) == ["nettop"])
         // Still missing: a restart keeps it, without logging it again.
         check("a restart keeps a source that is still missing", e.start().map(\.source) == ["nettop"])
-        try? FileManager.default.copyItem(atPath: up, toPath: lateNettop)
+        putInPlace(up, lateNettop)
         check("a restart once nettop is back reports nothing", e.start().isEmpty)
         events.lock(); let eSeen = eEvents; events.unlock()
         check("nettop going down and coming back are each reported once", eSeen == ["nettop down", "nettop up"])
