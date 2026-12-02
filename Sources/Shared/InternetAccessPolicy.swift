@@ -166,11 +166,14 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
     }
 
     /// What a policy file looked like when it was read: a file that is
-    /// added, removed, edited in place or replaced reads differently.
+    /// added, removed, edited in place, replaced or made readable reads
+    /// differently.
     private struct FileStamp: Equatable {
         let size: Int64
         let modified: Date?
         let fileNumber: Int64
+        let permissions: Int
+        let owner: Int
     }
 
     private struct CacheEntry {
@@ -215,11 +218,15 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
     }
 
     private static func stamp(of file: (URL, FileFormat)) -> FileStamp? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.0.path) else { return nil }
+        // Follow a symlinked policy file to what Data(contentsOf:) will read.
+        let path = file.0.resolvingSymlinksInPath().path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
         return FileStamp(
             size: (attributes[.size] as? NSNumber)?.int64Value ?? -1,
             modified: attributes[.modificationDate] as? Date,
-            fileNumber: (attributes[.systemFileNumber] as? NSNumber)?.int64Value ?? -1
+            fileNumber: (attributes[.systemFileNumber] as? NSNumber)?.int64Value ?? -1,
+            permissions: (attributes[.posixPermissions] as? NSNumber)?.intValue ?? -1,
+            owner: (attributes[.ownerAccountID] as? NSNumber)?.intValue ?? -1
         )
     }
 

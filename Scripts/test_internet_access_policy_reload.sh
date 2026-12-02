@@ -7,9 +7,10 @@
 # rule inspector until FreeSnitch restarted. The harness checks that:
 #   - a broken policy file shows no details (unchanged)
 #   - correcting it in place shows the details on the next selection
-#   - editing a valid policy, replacing it, adding a plist next to it and
-#     removing it are all picked up without a restart
-#   - an unchanged file is answered from the cache, not read again
+#   - an unreadable policy file that is made readable is picked up
+#   - replacing a valid policy, adding a plist next to it, removing it and
+#     adding one later are all picked up without a restart
+#   - an unchanged file keeps answering the same details
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,7 +56,7 @@ try! handle.close()
 expect(loader.policy(forProcessPath: executable)?.applicationDescription == "Fixed in place",
        "a policy corrected in place shows its details without a restart (#281)")
 
-// 3. An unchanged file is answered from the cache.
+// 3. An unchanged file keeps its details.
 let before = loader.policy(forProcessPath: executable)
 expect(before?.applicationDescription == "Fixed in place", "an unchanged file keeps its details")
 
@@ -80,6 +81,18 @@ expect(loader.policy(forProcessPath: executable) == nil, "removed policy files h
 try! policyJSON("Added later").write(to: json)
 expect(loader.policy(forProcessPath: executable)?.applicationDescription == "Added later",
        "a policy file added later shows its details")
+
+// 8. An unreadable file made readable (only its permissions change).
+try! FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: json.path)
+if (try? Data(contentsOf: json)) == nil {
+    expect(loader.policy(forProcessPath: executable) == nil, "an unreadable policy file shows no details")
+    try! FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: json.path)
+    expect(loader.policy(forProcessPath: executable)?.applicationDescription == "Added later",
+           "an unreadable policy file made readable shows its details")
+} else {
+    try! FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: json.path)
+    print("policy reload harness: skip: running as root, chmod 000 does not hide the file")
+}
 SWIFT
 
 swiftc -swift-version 5 -O -o "$TMP/harness" \
