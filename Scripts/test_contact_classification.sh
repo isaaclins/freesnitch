@@ -106,18 +106,36 @@ struct ContactHarness {
                         decision: .blocked, at: mailAt),
             observation(app: "Mail", bundle: mail, host: "mixed.example.com", ip: "203.0.113.61",
                         decision: .allowed, at: mailAt.addingTimeInterval(1)),
+            // #640: let through because nobody answered the alert (or no
+            // rules were loaded), never allowed.
             observation(app: "Mail", bundle: mail, host: "passed.example.com", ip: "203.0.113.62",
                         decision: .unfiltered, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "passed.example.com", ip: "203.0.113.62",
+                        decision: .blocked, at: mailAt.addingTimeInterval(1)),
+            observation(app: "Mail", bundle: mail, host: "unanswered.example.com", ip: "203.0.113.64",
+                        decision: .unfiltered, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "answered.example.com", ip: "203.0.113.65",
+                        decision: .unfiltered, at: mailAt),
+            observation(app: "Mail", bundle: mail, host: "answered.example.com", ip: "203.0.113.65",
+                        decision: .allowed, at: mailAt.addingTimeInterval(1)),
+            // A lookup let through unfiltered while only the boot rules
+            // were loaded: its DNS server is known to the app.
+            observation(app: "Mail", bundle: mail, host: "mail.example.org", ip: "192.0.2.53",
+                        port: 53, decision: .unfiltered, at: mailAt),
             observation(app: "Mail", bundle: mail, host: "legacy.example.com", ip: "203.0.113.63",
                         decision: nil, at: mailAt),
             observation(app: "Mail", bundle: mail, host: "legacy.example.com", ip: "203.0.113.63",
                         decision: .blocked, at: mailAt.addingTimeInterval(1)),
         ])
-        func mailDecision(_ host: String, _ ip: String, at date: Date) -> InsightsContactDecision {
+        func mailDecision(_ host: String, _ ip: String, port: Int = 443, at date: Date) -> InsightsContactDecision {
             let snapshot = try! store.contactSnapshot(now: date)
             return InsightsContactClassifier(snapshot: snapshot, now: date)
-                .decision(for: observation(app: "Mail", bundle: mail, host: host, ip: ip, at: date))
+                .decision(for: observation(app: "Mail", bundle: mail, host: host, ip: ip, port: port, at: date))
         }
+        // Lookups are kept as raw events only (never rolled up), so this
+        // one is checked while those are kept.
+        check(mailDecision("other.example.org", "192.0.2.53", port: 53, at: now) == .knownContact,
+              "a lookup through a DNS server the app used before the rules loaded is known")
         // While the raw events are kept, and again once only the daily
         // rollups are left (past raw retention).
         for (label, date) in [("raw events", now),
@@ -126,8 +144,14 @@ struct ContactHarness {
                   "\(label): a destination the app was only ever blocked from is asked about again")
             check(mailDecision("mixed.example.com", "203.0.113.61", at: date) == .knownContact,
                   "\(label): a destination the app got through to once stays known, blocked ones besides")
-            check(mailDecision("passed.example.com", "203.0.113.62", at: date) == .knownContact,
-                  "\(label): a connection let through unfiltered still counts")
+            check(mailDecision("unanswered.example.com", "203.0.113.64", at: date) == .firstContact,
+                  "\(label): a destination the app only reached through an alert nobody answered is asked about again")
+            check(mailDecision("passed.example.com", "203.0.113.62", at: date) == .firstContact,
+                  "\(label): unanswered and blocked connections together still don't make a known contact")
+            check(mailDecision("answered.example.com", "203.0.113.65", at: date) == .knownContact,
+                  "\(label): a destination allowed once stays known, an unanswered alert besides")
+            check(mailDecision("other.example.org", "192.0.2.54", port: 53, at: date) == .firstContact,
+                  "\(label): a lookup through a DNS server the app never used is still asked about")
             check(mailDecision("legacy.example.com", "203.0.113.63", at: date) == .knownContact,
                   "\(label): history recorded before decisions were kept still counts")
         }
