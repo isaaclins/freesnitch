@@ -141,23 +141,39 @@ final class BlocklistManager: @unchecked Sendable {
         return (domainDone, feedsDone)
     }
 
-    /// What one download round did. A list whose source could not be read
-    /// is named here, so a caller never reports a partial refresh as done.
+    /// What one download round did. A list whose source could not be read,
+    /// or whose download could not be saved, is named here, so a caller never
+    /// reports a partial refresh as done.
     struct DomainRefreshResult: Sendable, Equatable {
         /// Enabled lists whose download failed. Their last saved entries are
         /// still what blocks for them.
         var failedLists: [String]
+        /// Enabled lists that downloaded but whose names could not be saved
+        /// (#278). Nothing of that download blocks: the saved copy, count and
+        /// time stay as they were, and that saved copy is what blocks.
+        var unsavedLists: [String] = []
 
-        var isComplete: Bool { failedLists.isEmpty }
+        var isComplete: Bool { failedLists.isEmpty && unsavedLists.isEmpty }
 
-        /// One sentence for the app and the command-line tool, or nil when
-        /// every enabled list downloaded.
+        /// One or two sentences for the app and the command-line tool, or nil
+        /// when every enabled list downloaded and was saved.
         var failureMessage: String? {
-            guard !failedLists.isEmpty else { return nil }
-            let names = failedLists.sorted().joined(separator: ", ")
-            return failedLists.count == 1
-                ? "Could not download \(names). Its last saved entries are still blocked."
-                : "Could not download \(names). Their last saved entries are still blocked."
+            guard !isComplete else { return nil }
+            var parts: [String] = []
+            if !failedLists.isEmpty {
+                parts.append("Could not download \(failedLists.sorted().joined(separator: ", ")).")
+            }
+            if !unsavedLists.isEmpty {
+                let names = unsavedLists.sorted().joined(separator: ", ")
+                parts.append(unsavedLists.count == 1
+                    ? "Downloaded \(names) but could not save it."
+                    : "Downloaded \(names) but could not save them.")
+            }
+            let count = failedLists.count + unsavedLists.count
+            parts.append(count == 1
+                ? "Its last saved entries are still blocked."
+                : "Their last saved entries are still blocked.")
+            return parts.joined(separator: " ")
         }
     }
 
@@ -173,6 +189,7 @@ final class BlocklistManager: @unchecked Sendable {
         /// built, because either may change while the slowest list downloads.
         var downloaded: [UUID: (url: String, names: Set<String>)] = [:]
         var failed: [String] = []
+        var unsaved: [String] = []
         await withTaskGroup(of: (BlocklistInfo, Set<String>?).self) { group in
             for list in lists {
                 group.addTask { (list, await self.fetch(list)) }
@@ -204,15 +221,16 @@ final class BlocklistManager: @unchecked Sendable {
                 // the old one, keeps nothing of this download; the check and
                 // the write are one transaction so no change can slip between
                 // them (#529). A download that could not be stored counts as
-                // failed: the list is named, blocks from its saved copy and
-                // is retried on the failure schedule.
+                // failed: the list is named as unsaved (not as a failed
+                // download, #278), blocks from its saved copy and is retried
+                // on the failure schedule.
                 do {
                     guard try self.store.storeBlocklistDownload(id: list.id, fromURL: list.url,
                                                                 domains: Array(set), at: Date()) else {
                         continue
                     }
                 } catch {
-                    failed.append(list.name)
+                    unsaved.append(list.name)
                     PSLog.error(PSLog.helper,
                                 "blocklist entries for \(list.name) could not be stored: \(error: error)")
                     continue
@@ -235,7 +253,7 @@ final class BlocklistManager: @unchecked Sendable {
         }
         queue.sync { self.domains = merged }
         onUpdate?(merged.count)
-        return DomainRefreshResult(failedLists: failed)
+        return DomainRefreshResult(failedLists: failed, unsavedLists: unsaved)
     }
 
     private static func applying(_ edits: BlocklistEdits, to source: Set<String>) -> Set<String> {

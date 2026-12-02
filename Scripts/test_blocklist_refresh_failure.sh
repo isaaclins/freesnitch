@@ -207,11 +207,28 @@ struct Verify {
         result = await m.refresh()
         sqlite3_exec(blocker, "ROLLBACK;", nil, nil, nil)
         sqlite3_close(blocker)
-        expect(result.failedLists.contains("Delta"), "a download that could not be stored must be named as failed, got \(result.failedLists)")
+        expect(result.unsavedLists.contains("Delta"), "a download that could not be stored must be named as unsaved, got \(result.unsavedLists)")
+        expect(!result.failedLists.contains("Delta"), "a download that could not be stored is not a failed download")
+        expect(!result.isComplete, "a refresh with an unsaved list must not report success")
+        expect(BlocklistManager.DomainRefreshResult(failedLists: [], unsavedLists: ["Delta"]).failureMessage
+                   == "Downloaded Delta but could not save it. Its last saved entries are still blocked.",
+               "one unsaved list must be named as a failed save")
+        expect(BlocklistManager.DomainRefreshResult(failedLists: ["Gamma"], unsavedLists: ["Delta"]).failureMessage
+                   == "Could not download Gamma. Downloaded Delta but could not save it. Their last saved entries are still blocked.",
+               "a failed download and a failed save must both be named")
+        expect(BlocklistManager.DomainRefreshResult(failedLists: [], unsavedLists: ["Beta", "Alpha"]).failureMessage
+                   == "Downloaded Alpha, Beta but could not save them. Their last saved entries are still blocked.",
+               "several unsaved lists must read as plural")
+        // The held lock stops every list's save, not only Delta's.
+        expect(result.failureMessage?.contains("but could not save them.") == true
+                   && result.failureMessage?.hasSuffix("Their last saved entries are still blocked.") == true,
+               "the message must say the save failed, got \(result.failureMessage ?? "nil")")
+        expect(store.blocklist(id: delta.id)?.entryCount == 1, "an unsaved download must leave the saved count as it was")
         expect(published.contains("saved.example"), "a list whose download could not be stored must keep its saved names blocking")
         expect(!published.contains("fresh.example"), "names that were never stored must not block")
         result = await m.refresh()
-        expect(!result.failedLists.contains("Delta"), "the next download must store normally once the lock is gone")
+        expect(result.unsavedLists.isEmpty && !result.failedLists.contains("Delta"),
+               "the next download must store normally once the lock is gone, got \(result.failureMessage ?? "nil")")
         expect(published.contains("fresh.example") && !published.contains("saved.example"),
                "the next stored download must replace the saved copy")
         finish()
