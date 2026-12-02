@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "FreeSnitch can't tell which builds these are" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не может определить, какие это сборки"
+          }
+        }
+      }
+    },
+    "%@. FreeSnitch won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeSnitch, drag this copy onto it in Finder and choose Replace." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. FreeSnitch не откроет и не заменит эту копию за вас, так как не может определить, есть ли в ней сетевой фильтр. Проверьте права доступа обеих копий или закройте FreeSnitch, перетащите эту копию поверх неё в Finder и выберите «Заменить»."
+          }
+        }
+      }
+    },
+    "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: %@. Reinstall FreeSnitch from the disk image, then open it again." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не смог проверить собственное приложение на наличие сетевого расширения, поэтому сетевой фильтр остаётся выключенным: %@. Переустановите FreeSnitch с образа диска и откройте его снова."
+          }
+        }
+      }
+    },
     "" : {
       "shouldTranslate" : false
     },

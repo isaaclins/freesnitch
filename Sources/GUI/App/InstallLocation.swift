@@ -423,8 +423,8 @@ enum InstallLocation {
     /// extension folder can't be read: which build is which is unknown, so it
     /// doesn't offer Open It and shows the error instead (#602).
     static func unreadableFlavourMessage(_ error: String) -> (title: String, text: String) {
-        (String(localized: "FreeSnitch can't tell which build is in Applications"),
-         String(localized: "\(error). FreeSnitch won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, then quit FreeSnitch, drag this copy onto it in Finder and choose Replace."))
+        (String(localized: "FreeSnitch can't tell which builds these are"),
+         String(localized: "\(error). FreeSnitch won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeSnitch, drag this copy onto it in Finder and choose Replace."))
     }
 
     /// The disk image case: there is no original to tidy up there.

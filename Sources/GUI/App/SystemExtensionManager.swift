@@ -236,10 +236,10 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// the filter stays off, and an uninstall still asks macOS to remove the
     /// extension (#602).
     private var hasEmbeddedExtension: Bool {
-        guard !demo else { return false }
-        return embeddedExtension == .present
+        embeddedExtension == .present
     }
 
+    /// The one place the bundle is read; demo mode reads as monitor-only.
     private var embeddedExtension: EmbeddedExtensionPresence {
         guard !demo else { return .absent }
         return InstallLocation.embeddedExtension(Bundle.main.bundleURL)

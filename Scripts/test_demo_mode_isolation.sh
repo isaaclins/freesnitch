@@ -58,8 +58,19 @@ mutate_and_expect_failure follows-system-settings "$SEM" \
   $'        guard !demo else { return }\n        // The filter can be turned on or off' \
   $'        // The filter can be turned on or off'
 mutate_and_expect_failure submits-extension-requests "$SEM" \
-  $'    private var hasEmbeddedExtension: Bool {\n        guard !demo else { return false }' \
-  $'    private var hasEmbeddedExtension: Bool {'
+  $'        guard !demo else { return .absent }\n        return InstallLocation' \
+  $'        return InstallLocation'
+mutate_and_expect_failure unreadable-activates "$SEM" \
+  $'then open it again."))\n            return' \
+  $'then open it again."))'
+mutate_and_expect_failure unreadable-silent "$SEM" \
+  $'        case .unreadable(let error):\n            fail(' \
+  $'        case .unreadable(let error):\n            _ = ('
+mutate_and_expect_failure unreadable-uninstall-skips-macos "$SEM" \
+  $'skips macOS\'s answer (#602).\n        guard embeddedExtension != .absent else {' \
+  $'skips macOS\'s answer (#602).\n        guard embeddedExtension == .present else {'
+mutate_and_expect_failure filter-on-when-unknown "$SEM" \
+  'embeddedExtension == .present' 'embeddedExtension != .absent'
 mutate_and_expect_failure manager-not-told "$SEM" \
   'demo: Bool = DemoMode.isOn' 'demo: Bool = false'
 mutate_and_expect_failure flag-not-from-env Sources/GUI/App/DemoMode.swift \

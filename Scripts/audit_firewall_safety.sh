@@ -719,9 +719,24 @@ grep -Fq 'guard !closed else { return }' "$CODE_ROOT/Sources/Shared/FilterPrefer
 init_body="$(awk '/^    init\(state: AppState[,)]/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 printf '%s\n' "$init_body" | read_all_then awk '/guard !demo else [{] return [}]/ { g = 1 } /NEFilterConfigurationDidChange/ { ok = g; exit } END { exit !ok }' \
   || fail "demo mode follows filter changes made in System Settings"
-embedded_body="$(awk '/private var hasEmbeddedExtension: Bool/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-grep -Fq 'guard !demo else { return false }' <<<"$embedded_body" \
+embedded_body="$(awk '/private var embeddedExtension: EmbeddedExtensionPresence/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
+grep -Fq 'guard !demo else { return .absent }' <<<"$embedded_body" \
   || fail "demo mode can submit system extension requests"
+grep -Fq 'embeddedExtension == .present' <<<"$(awk '/private var hasEmbeddedExtension: Bool/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")" \
+  || fail "the filter can turn on for a bundle not known to embed the extension"
+# #602: an app bundle whose extension folder can't be read is neither the
+# firewall build nor the monitor-only one. It never activates the extension
+# (fail open) and says why; an uninstall still asks macOS to remove it.
+activate_body="$(swift_function_body "$SYSTEM_EXTENSION_MANAGER" 'func activate() {')"
+printf '%s\n' "$activate_body" | read_all_then awk '
+  /case \.unreadable/ { u = 1; next }
+  u && /fail\(/ { f = 1 }
+  u && f && /^            return$/ { r = 1 }
+  /activationRequest/ { ok = r; exit }
+  END { exit !ok }' \
+  || fail "an unreadable app bundle can submit an extension activation, or fails silently"
+swift_function_body "$SYSTEM_EXTENSION_MANAGER" 'func deactivateForUninstall() {' | read_all_then grep -Fq 'guard embeddedExtension != .absent else {' \
+  || fail "uninstall reports an unreadable app bundle's extension as not installed without asking macOS"
 # #389: the same for the helper, the extension, the login item and files.
 # Each of these acts on the real install and must check demo mode first.
 DEMO_MODE_FILE="$CODE_ROOT/Sources/GUI/App/DemoMode.swift"
