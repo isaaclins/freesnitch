@@ -855,10 +855,12 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         diagnosticsLock.unlock()
         let policy = authoritativePolicyState()
         let dnsState = dns.listenerState
+        // One snapshot, so "active" and "only leftover" can't disagree (#510).
+        let pfState = pf.reportedState
         let s = HelperStatus(
             version: Self.runningVersion,
             running: netmon.isRunning,
-            pfctlActive: pf.mayBeEnforcing,
+            pfctlActive: pfState.active,
             pfctlError: pfctlError,
             dnsProxyActive: dnsState.running,
             dnsProxyPort: Int(dns.port),
@@ -871,7 +873,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dnsProxyFailedListeners: dnsState.failed,
             connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
             monitorSourceFailures: netmon.sourceFailures,
-            pfctlLeftover: pf.isOnlyLeftover ? true : nil
+            pfctlLeftover: pfState.onlyLeftover ? true : nil
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1797,7 +1799,12 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         PSLog.error(PSLog.helper, "PF diagnostic: \(error: error)")
     }
 
+    /// Keeps the error while old pf rules a helper start could not clear may
+    /// still be in force: a rule edit loads nothing then, and clearing it would
+    /// leave status showing pf active with no reason why (#510). A turn-off or
+    /// install that settles the anchor clears the leftover first.
     private func clearPFError() {
+        if pf.reportedState.onlyLeftover { return }
         diagnosticsLock.lock()
         lastPFError = nil
         diagnosticsLock.unlock()

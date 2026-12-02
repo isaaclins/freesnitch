@@ -153,6 +153,7 @@ final class AppState: ObservableObject {
     @Published var enforcementEnabled: Bool = AppPreferences.bool(forKey: AppPreferences.Key.enforcement) {
         didSet {
             guard !suppressEnforcementSideEffect, !applyingExternalPreferences else { return }
+            enforcementToggle.userChose(enforcementEnabled)
             AppPreferences.set(enforcementEnabled, forKey: AppPreferences.Key.enforcement)
             helper.setEnforcementEnabled(enforcementEnabled)
         }
@@ -182,36 +183,34 @@ final class AppState: ObservableObject {
     private var contactClassifier: InsightsContactClassifier { contactCache.classifier }
     private var contactRefreshTimer: Timer?
 
-    /// Puts the toggle back where reality is after the helper refuses or rolls
-    /// back an enforcement change, without bouncing another request off it.
-    ///
-    /// "On" is shown but not saved while the helper says it is only old pf
-    /// rules a helper start could not clear: the user never chose that, and a
-    /// saved "on" would make the next reconnect turn enforcement on for real.
-    /// That covers both the status poll and a failed turn-off that reverts
-    /// the toggle (#510).
-    func setEnforcementFlagWithoutApplying(_ value: Bool) {
-        suppressEnforcementSideEffect = true
-        enforcementEnabled = value
-        suppressEnforcementSideEffect = false
-        if value && helperReportsOnlyLeftover { return }
-        AppPreferences.set(value, forKey: AppPreferences.Key.enforcement)
-    }
+    /// What the toggle shows and what it saves as the user's choice (#510).
+    /// Every change below goes through it, then `applyEnforcementToggle()`
+    /// mirrors it into the toggle and the saved preference.
+    private var enforcementToggle = EnforcementToggle(saved: AppPreferences.bool(forKey: AppPreferences.Key.enforcement))
 
-    /// The latest helper status said pf reads as on only because of rules a
-    /// previous helper left (#510).
-    private var helperReportsOnlyLeftover = false
+    /// Puts the toggle where `enforcementToggle` says, without bouncing
+    /// another request off it, and saves its choice when that changed.
+    private func applyEnforcementToggle() {
+        if enforcementEnabled != enforcementToggle.shown {
+            suppressEnforcementSideEffect = true
+            enforcementEnabled = enforcementToggle.shown
+            suppressEnforcementSideEffect = false
+        }
+        if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) != enforcementToggle.saved {
+            AppPreferences.set(enforcementToggle.saved, forKey: AppPreferences.Key.enforcement)
+        }
+    }
 
     /// Demo only: shows enforcement as on without asking a helper and
     /// without saving the preference, so a demo run leaves nothing behind.
     func showDemoEnforcement() {
-        suppressEnforcementSideEffect = true
-        enforcementEnabled = true
-        suppressEnforcementSideEffect = false
+        enforcementToggle.showDemo()
+        applyEnforcementToggle()
     }
 
     /// The helper carried the change out.
     func enforcementChangeSucceeded() {
+        enforcementToggle.changeSucceeded()
         enforcementChangePending = false
         enforcementFailure = nil
     }
@@ -219,7 +218,8 @@ final class AppState: ObservableObject {
     /// The helper refused, or never heard the request. The toggle goes back to
     /// the state the system is really in, carrying the reason.
     func enforcementChangeFailed(revertingTo value: Bool, message: String) {
-        setEnforcementFlagWithoutApplying(value)
+        enforcementToggle.changeFailed(revertingTo: value)
+        applyEnforcementToggle()
         enforcementChangePending = false
         enforcementFailure = message
     }
@@ -243,13 +243,12 @@ final class AppState: ObservableObject {
         pfctlFailure = status.pfctlError
         let monitorFailures = status.running ? (status.monitorSourceFailures ?? []) : []
         if monitorFailures != monitorSourceFailures { monitorSourceFailures = monitorFailures }
-        helperReportsOnlyLeftover = status.enforcementIsOnlyLeftover
-        guard !enforcementChangePending else { return }
-        let live = status.enforcementActive
-        guard live != enforcementEnabled else { return }
-        // Old pf rules a helper start could not clear read as on; this shows
-        // them without saving them as the user's choice (#510).
-        setEnforcementFlagWithoutApplying(live)
+        // Old pf rules a helper start could not clear read as on; they are
+        // shown without being saved as the user's choice (#510).
+        enforcementToggle.statusArrived(active: status.enforcementActive,
+                                        onlyLeftover: status.enforcementIsOnlyLeftover,
+                                        changePending: enforcementChangePending)
+        applyEnforcementToggle()
     }
 
     enum Prefs {
@@ -358,12 +357,9 @@ final class AppState: ObservableObject {
         showSpeedsInMenuBar = AppPreferences.bool(forKey: AppPreferences.Key.showSpeeds)
         showAlertsOnAllSpaces = AppPreferences.defaults.object(forKey: AppPreferences.Key.alertsAllSpaces) as? Bool ?? true
         showDockIcon = AppPreferences.defaults.object(forKey: AppPreferences.Key.showDockIcon) as? Bool ?? true
-        // The saved choice, unless the helper says old pf rules may still be
-        // blocking: those keep showing as on (#510). Not while a change is in
-        // flight: the user's own turn-off posts this notification too, and
-        // the toggle would bounce back on until the next status.
-        enforcementEnabled = AppPreferences.bool(forKey: AppPreferences.Key.enforcement)
-            || (helperReportsOnlyLeftover && !enforcementChangePending)
+        enforcementToggle.savedChoiceChanged(to: AppPreferences.bool(forKey: AppPreferences.Key.enforcement),
+                                             changePending: enforcementChangePending)
+        enforcementEnabled = enforcementToggle.shown
         askAboutKnownContacts = AppPreferences.bool(forKey: AppPreferences.Key.askKnownContacts)
         let externalMode = AppPreferences.string(forKey: AppPreferences.Key.mode).flatMap(AppMode.init(rawValue:))
         applyingExternalPreferences = false
@@ -393,7 +389,7 @@ final class AppState: ObservableObject {
         }
         // The saved choice, not the toggle: the toggle can show old pf rules
         // left over at a helper start, which the user never turned on (#510).
-        if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) { helper.setEnforcementEnabled(true) }
+        if enforcementToggle.reconnectTurnsOn { helper.setEnforcementEnabled(true) }
     }
 
     private func refreshContactClassifier() {
