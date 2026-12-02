@@ -832,7 +832,7 @@ require_text "$FILTER" "queue.asyncAfter(deadline: wait.deadline) { finish(true)
   "the wait for a flow's bundle identity has no deadline that ends it"
 require_text "$FILTER" "case .now(let verdict): self.resume(context.flow, with: verdict, notBefore: earliest)" \
   "a flow paused for its bundle identity is never resumed"
-require_text "$FILTER" "promptAndResume(flow: flow, conn: conn, observe: observe, notBefore: notBefore)" \
+require_text "$FILTER" "return promptAndResume(flow: flow, conn: conn, observe: observe, notBefore: notBefore)" \
   "a flow that waited for its identity and is then asked about can be resumed before its floor"
 
 # A rule's bundle id comes from the process's code signature, never from an
@@ -1095,9 +1095,20 @@ allow_within_block() {
   ' "$file"
 }
 
-if ! allow_within_block "$FILTER" 'if !asked[[:space:]]*\{'; then
+# With no GUI to ask, the allow is the verdict handleNewFlow returns (#487).
+# Resuming it there would come before the flow's pause was returned, which
+# Apple does not allow, and a resume macOS ignores holds the flow for good.
+if ! text_within_block "$FILTER" 'if !asked[[:space:]]*[{]' 'return .now(reportingLateDestination(reportingBytes(.allow())'; then
   fail "the no-GUI path does not fail open with an allow verdict"
 fi
+if text_within_block "$FILTER" 'if !asked[[:space:]]*[{]' 'resume'; then
+  fail "the no-GUI path resumes a flow whose pause has not been returned yet"
+fi
+if ! text_within_block "$FILTER" 'guard let data = try[?] JSONEncoder[(][)].encode[(]conn[)] else' 'return .now(reportingLateDestination(reportingBytes(.allow())'; then
+  fail "an Ask flow that cannot be described to the GUI is resumed before its pause was returned"
+fi
+require_text "$FILTER" "let notBefore = notBefore ?? DispatchTime.now() + resumeFloor" \
+  "the GUI's answer can resume an Ask flow before handleNewFlow returned its pause"
 
 # FreeSnitch, its helper, and loopback are safety-critical exemptions. They
 # must be decided before the general matcher can pause or drop the flow.

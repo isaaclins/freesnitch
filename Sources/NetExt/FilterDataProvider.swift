@@ -457,8 +457,7 @@ final class FilterDataProvider: NEFilterDataProvider {
             observe(.blocked)
             return .now(reportingLateDestination(.drop(), for: flow, port: conn.remotePort, destinationKnown: destinationKnown))
         case .ask:
-            promptAndResume(flow: flow, conn: conn, observe: observe, notBefore: notBefore)
-            return .asking
+            return promptAndResume(flow: flow, conn: conn, observe: observe, notBefore: notBefore)
         }
     }
 
@@ -744,15 +743,25 @@ final class FilterDataProvider: NEFilterDataProvider {
     /// `observe` is called once, with what the flow finally got: the user's
     /// answer, or `.unfiltered` when it was let through because nobody could
     /// answer (#447). A pending flow is never recorded as decided.
+    ///
+    /// Returns `.asking` only when the flow is left paused for the answer.
+    /// When nobody can be asked, the allow is returned as the verdict instead
+    /// of resumed (#487): `resumeFlow` is only valid once the pause has been
+    /// returned, and a resume macOS ignores would hold the flow for good.
+    /// For a flow not paused yet (`notBefore` nil) even a quick answer is
+    /// resumed no sooner than `resumeFloor` from now, so it can never beat
+    /// the `.pause()` its caller is about to return.
     private func promptAndResume(flow: NEFilterFlow, conn: Connection, observe: @escaping (FlowDecision) -> Void,
-                                 notBefore: DispatchTime? = nil) {
+                                 notBefore: DispatchTime? = nil) -> PlannedVerdict {
+        let destinationKnown = !conn.remoteIP.isEmpty || !conn.remoteHost.isEmpty
         guard let data = try? JSONEncoder().encode(conn) else {
             observe(.unfiltered)
-            resume(flow, with: reportingBytes(.allow()), notBefore: notBefore); return
+            return .now(reportingLateDestination(reportingBytes(.allow()), for: flow, port: conn.remotePort,
+                                                 destinationKnown: destinationKnown))
         }
+        let notBefore = notBefore ?? DispatchTime.now() + resumeFloor
         var settled = false
         let lock = NSLock()
-        let destinationKnown = !conn.remoteIP.isEmpty || !conn.remoteHost.isEmpty
         let resumeOnce: (NEFilterNewFlowVerdict, FlowDecision) -> Void = { [weak self] verdict, decision in
             lock.lock(); defer { lock.unlock() }
             guard let self, !settled else { return }
@@ -772,11 +781,14 @@ final class FilterDataProvider: NEFilterDataProvider {
         }
         if !asked {
             // No GUI connected: fail open so the user's network keeps working.
-            resumeOnce(NEFilterNewFlowVerdict.allow(), .unfiltered)
-            return
+            // Nothing was asked, so nothing else can resume this flow.
+            observe(.unfiltered)
+            return .now(reportingLateDestination(reportingBytes(.allow()), for: flow, port: conn.remotePort,
+                                                 destinationKnown: destinationKnown))
         }
         // Safety net: never hold a flow forever if the GUI never answers.
         workQueue.asyncAfter(deadline: .now() + askTimeout) { resumeOnce(NEFilterNewFlowVerdict.allow(), .unfiltered) }
+        return .asking
     }
 
     // MARK: - Self exemption
