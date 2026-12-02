@@ -138,8 +138,12 @@ public final class RuleStore: @unchecked Sendable {
         for file in Self.databaseFiles(path) {
             try Self.securePrivatePath(file, kind: S_IFREG, mode: 0o600, owner: owner)
         }
-        if sqlite3_open(path, &db) != SQLITE_OK {
-            throw NSError(domain: "RuleStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "open failed"])
+        let openResult = sqlite3_open(path, &db)
+        if openResult != SQLITE_OK {
+            let error = Self.openError(db, result: openResult, path: path)
+            if db != nil { sqlite3_close(db) }
+            db = nil
+            throw error
         }
         // SQLite gives the sidecar files the main file's mode, so the main
         // file is made private before WAL mode creates them.
@@ -148,6 +152,40 @@ public final class RuleStore: @unchecked Sendable {
         for file in Self.databaseFiles(path) {
             try Self.securePrivatePath(file, kind: S_IFREG, mode: 0o600, owner: owner)
         }
+    }
+
+    /// Why `sqlite3_open` refused `path`, with SQLite's own message, its
+    /// extended result code and, where one can be found, the system reason,
+    /// so the helper's startup log names the cause instead of a bare
+    /// "open failed" (#282). `handle` may be nil when SQLite could not even
+    /// allocate one.
+    static func openError(_ handle: OpaquePointer?, result: Int32, path: String) -> NSError {
+        var reason = handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(cString: sqlite3_errstr(result))
+        let code = handle.map { sqlite3_extended_errcode($0) } ?? result
+        // Only a refused open is about the file or folder; out of memory and
+        // the like get no file reason that would point at the wrong repair.
+        if code & 0xff == SQLITE_CANTOPEN, let cause = openFailureCause(path) { reason += " (\(cause))" }
+        return NSError(domain: errorDomain, code: 1,
+                       userInfo: [NSLocalizedDescriptionKey: "cannot open the rules database: \(reason), SQLite result \(code): \(path)",
+                                  sqliteResultCodeKey: Int(code)])
+    }
+
+    /// The system's reason the database cannot be opened for writing, found
+    /// by asking again without creating anything. SQLite's own
+    /// `sqlite3_system_errno` is not used: on macOS it reports the last step
+    /// of its fallbacks (a read-only folder reads as "No such file"), which
+    /// would send the user after the wrong repair.
+    private static func openFailureCause(_ path: String) -> String? {
+        var info = stat()
+        if lstat(path, &info) == 0 {
+            let fd = open(path, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
+            if fd < 0 { return String(cString: strerror(errno)) }
+            close(fd)
+            return nil
+        }
+        let dir = (path as NSString).deletingLastPathComponent
+        if access(dir, W_OK | X_OK) != 0 { return String(cString: strerror(errno)) }
+        return nil
     }
 
     private static func databaseFiles(_ path: String) -> [String] {
@@ -159,22 +197,36 @@ public final class RuleStore: @unchecked Sendable {
     /// set, which creates a missing folder with `mode`.
     private static func securePrivatePath(_ file: String, kind: mode_t, mode: mode_t,
                                           owner: uid_t, create: Bool = false) throws {
-        func fail(_ reason: String) -> NSError {
-            NSError(domain: "RuleStore", code: 2,
-                    userInfo: [NSLocalizedDescriptionKey: "\(reason): \(file)"])
+        // Called right after the failing system call, so `errno` is still
+        // the reason it failed; that reason is kept in the message (#282).
+        func fail(_ reason: String, systemError: Int32 = 0) -> NSError {
+            let cause = systemError == 0 ? "" : " (\(String(cString: strerror(systemError))))"
+            return NSError(domain: "RuleStore", code: 2,
+                           userInfo: [NSLocalizedDescriptionKey: "\(reason)\(cause): \(file)"])
         }
         var info = stat()
         if lstat(file, &info) != 0 {
-            guard errno == ENOENT else { throw fail("cannot inspect") }
+            let inspectErrno = errno
+            guard inspectErrno == ENOENT else { throw fail("cannot inspect", systemError: inspectErrno) }
             guard create else { return }
-            try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: Int(mode)])
-            guard lstat(file, &info) == 0 else { throw fail("cannot inspect") }
+            do {
+                try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: Int(mode)])
+            } catch {
+                // Foundation's own text ("couldn't be saved in the folder")
+                // hides the system reason; the underlying POSIX error names it.
+                if let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError,
+                   underlying.domain == NSPOSIXErrorDomain {
+                    throw fail("cannot create the folder", systemError: Int32(underlying.code))
+                }
+                throw fail("cannot create the folder (\(error.localizedDescription))")
+            }
+            guard lstat(file, &info) == 0 else { throw fail("cannot inspect", systemError: errno) }
         }
         guard (info.st_mode & S_IFMT) == kind else { throw fail("not a plain file or folder") }
         guard info.st_uid == owner else { throw fail("owned by another account") }
         if (info.st_mode & 0o7777) != mode {
-            guard chmod(file, mode) == 0 else { throw fail("cannot restrict mode") }
+            guard chmod(file, mode) == 0 else { throw fail("cannot restrict mode", systemError: errno) }
             guard lstat(file, &info) == 0,
                   (info.st_mode & S_IFMT) == kind,
                   info.st_uid == owner,
