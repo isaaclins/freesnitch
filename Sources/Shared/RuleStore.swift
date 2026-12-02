@@ -349,6 +349,12 @@ public final class RuleStore: @unchecked Sendable {
             key TEXT PRIMARY KEY,
             value TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS ip_feed_copies (
+            feed_id TEXT PRIMARY KEY,
+            url TEXT NOT NULL,
+            entries TEXT NOT NULL
+        );
         """
         try exec(ddl)
         try addRuleTeamColumnIfMissing()
@@ -1881,6 +1887,84 @@ public final class RuleStore: @unchecked Sendable {
 
     public func getSetting(_ key: String) -> String? {
         queue.sync { getSettingLocked(key) }
+    }
+
+    // MARK: - IP feed copies
+
+    /// The last good download of each address feed, kept across helper
+    /// restarts so a feed whose first download after a restart fails can keep
+    /// blocking what it blocked before (#650), as a domain list does from its
+    /// saved entries (#252). One row per feed, written only by the helper.
+    /// A row larger than `IPBlocklistLimits.maxStoredCopyBytes` is neither
+    /// written nor read back.
+    public func ipFeedCopies() -> [UUID: (url: String, entries: [String])] {
+        queue.sync {
+            var out: [UUID: (url: String, entries: [String])] = [:]
+            var stmt: OpaquePointer?
+            defer { if stmt != nil { sqlite3_finalize(stmt) } }
+            let sql = "SELECT feed_id,url,entries FROM ip_feed_copies WHERE length(CAST(entries AS BLOB)) <= ?;"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [:] }
+            sqlite3_bind_int64(stmt, 1, sqlite3_int64(IPBlocklistLimits.maxStoredCopyBytes))
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let id = UUID(uuidString: text(stmt, 0)) else { continue }
+                let entries = text(stmt, 2).split(separator: "\n").prefix(IPBlocklistLimits.maxEntriesPerFeed).map(String.init)
+                out[id] = (text(stmt, 1), entries)
+            }
+            return out
+        }
+    }
+
+    /// Saves one feed's copy. Returns false, and leaves the feed with no
+    /// saved copy at all rather than an older one, when the copy is over the
+    /// size bound or cannot be written.
+    @discardableResult
+    public func setIPFeedCopy(id: UUID, url: String, entries: [String]) -> Bool {
+        let joined = entries.joined(separator: "\n")
+        guard entries.count <= IPBlocklistLimits.maxEntriesPerFeed,
+              joined.utf8.count <= IPBlocklistLimits.maxStoredCopyBytes else {
+            removeIPFeedCopies([id])
+            return false
+        }
+        do {
+            try execute("INSERT OR REPLACE INTO ip_feed_copies(feed_id,url,entries) VALUES(?,?,?);") { stmt in
+                sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 2, url, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 3, joined, -1, SQLITE_TRANSIENT)
+            }
+            return true
+        } catch {
+            removeIPFeedCopies([id])
+            return false
+        }
+    }
+
+    /// Drops the saved copies of these feeds.
+    public func removeIPFeedCopies(_ ids: Set<UUID>) {
+        queue.sync { ids.forEach(removeIPFeedCopyLocked) }
+    }
+
+    /// Drops every saved copy whose feed is not in `keep`.
+    public func removeIPFeedCopies(notIn keep: Set<UUID>) {
+        queue.sync {
+            var stored: [String] = []
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "SELECT feed_id FROM ip_feed_copies;", -1, &stmt, nil) == SQLITE_OK {
+                while sqlite3_step(stmt) == SQLITE_ROW { stored.append(text(stmt, 0)) }
+            }
+            sqlite3_finalize(stmt)
+            // A row whose id doesn't parse can't belong to any feed.
+            for raw in stored where !(UUID(uuidString: raw).map(keep.contains) ?? false) {
+                try? executeLocked("DELETE FROM ip_feed_copies WHERE feed_id=?;") { stmt in
+                    sqlite3_bind_text(stmt, 1, raw, -1, SQLITE_TRANSIENT)
+                }
+            }
+        }
+    }
+
+    private func removeIPFeedCopyLocked(_ id: UUID) {
+        try? executeLocked("DELETE FROM ip_feed_copies WHERE feed_id=?;") { stmt in
+            sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+        }
     }
 
     // MARK: - profile and blocklist helpers
