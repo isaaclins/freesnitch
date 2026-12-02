@@ -96,7 +96,7 @@ A rule names the remote side, so a deny's incoming half is written `from` it. Th
 
 - `nettop -P -L 0 -x -J bytes_in,bytes_out -s 1` runs continuously. Each frame is parsed for per-process throughput, which feeds the Network Monitor process list.
 - The menubar speed and histogram come from the interfaces' exact 64-bit byte counters (`sysctl` `net.link.generic` `IFMIB_IFDATA`; `getifaddrs` and `NET_RT_IFLIST2` truncate them to 32 bits), read once a second. nettop block-buffers into a pipe, so its frames arrive in bursts and cannot time a rate (#156).
-- `lsof -i -n -P -F pcnT` is polled every 2 s. Output is parsed into `Connection` records with PID, process path, local/remote IP+port, and an inferred bundle ID (via Info.plist of the enclosing `.app`).
+- `lsof -i -n -P -F pcnTP` is polled every 2 s. Output is parsed into `Connection` records with PID, process path, protocol (`P`), local/remote IP+port, and a signed-bundle identity for the running process.
 
 ## Rule matching
 

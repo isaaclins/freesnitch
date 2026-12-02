@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Checks that the Network Monitor keeps each connection's protocol from lsof
+# (issue #253).
+#
+# Connected UDP sockets used to show as TCP: lsof was asked for fields without
+# `P`, and every parsed address was hard-coded to protocolName "tcp". Compiled
+# from the real NetMonitor: a fixture in lsof's -F pcnTP form is parsed, and
+# TCP and UDP lines must keep the protocol lsof reported.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-monitor-protocol.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+cat > "$TMP/verify.swift" <<'SWIFT'
+import Foundation
+
+@main
+struct Verify {
+    static var failures = 0
+
+    static func check(_ name: String, _ condition: Bool) {
+        print("monitor protocol harness: \(condition ? "PASS" : "FAIL"): \(name)")
+        if !condition { failures += 1 }
+    }
+
+    static func main() {
+        // Shape of `lsof -i -n -P -F pcnTP`: one P per file, before that
+        // file's n address. Two descriptors of the same socket are listed
+        // twice; the monitor keeps the first.
+        let dump = """
+        p1905
+        cRadioplayer
+        PTCP
+        n192.168.1.144:50123->178.248.48.9:443
+        PUDP
+        n192.168.1.144:57686->52.85.185.61:443
+        p2681
+        ccurl
+        PUDP
+        n10.0.0.2:5353->8.8.8.8:53
+        PTCP
+        n10.0.0.2:54321->1.1.1.1:443
+        PUDP
+        n10.0.0.2:5353->8.8.8.8:53
+        p99
+        clistener
+        PTCP
+        n*:445
+        PUDP
+        n*:53
+        """
+        let monitor = NetMonitor()
+        let conns = monitor.parseLsofOutput(dump)
+
+        check("connected TCP stays tcp",
+              conns.contains { $0.pid == 1905 && $0.localPort == 50123 && $0.protocolName == "tcp" })
+        check("connected UDP is udp, not tcp",
+              conns.contains { $0.pid == 1905 && $0.localPort == 57686
+                && $0.remotePort == 443 && $0.protocolName == "udp" })
+        check("a later process keeps its own UDP protocol",
+              conns.contains { $0.pid == 2681 && $0.localPort == 5353
+                && $0.remoteIP == "8.8.8.8" && $0.protocolName == "udp" })
+        check("TCP after UDP in the same process is still tcp",
+              conns.contains { $0.pid == 2681 && $0.localPort == 54321 && $0.protocolName == "tcp" })
+        check("a socket listed twice is kept once",
+              conns.filter { $0.pid == 2681 && $0.localPort == 5353 && $0.remotePort == 53 }.count == 1)
+        check("listening sockets without a remote end are skipped",
+              !conns.contains { $0.pid == 99 })
+        check("exactly the four distinct connected sockets",
+              conns.count == 4)
+
+        // Without a P field the previous hard-coded default still applies, so
+        // a truncated dump does not invent a blank protocol.
+        let noP = monitor.parseLsofOutput("""
+        p1
+        capp
+        n127.0.0.1:40000->127.0.0.1:80
+        """)
+        check("missing P falls back to tcp",
+              noP.count == 1 && noP[0].protocolName == "tcp")
+
+        if failures > 0 {
+            print("monitor protocol harness: \(failures) FAILURES")
+            exit(1)
+        }
+        print("monitor protocol harness: PASS (all checks)")
+    }
+}
+SWIFT
+
+xcrun swiftc -O -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos13.0 -parse-as-library \
+  -o "$TMP/run" "$ROOT/Sources/Helper/NetMonitor.swift" "$ROOT"/Sources/Shared/*.swift "$TMP/verify.swift"
+"$TMP/run"

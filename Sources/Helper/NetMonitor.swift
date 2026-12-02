@@ -72,7 +72,9 @@ final class NetMonitor: @unchecked Sendable {
     private func pollLsof() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        p.arguments = ["-i", "-n", "-P", "-F", "pcnT"]
+        // `P` is lsof's protocol name (TCP/UDP). Without it every connected
+        // socket was labelled tcp, including UDP (#253).
+        p.arguments = ["-i", "-n", "-P", "-F", "pcnTP"]
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
         do { try p.run() } catch { return }
         // Drain the pipe BEFORE waiting. `lsof -i` on a busy Mac easily exceeds
@@ -82,23 +84,36 @@ final class NetMonitor: @unchecked Sendable {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard let txt = String(data: data, encoding: .utf8) else { return }
+        onConnections?(parseLsofOutput(txt))
+    }
 
+    /// Connections from one `lsof -F pcnTP` dump. Internal so a test can feed
+    /// TCP and UDP lines without running lsof.
+    func parseLsofOutput(_ txt: String) -> [Connection] {
         var conns: [Connection] = []
         // A socket shared by two descriptors is listed once per descriptor;
         // counting it twice would double its bytes in every sum.
         var seen = Set<SocketKey>()
         var pid: Int32 = 0
         var pname = ""
+        // lsof writes `PTCP` / `PUDP` (and rarer names) once per file, before
+        // that file's `n` address. Lowercase matches Connection.protocolName.
+        var protocolName = "tcp"
         for line in txt.split(separator: "\n") {
             guard let first = line.first else { continue }
             let rest = String(line.dropFirst())
             switch first {
             case "p":
                 pid = Int32(rest) ?? 0
+                protocolName = "tcp"
             case "c":
                 pname = rest
+            case "P":
+                let name = rest.lowercased()
+                if !name.isEmpty { protocolName = name }
             case "n":
-                if let (parsed, localIP) = parseN(line: rest, pid: pid, name: pname) {
+                if let (parsed, localIP) = parseN(line: rest, pid: pid, name: pname,
+                                                  protocolName: protocolName) {
                     var c = parsed
                     let key = SocketKey(pid: pid,
                                         localAddress: NetMonitor.normalizedAddress(localIP), localPort: c.localPort,
@@ -114,10 +129,11 @@ final class NetMonitor: @unchecked Sendable {
             default: break
             }
         }
-        onConnections?(conns)
+        return conns
     }
 
-    private func parseN(line: String, pid: Int32, name: String) -> (Connection, localIP: String)? {
+    private func parseN(line: String, pid: Int32, name: String,
+                        protocolName: String) -> (Connection, localIP: String)? {
         guard line.contains("->") else { return nil }
         let parts = line.split(separator: " ").map(String.init)
         let addrPart = parts.first ?? line
@@ -141,7 +157,7 @@ final class NetMonitor: @unchecked Sendable {
             remotePort: rport,
             direction: .outgoing,
             status: .established,
-            protocolName: "tcp"
+            protocolName: protocolName
         ), lip)
     }
 
