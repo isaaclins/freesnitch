@@ -737,6 +737,8 @@ printf '%s\n' "$activate_body" | read_all_then awk '
   || fail "an unreadable app bundle can submit an extension activation, or fails silently"
 swift_function_body "$SYSTEM_EXTENSION_MANAGER" 'func deactivateForUninstall() {' | read_all_then grep -Fq 'guard embeddedExtension != .absent else {' \
   || fail "uninstall reports an unreadable app bundle's extension as not installed without asking macOS"
+swift_function_body "$SYSTEM_EXTENSION_MANAGER" 'func deactivate() {' | read_all_then grep -Fq 'guard embeddedExtension != .absent else { return }' \
+  || fail "turning off skips asking macOS for an unreadable app bundle"
 # #389: the same for the helper, the extension, the login item and files.
 # Each of these acts on the real install and must check demo mode first.
 DEMO_MODE_FILE="$CODE_ROOT/Sources/GUI/App/DemoMode.swift"

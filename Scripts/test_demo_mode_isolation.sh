@@ -69,6 +69,8 @@ mutate_and_expect_failure unreadable-silent "$SEM" \
 mutate_and_expect_failure unreadable-uninstall-skips-macos "$SEM" \
   $'skips macOS\'s answer (#602).\n        guard embeddedExtension != .absent else {' \
   $'skips macOS\'s answer (#602).\n        guard embeddedExtension == .present else {'
+mutate_and_expect_failure unreadable-deactivate-skips-macos "$SEM" \
+  'guard embeddedExtension != .absent else { return }' 'guard embeddedExtension == .present else { return }'
 mutate_and_expect_failure filter-on-when-unknown "$SEM" \
   'embeddedExtension == .present' 'embeddedExtension != .absent'
 mutate_and_expect_failure manager-not-told "$SEM" \
