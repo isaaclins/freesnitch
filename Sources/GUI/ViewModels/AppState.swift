@@ -359,8 +359,11 @@ final class AppState: ObservableObject {
         showAlertsOnAllSpaces = AppPreferences.defaults.object(forKey: AppPreferences.Key.alertsAllSpaces) as? Bool ?? true
         showDockIcon = AppPreferences.defaults.object(forKey: AppPreferences.Key.showDockIcon) as? Bool ?? true
         // The saved choice, unless the helper says old pf rules may still be
-        // blocking: those keep showing as on (#510).
-        enforcementEnabled = AppPreferences.bool(forKey: AppPreferences.Key.enforcement) || helperReportsOnlyLeftover
+        // blocking: those keep showing as on (#510). Not while a change is in
+        // flight: the user's own turn-off posts this notification too, and
+        // the toggle would bounce back on until the next status.
+        enforcementEnabled = AppPreferences.bool(forKey: AppPreferences.Key.enforcement)
+            || (helperReportsOnlyLeftover && !enforcementChangePending)
         askAboutKnownContacts = AppPreferences.bool(forKey: AppPreferences.Key.askKnownContacts)
         let externalMode = AppPreferences.string(forKey: AppPreferences.Key.mode).flatMap(AppMode.init(rawValue:))
         applyingExternalPreferences = false

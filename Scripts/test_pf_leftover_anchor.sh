@@ -323,6 +323,8 @@ grep -q 'pfctlLeftover: pf.isOnlyLeftover' "$ROOT/Sources/Helper/HelperService.s
 grep -q 'helperReportsOnlyLeftover = status.enforcementIsOnlyLeftover' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
   && grep -q 'if value && helperReportsOnlyLeftover { return }' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
   || { printf 'pf leftover harness: FAIL: the GUI saves a leftover anchor as the user turning enforcement on\n' >&2; exit 1; }
+grep -q '|| (helperReportsOnlyLeftover && !enforcementChangePending)' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
+  || { printf 'pf leftover harness: FAIL: a turn-off of a leftover anchor bounces the toggle back on\n' >&2; exit 1; }
 grep -q 'if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) { helper.setEnforcementEnabled(true) }' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
   || { printf 'pf leftover harness: FAIL: a reconnect turns enforcement on from the toggle rather than the saved choice\n' >&2; exit 1; }
 
