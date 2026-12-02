@@ -58,14 +58,12 @@ final class NetMonitor: @unchecked Sendable {
     func start() -> [MonitorSourceFailure] {
         queue.sync {
             stopLocked()   // idempotent: tear down any existing pollers before (re)starting
-            // lsof first runs on the poll a second from now; a missing one is
-            // in the start reply instead of only in a later status.
-            if !FileManager.default.isExecutableFile(atPath: lsofPath) {
-                setFailure(.lsof, "could not start (no program at \(lsofPath))")
-            }
-            startLsofPolling()
             startTrafficSampling()
             startNettop()
+            // The first lsof poll runs now, so an lsof that can't start is in
+            // the start reply, not only in a status a poll later.
+            pollLsof()
+            startLsofPolling()
             isRunning = true
         }
         return sourceFailures
@@ -86,26 +84,36 @@ final class NetMonitor: @unchecked Sendable {
         return lsofPolls
     }
 
-    /// Logs a source going down once, not on every poll, and its recovery.
+    /// Called on each change of a source's state, after it is logged: the
+    /// reason it stopped, or nil when it runs again. For tests.
+    var onSourceChange: ((MonitorSource, String?) -> Void)?
+
+    /// Logs a source going down once, not on every poll, and its recovery
+    /// once. A source that was never down has nothing to recover from.
     private func setFailure(_ source: MonitorSource, _ reason: String?) {
         failuresLock.lock()
         let changed = failures[source] != reason
-        failures[source] = reason
+        if let reason { failures[source] = reason } else { failures.removeValue(forKey: source) }
         failuresLock.unlock()
         guard changed else { return }
         if let reason {
             PSLog.error(PSLog.netmon, "\(public: source.rawValue) is not running: \(public: reason)")
         } else {
-            PSLog.error(PSLog.netmon, "\(public: source.rawValue) is running again")
+            PSLog.notice(PSLog.netmon, "\(public: source.rawValue) is running again")
         }
+        onSourceChange?(source, reason)
     }
 
     /// Stopping on purpose is not a failure: nothing is reported afterwards.
+    /// Cleared on `queue`, so a start that follows can't have its failures
+    /// erased.
     func stop() {
-        queue.sync { stopLocked() }
-        failuresLock.lock()
-        failures = [:]
-        failuresLock.unlock()
+        queue.sync {
+            stopLocked()
+            failuresLock.lock()
+            failures = [:]
+            failuresLock.unlock()
+        }
     }
 
     private func stopLocked() {
@@ -123,7 +131,7 @@ final class NetMonitor: @unchecked Sendable {
 
     private func startLsofPolling() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + 1.0, repeating: .seconds(2))
+        t.schedule(deadline: .now() + 2.0, repeating: .seconds(2))
         t.setEventHandler { [weak self] in self?.pollLsof() }
         t.resume()
         lsofTimer = t

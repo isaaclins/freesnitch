@@ -64,13 +64,27 @@ struct Verify {
         check("stopping clears the failures", a.sourceFailures.isEmpty)
 
         // lsof missing: used to return without a word, and only showed up a
-        // poll later.
-        let b = NetMonitor(nettopPath: up, lsofPath: missing)
+        // poll later. Then it appears and recovers on the next poll, with one
+        // event each way.
+        let lateLsof = dir + "/late-lsof"
+        let b = NetMonitor(nettopPath: up, lsofPath: lateLsof)
+        let events = NSLock()
+        var bEvents: [String] = []
+        b.onSourceChange = { source, reason in
+            events.lock(); bEvents.append("\(source.rawValue) \(reason == nil ? "up" : "down")"); events.unlock()
+        }
         let bStarted = b.start()
         check("a missing lsof is in the start reply",
               bStarted.map(\.source) == ["lsof"] && bStarted.first?.reason.hasPrefix("could not start") == true)
-        check("lsof's failed poll runs", polled(b, after: 0))
-        check("and it is still reported after its poll", b.sourceFailures.map(\.source) == ["lsof"])
+        let bPolls = b.lsofPollCount
+        check("lsof's next failed poll runs", polled(b, after: bPolls))
+        check("and it is still reported", b.sourceFailures.map(\.source) == ["lsof"])
+        try? FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: lateLsof)
+        check("an lsof that appears clears the failure", waitFor(10) { b.sourceFailures.isEmpty })
+        let more = b.lsofPollCount
+        check("lsof polls again", polled(b, after: more))
+        events.lock(); let seen = bEvents; events.unlock()
+        check("lsof going down and coming back are each reported once", seen == ["lsof down", "lsof up"])
         b.stop()
 
         // nettop exits after starting: used to leave the status untouched.
@@ -78,12 +92,23 @@ struct Verify {
         check("a nettop that starts is not reported at once", c.start().isEmpty)
         check("a nettop that exits is reported",
               waitFor(10) { c.sourceFailures.first?.reason == "exited with status 1" })
-        // Restart Monitor: the failure stays until the source runs again, so
-        // the card doesn't vanish and come back while it is still down.
-        _ = c.start()
-        check("a restart keeps a source that is still failing",
-              waitFor(10) { c.sourceFailures.first?.reason == "exited with status 1" })
         c.stop()
+
+        // Restart Monitor after nettop is back: the failure clears, once.
+        let lateNettop = dir + "/late-nettop"
+        let e = NetMonitor(nettopPath: lateNettop, lsofPath: lsofOK)
+        var eEvents: [String] = []
+        e.onSourceChange = { source, reason in
+            events.lock(); eEvents.append("\(source.rawValue) \(reason == nil ? "up" : "down")"); events.unlock()
+        }
+        check("a missing nettop is reported", e.start().map(\.source) == ["nettop"])
+        // Still missing: a restart keeps it, without logging it again.
+        check("a restart keeps a source that is still missing", e.start().map(\.source) == ["nettop"])
+        try? FileManager.default.copyItem(atPath: up, toPath: lateNettop)
+        check("a restart once nettop is back reports nothing", e.start().isEmpty)
+        events.lock(); let eSeen = eEvents; events.unlock()
+        check("nettop going down and coming back are each reported once", eSeen == ["nettop down", "nettop up"])
+        e.stop()
 
         // Both up, then stopped: the stop's own termination is not a failure.
         let d = NetMonitor(nettopPath: up, lsofPath: lsofOK)
