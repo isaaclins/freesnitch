@@ -1849,7 +1849,7 @@ struct RuleEditorView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Section("Decision") {
+                Section {
                     Picker("Direction", selection: $direction) {
                         ForEach(RuleDirection.allCases, id: \.self) { value in
                             Text(value.rulesPageLabel).tag(value)
@@ -1867,6 +1867,15 @@ struct RuleEditorView: View {
                     }
                     Toggle("Enabled", isOn: $enabled)
                     TextField("Notes", text: $notes)
+                } header: {
+                    Text("Decision")
+                } footer: {
+                    // The filter allows loopback before any rule is consulted
+                    // (FilterDataProvider.handleNewFlow), so say so where the
+                    // rule is made (#292).
+                    Text("Rules don't apply to loopback connections (127.x.x.x and ::1), so a denied app can still reach services listening on this Mac at those addresses.")
+                        .font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Section("Applies to") {
                     RuleAppliesToPicker(profileName: $appliesTo,

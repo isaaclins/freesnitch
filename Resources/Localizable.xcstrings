@@ -7134,6 +7134,16 @@
         }
       }
     },
+    "Rules don't apply to loopback connections (127.x.x.x and ::1), so a denied app can still reach services listening on this Mac at those addresses." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Правила не действуют на соединения через loopback (127.x.x.x и ::1), поэтому запрещённое приложение всё равно может обращаться к службам, которые слушают эти адреса на этом Mac."
+          }
+        }
+      }
+    },
     "The resolver’s HTTPS address (required)" : {
       "localizations" : {
         "ru" : {
