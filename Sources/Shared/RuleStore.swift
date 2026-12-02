@@ -1929,8 +1929,9 @@ public final class RuleStore: @unchecked Sendable {
         let joined = entries.joined(separator: "\n")
         guard entries.count <= IPBlocklistLimits.maxEntriesPerFeed,
               joined.utf8.count <= IPBlocklistLimits.maxStoredCopyBytes else {
-            try? removeIPFeedCopies([id])
-            return .tooLarge
+            // An older copy left behind would come back after a restart, so
+            // a removal that failed is worth trying again.
+            return (try? removeIPFeedCopies([id])) == nil ? .failed : .tooLarge
         }
         do {
             try execute("INSERT OR REPLACE INTO ip_feed_copies(feed_id,url,entries) VALUES(?,?,?);") { stmt in
@@ -1942,6 +1943,23 @@ public final class RuleStore: @unchecked Sendable {
         } catch {
             try? removeIPFeedCopies([id])
             return .failed
+        }
+    }
+
+    /// Saves a feed toggle: the feed list, and for a feed switched off the
+    /// removal of its saved copy, in one transaction. Either both are on
+    /// disk or neither is.
+    public func saveIPFeedToggle(settingKey: String, feeds: String, removingCopyOf id: UUID?) throws {
+        try queue.sync {
+            try execLocked("BEGIN IMMEDIATE;")
+            do {
+                if let id { try removeIPFeedCopyLocked(id) }
+                try setSettingLocked(settingKey, feeds)
+                try execLocked("COMMIT;")
+            } catch {
+                try? execLocked("ROLLBACK;")
+                throw error
+            }
         }
     }
 

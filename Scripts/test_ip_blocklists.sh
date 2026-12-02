@@ -46,6 +46,7 @@ TARGET="arm64-apple-macos13.0"
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
 import Darwin
+import SQLite3
 
 final class Checks {
     private var failures: [String] = []
@@ -1226,6 +1227,26 @@ struct IPBlocklistHarness {
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] != nil, "a good download must be saved")
+
+        // A switch-off the database refuses changes nothing and says so,
+        // instead of holding only until the next restart.
+        var locker: OpaquePointer?
+        if sqlite3_open(freshPath, &locker) == SQLITE_OK, sqlite3_exec(locker, "BEGIN EXCLUSIVE;", nil, nil, nil) == SQLITE_OK {
+            let refused = fresh.toggleIPFeed(idString: feedID, enabled: false)
+            if case .notSaved = refused {} else {
+                checks.expect(false, "a switch-off the database refuses must report that it was not saved, got \(refused)")
+            }
+            checks.expect(fresh.ipFeeds().first(where: { $0.id.uuidString == feedID })?.enabled == true
+                            && fresh.currentIPBlocklist().contains("203.0.113.9"),
+                          "a switch-off that was not saved must leave the feed as it was, not half off")
+            sqlite3_exec(locker, "ROLLBACK;", nil, nil, nil)
+        } else {
+            checks.expect(false, "the harness must be able to lock the store to refuse a write")
+        }
+        sqlite3_close(locker)
+        checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] != nil
+                        && BlocklistManager(store: freshStore).ipFeeds().first(where: { $0.id.uuidString == feedID })?.enabled == true,
+                      "a refused switch-off must leave the saved state as it was")
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
         checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] == nil,
                       "switching a feed off must drop its saved copy at once")

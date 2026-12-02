@@ -1213,8 +1213,14 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
         PSLog.error(PSLog.helper, "AUDIT: address feed \(idString) \(public: enabled ? "enable" : "disable") requested")
         Task {
-            guard await self.blocklists.setIPFeedEnabledAndRefresh(idString: idString, enabled: enabled) else {
+            switch await self.blocklists.toggleIPFeedAndRefresh(idString: idString, enabled: enabled) {
+            case .changed:
+                break
+            case .unknownFeed:
                 reply(Data(), "No address feed has that id.")
+                return
+            case .notSaved(let reason):
+                reply(Data(), "The address feed could not be switched \(enabled ? "on" : "off") because the change could not be saved: \(reason)")
                 return
             }
             do {
