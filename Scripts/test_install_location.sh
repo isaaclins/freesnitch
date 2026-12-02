@@ -8,7 +8,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-install-location.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+trap 'chmod -R u+rwx "$TMP" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 cat > "$TMP/main.swift" <<'SWIFT'
 import Foundation
@@ -238,7 +238,7 @@ try! fm.createDirectory(at: firewallCopy.appendingPathComponent("Contents/Librar
                         withIntermediateDirectories: true)
 let monitorCopy = userApps.appendingPathComponent("Monitor/FreeSnitch.app", isDirectory: true)
 makeBundle(at: monitorCopy, build: "35")
-check(InstallLocation.embedsSystemExtension(firewallCopy) && !InstallLocation.embedsSystemExtension(monitorCopy),
+check(InstallLocation.embeddedExtension(firewallCopy) == .present && InstallLocation.embeddedExtension(monitorCopy) == .absent,
       "the firewall build is told apart from the monitor build by its embedded extension")
 check(!InstallLocation.isInApplications(firewallCopy, home: homeDir.path),
       "a firewall build in ~/Applications doesn't count as installed")
@@ -291,13 +291,46 @@ try! fm.createDirectory(at: downloadedFirewall.appendingPathComponent("Contents/
                         withIntermediateDirectories: true)
 check(InstallLocation.plan(source: downloadedFirewall, applications: installedApps) == .existing(installedMonitor, isOlder: false),
       "a firewall download over a monitor install of the same build finds the install")
-let firewallOverMonitor = InstallLocation.embedsSystemExtension(downloadedFirewall) == InstallLocation.embedsSystemExtension(installedMonitor)
+let firewallOverMonitor = InstallLocation.embeddedExtension(downloadedFirewall) == InstallLocation.embeddedExtension(installedMonitor)
 check(!InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: true, sameFlavour: firewallOverMonitor),
       "a firewall download never offers to open a monitor-only install")
 check(!InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: true, sameFlavour: false),
       "a monitor-only download never offers to open a firewall install")
 check(InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: true, sameFlavour: true),
       "the same flavour still offers Open It")
+
+// #602: a firewall build whose extension folder exists but can't be listed
+// used to read as monitor-only. It must read as unreadable, with the error,
+// and no decision may take it for the monitor-only build.
+let lockedCopy = userApps.appendingPathComponent("Locked/FreeSnitch.app", isDirectory: true)
+makeBundle(at: lockedCopy, build: "35")
+let lockedFolder = lockedCopy.appendingPathComponent("Contents/Library/SystemExtensions", isDirectory: true)
+try! fm.createDirectory(at: lockedFolder.appendingPathComponent("io.isaaclins.freesnitch.netext.systemextension"),
+                        withIntermediateDirectories: true)
+try! fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedFolder.path)
+let lockedPresence = InstallLocation.embeddedExtension(lockedCopy)
+let lockedInstalled = InstallLocation.isInApplications(lockedCopy, home: homeDir.path)
+let lockedStops = InstallLocation.userCopyCountsAsInstalled(source: downloadedMonitor, userCopy: lockedCopy)
+let lockedSourceStops = InstallLocation.userCopyCountsAsInstalled(source: lockedCopy, userCopy: oldMonitor)
+let lockedMonitorOnly = InstallLocation.isMonitorOnly(lockedCopy)
+try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lockedFolder.path)
+if case .unreadable(let error) = lockedPresence {
+    check(error.contains(lockedFolder.path) && error.contains("Permission denied"),
+          "an unreadable extension folder reads as unreadable, naming the folder and the error")
+    let message = InstallLocation.unreadableFlavourMessage(error)
+    check(message.text.contains("Permission denied") && !message.text.contains("monitor-only"),
+          "the already-installed question shows the error instead of calling either copy monitor-only")
+} else {
+    check(false, "an unreadable extension folder must not read as \(lockedPresence)")
+}
+check(!lockedMonitorOnly, "an unreadable bundle is never treated as the monitor-only build")
+check(!lockedInstalled, "an unreadable build in ~/Applications doesn't count as installed")
+check(!lockedStops && !lockedSourceStops,
+      "a move never stops at a ~/Applications copy when either build can't be read")
+let missingFolderCopy = userApps.appendingPathComponent("NoFolder/FreeSnitch.app", isDirectory: true)
+makeBundle(at: missingFolderCopy, build: "35")
+check(InstallLocation.embeddedExtension(missingFolderCopy) == .absent && InstallLocation.isMonitorOnly(missingFolderCopy),
+      "a bundle without the extension folder is still the monitor-only build")
 let toFirewall = InstallLocation.replaceMessage(isOlder: false, sourceIsFirewall: true, installedIsFirewall: false)
 check(toFirewall.title.contains("monitor-only") && toFirewall.text.contains("drag this copy onto it"),
       "a firewall download says the monitor-only build is installed and how to replace it")
@@ -393,7 +426,8 @@ enum HelperClient { @MainActor static var isInApplicationsFolder: Bool { false }
 SWIFT
 
 swiftc -O -o "$TMP/run" "$TMP/main.swift" "$TMP/stubs.swift" \
-  "$ROOT/Sources/GUI/App/InstallLocation.swift" "$ROOT/Sources/GUI/App/LegacyPureSnitch.swift" 2>&1
+  "$ROOT/Sources/GUI/App/InstallLocation.swift" "$ROOT/Sources/GUI/App/LegacyPureSnitch.swift" \
+  "$ROOT/Sources/Shared/EmbeddedExtensionPresence.swift" 2>&1
 "$TMP/run" "$TMP"
 
 # Static guards: the privileged removal never names FreeSnitch, and the

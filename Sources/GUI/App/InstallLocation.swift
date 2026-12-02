@@ -160,12 +160,16 @@ enum InstallLocation {
     /// without the network filter: macOS activates a system extension only
     /// from an app in /Applications, so the firewall build there could
     /// register its helper but never filter per process (#412).
+    /// A bundle whose extension folder can't be read is not known to be
+    /// monitor-only, so it doesn't count there either (#602): the move to
+    /// /Applications then says what went wrong if the bundle can't be copied.
     /// `embedsSystemExtension` is read from the bundle when not given.
     static func isInApplications(_ url: URL, home: String = NSHomeDirectory(),
                                  embedsSystemExtension: Bool? = nil) -> Bool {
         if url.resolvingSymlinksInPath().path.hasPrefix("/Applications/") { return true }
         guard isInUserApplications(url, home: home) else { return false }
-        return !(embedsSystemExtension ?? Self.embedsSystemExtension(url))
+        if let embedsSystemExtension { return !embedsSystemExtension }
+        return isMonitorOnly(url)
     }
 
     /// The Applications folder in the user's home folder.
@@ -178,8 +182,9 @@ enum InstallLocation {
     /// stop. Not when either build carries the network filter: a firewall
     /// build must land in /Applications, and an old monitor copy there is not
     /// a substitute for it (#412).
+    /// A build that can't be read counts as one that may carry it (#602).
     static func userCopyCountsAsInstalled(source: URL, userCopy: URL) -> Bool {
-        !embedsSystemExtension(source) && !embedsSystemExtension(userCopy)
+        isMonitorOnly(source) && isMonitorOnly(userCopy)
     }
 
     /// Where this copy really is: the original behind a translocated copy.
@@ -207,12 +212,16 @@ enum InstallLocation {
         return shouldReregister(requestedPath: requested, running: running)
     }
 
-    /// Whether the bundle carries the network filter (the firewall build).
-    /// The monitor-only build doesn't.
-    static func embedsSystemExtension(_ bundle: URL) -> Bool {
-        let dir = bundle.appendingPathComponent("Contents/Library/SystemExtensions")
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return false }
-        return urls.contains { $0.pathExtension == "systemextension" }
+    /// Whether the bundle carries the network filter (the firewall build),
+    /// doesn't (the monitor-only build), or can't be read (#602). Callers
+    /// decide what an unreadable bundle means; it is never monitor-only.
+    static func embeddedExtension(_ bundle: URL) -> EmbeddedExtensionPresence {
+        EmbeddedExtensionPresence.inspect(bundle: bundle)
+    }
+
+    /// Only a bundle known to lack the network filter is monitor-only.
+    static func isMonitorOnly(_ bundle: URL) -> Bool {
+        embeddedExtension(bundle) == .absent
     }
 
     /// Passed to the copy FreeSnitch reopens after clearing the flag on its
@@ -410,6 +419,14 @@ enum InstallLocation {
                 String(localized: "The copy in Applications is the build with the network filter. This copy is the monitor-only build, so replacing it turns per-app filtering off. To keep filtering, open FreeSnitch from Applications instead. To replace it anyway: \(howTo)"))
     }
 
+    /// What the "already in Applications" question says when either copy's
+    /// extension folder can't be read: which build is which is unknown, so it
+    /// doesn't offer Open It and shows the error instead (#602).
+    static func unreadableFlavourMessage(_ error: String) -> (title: String, text: String) {
+        (String(localized: "FreeSnitch can't tell which builds these are"),
+         String(localized: "\(error). FreeSnitch won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeSnitch, drag this copy onto it in Finder and choose Replace."))
+    }
+
     /// The disk image case: there is no original to tidy up there.
     static func isOnReadOnlyVolume(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
@@ -553,11 +570,19 @@ extension InstallLocation {
         switch chosen {
         case .existing(let installed, let isOlder):
             let alert = NSAlert()
-            let sourceIsFirewall = embedsSystemExtension(running)
-            let installedIsFirewall = embedsSystemExtension(installed)
-            if !offersOpenInstalled(isOlder: isOlder, sourceFromDownload: asksAtLaunch(original),
-                                    sameFlavour: sourceIsFirewall == installedIsFirewall) {
-                let message = replaceMessage(isOlder: isOlder, sourceIsFirewall: sourceIsFirewall, installedIsFirewall: installedIsFirewall)
+            let source = embeddedExtension(running)
+            let target = embeddedExtension(installed)
+            let unreadable: String?
+            switch (source, target) {
+            case (.unreadable(let error), _), (_, .unreadable(let error)): unreadable = error
+            default: unreadable = nil
+            }
+            let sourceIsFirewall = source == .present
+            let installedIsFirewall = target == .present
+            if unreadable != nil || !offersOpenInstalled(isOlder: isOlder, sourceFromDownload: asksAtLaunch(original),
+                                                         sameFlavour: sourceIsFirewall == installedIsFirewall) {
+                let message = unreadable.map(unreadableFlavourMessage)
+                    ?? replaceMessage(isOlder: isOlder, sourceIsFirewall: sourceIsFirewall, installedIsFirewall: installedIsFirewall)
                 alert.messageText = message.title
                 alert.informativeText = message.text
                 alert.addButton(withTitle: String(localized: "Show in Finder"))
