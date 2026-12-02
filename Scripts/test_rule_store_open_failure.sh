@@ -17,10 +17,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-rule-store-open.XXXXXX")"
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
-# The helper logs the store's error itself when it cannot start, publicly.
-if ! grep -q 'PSLog.error(PSLog.helper, "service init failed: \\(error)")' "$ROOT/Sources/Helper/main.swift" \
+# The helper logs the store's error itself when it cannot start. Since the log
+# privacy change (8e686398) the error's domain and code are public and its
+# description, which can name paths, is private (`\(error: error)`).
+if ! grep -q 'PSLog.error(PSLog.helper, "service init failed: \\(error: error)")' "$ROOT/Sources/Helper/main.swift" \
    || ! grep -q 'self.store = try RuleStore(path: dbPath, owner: 0)' "$ROOT/Sources/Helper/HelperService.swift" \
-   || ! grep -q '%{public}@", log: log, type: .error' "$ROOT/Sources/Shared/Logger.swift"; then
+   || ! grep -q 'appendLiteral("\[\\(ns.domain) \\(ns.code)\] ")' "$ROOT/Sources/Shared/LogMessage.swift" \
+   || ! grep -q '%{public}@%{private}@%{public}@", log: log, type: type' "$ROOT/Sources/Shared/Logger.swift"; then
   echo "rule store open failure: FAIL: the helper no longer logs the store's open error at startup"
   exit 1
 fi
