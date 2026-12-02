@@ -1120,8 +1120,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             break
         case .startedFailing:
             PSLog.error(PSLog.helper,
-                        "connections could not be saved: \(error?.localizedDescription ?? "unknown error"); "
-                        + "the live list still updates, saved history and the command line fall behind")
+                        "connections could not be saved: \(error?.localizedDescription ?? "unknown error"); the live list still updates, saved history and the command line fall behind")
         case .recovered(let unsaved):
             PSLog.notice(PSLog.helper,
                          "connections are saved again; \(unsaved) connections since the helper started were not saved")
