@@ -108,15 +108,20 @@ struct Verify {
         check(bare.contains("out of memory"), "an open without a handle keeps SQLite's text (\(bare))")
         check(!bare.contains("No such file"), "an error that is not about the file gets no file reason (\(bare))")
 
-        // The helper's startup log writes "service init failed: \(error)"
-        // (main.swift, checked below): that exact text names reason and path.
+        // The helper's startup log writes "service init failed: \(error: error)"
+        // (main.swift, checked above): with private data on it names the reason
+        // and path; without it, the error's domain and code but not the path.
         do {
             _ = try RuleStore(path: base + "/blocker/FreeSnitch/freesnitch.sqlite", owner: geteuid())
             check(false, "the store under a plain file does not open")
         } catch {
-            let logged = "service init failed: \(error)"
-            check(logged.contains("Not a directory") && logged.contains("/blocker/FreeSnitch"),
-                  "the helper's startup log line names the reason and path (\(logged))")
+            let logged: PSLogMessage = "service init failed: \(error: error)"
+            let full = logged.unredacted
+            let shared = logged.redacted
+            check(full.contains("Not a directory") && full.contains("/blocker/FreeSnitch"),
+                  "the helper's startup log line names the reason and path (\(full))")
+            check(shared.contains("[RuleStore ") && !shared.contains("/blocker/FreeSnitch"),
+                  "without private data it keeps the error's domain and code, not the path (\(shared))")
         }
 
         // A healthy store still opens.
