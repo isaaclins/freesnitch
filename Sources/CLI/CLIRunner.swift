@@ -813,7 +813,9 @@ final class CLIRunner {
                      activeRules: status.activeRules,
                      blockedToday: status.blockedToday,
                      policyGeneration: status.policyGeneration,
-                     connectionHistoryWriteFailure: status.connectionHistoryWriteFailure)
+                     connectionHistoryWriteFailure: status.connectionHistoryWriteFailure,
+                     monitorSourceFailures: status.monitorSourceFailures,
+                     monitorSummary: status.monitorSummary)
     }
 
     private func filterRules(_ rules: [Rule], options: RulesListOptions) -> [Rule] {
@@ -1065,6 +1067,7 @@ final class CLIRunner {
           Mode: \(report.modeLabel) (\(report.mode))
           Enforcement: \(humanBool(report.enforcement))
           Helper: \(report.helper.reachable ? "reachable" : "unreachable") (running \(report.helper.running ? "yes" : "no"))
+          Traffic monitor: \(report.helper.monitorSummary)
           PF anchor: \(humanBool(report.helper.pfctlActive))
           DNS proxy on port \(report.helper.dnsProxyPort): \(report.helper.dnsProxySummary)
           DoH upstream: \(report.dohUpstream)
@@ -1183,6 +1186,11 @@ final class CLIRunner {
             if let other = AppBundleIdentity.otherCopy(helperAppPath: status.appPath,
                                                        thisAppPath: AppBundleIdentity.containingAppURL?.path) {
                 findings.append(DoctorFinding(id: "helper_copy", state: "problem", message: HelperOtherCopyMessage.detail(other: other, this: AppBundleIdentity.containingAppURL?.path ?? "unknown"), action: "Do not unregister the helper. " + HelperOtherCopyMessage.keep(other: other), exitCode: nil))
+            }
+            // Overall traffic still moves without nettop or lsof, so a
+            // monitor missing one looked healthy (#254).
+            if status.running, let failed = status.monitorSourceFailures, !failed.isEmpty {
+                findings.append(DoctorFinding(id: "monitor_sources", state: "problem", message: "The traffic monitor is \(status.monitorSummary).", action: "Click Restart Monitor on the Monitor page of the app, or restart the helper with `\(AppConstants.helperKickstartCommand)`. If it keeps failing, check that /usr/bin/nettop and /usr/sbin/lsof run in Terminal.", exitCode: nil))
             }
             return
         }

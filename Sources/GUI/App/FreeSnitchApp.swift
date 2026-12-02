@@ -170,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "light": NSApp.appearance = NSAppearance(named: .aqua)
             default: break
             }
+            state.monitorSourceFailures = DemoMode.monitorSourceFailures
             if DemoMode.showsVPN {
                 // The DNS pane only reaches its VPN answer with the proxy up.
                 state.showDemoEnforcement()

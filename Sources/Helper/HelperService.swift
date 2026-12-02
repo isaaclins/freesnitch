@@ -869,7 +869,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             installedVersion: Self.installedVersion,
             appPath: AppBundleIdentity.runningAppPath,
             dnsProxyFailedListeners: dnsState.failed,
-            connectionHistoryWriteFailure: connectionHistoryHealth.snapshot()
+            connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
+            monitorSourceFailures: netmon.sourceFailures
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1070,8 +1071,14 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// takes over name resolution) and loading the pf anchor are *enforcement*
     /// and are gated behind setEnforcementEnabled. A monitor should never
     /// silently reconfigure the user's networking.
+    /// Answers false, with which source and why, when nettop or lsof could
+    /// not start; monitoring still runs with whatever did (#254).
     func startMonitoring(reply: @escaping (Bool, String?) -> Void) {
-        netmon.start()
+        let failed = netmon.start()
+        guard failed.isEmpty else {
+            reply(false, failed.map { "\($0.source) \($0.reason)" }.joined(separator: "; "))
+            return
+        }
         reply(true, nil)
     }
 

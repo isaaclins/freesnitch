@@ -7196,6 +7196,38 @@
         }
       }
     },
+    "lsof %@, so the connection list is missing." : {
+      "comment" : "lsof is a macOS tool name; the reason is from the system",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lsof: %@, поэтому список соединений недоступен."
+          }
+        }
+      }
+    },
+    "nettop %@, so per-app usage and byte counts are missing." : {
+      "comment" : "nettop is a macOS tool name; the reason is from the system",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nettop: %@, поэтому нет данных об использовании по приложениям и счётчиков байтов."
+          }
+        }
+      }
+    },
+    "Per-app usage isn't updating" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использование по приложениям не обновляется"
+          }
+        }
+      }
+    },
     "Repairing…" : {
       "localizations" : {
         "ru" : {
@@ -7206,12 +7238,32 @@
         }
       }
     },
+    "Restart Monitor" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перезапустить монитор"
+          }
+        }
+      }
+    },
     "Rules don't apply to loopback connections (127.x.x.x and ::1), so a denied app can still reach services listening on this Mac at those addresses." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Правила не действуют на соединения через loopback (127.x.x.x и ::1), поэтому запрещённое приложение всё равно может обращаться к службам, которые слушают эти адреса на этом Mac."
+          }
+        }
+      }
+    },
+    "The connection list isn't updating" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Список соединений не обновляется"
           }
         }
       }
@@ -8062,6 +8114,16 @@
         }
       }
     },
+    "The traffic monitor isn't collecting app data" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Монитор трафика не собирает данные приложений"
+          }
+        }
+      }
+    },
     "Then quit FreeSnitch and delete it from the Trash." : {
       "localizations" : {
         "ru" : {
@@ -8108,6 +8170,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы удалить фоновую службу, откройте «Объекты входа и расширения» в Системных настройках и выключите FreeSnitch в разделе «Разрешить в фоне»."
+          }
+        }
+      }
+    },
+    "Total traffic is still measured." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Общий трафик по-прежнему измеряется."
           }
         }
       }

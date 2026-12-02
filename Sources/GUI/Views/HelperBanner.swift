@@ -45,6 +45,11 @@ struct HelperBanner: View {
                                      recoveryMessage: state.filterRecoveryMessage) {
                 banner(info)
             }
+            // Overall traffic keeps moving without nettop or lsof, so a
+            // monitor missing one looked healthy with empty lists (#254).
+            if state.helperConnected, let info = BannerInfo(monitorFailures: state.monitorSourceFailures) {
+                banner(info)
+            }
         }
     }
 
@@ -262,6 +267,37 @@ private struct BannerInfo {
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: " ")
         action = BannerAction(title: String(localized: "Send Rules Again")) { state, _ in state.syncSharedRules() }
+    }
+
+    /// A monitor data source the helper could not start or that stopped.
+    /// Restart Monitor starts both again; the reason stays in the detail so
+    /// a source that keeps failing says why.
+    init?(monitorFailures: [MonitorSourceFailure]) {
+        guard !monitorFailures.isEmpty else { return nil }
+        icon = "waveform.path.ecg"
+        tint = Color.orange
+        let sources = Set(monitorFailures.map(\.source))
+        if sources == [MonitorSource.nettop.rawValue] {
+            title = String(localized: "Per-app usage isn't updating")
+        } else if sources == [MonitorSource.lsof.rawValue] {
+            title = String(localized: "The connection list isn't updating")
+        } else {
+            title = String(localized: "The traffic monitor isn't collecting app data")
+        }
+        detail = monitorFailures.map { failure -> String in
+            switch MonitorSource(rawValue: failure.source) {
+            case .nettop:
+                return String(localized: "nettop \(failure.reason), so per-app usage and byte counts are missing.", comment: "nettop is a macOS tool name; the reason is from the system")
+            case .lsof:
+                return String(localized: "lsof \(failure.reason), so the connection list is missing.", comment: "lsof is a macOS tool name; the reason is from the system")
+            case nil:
+                return "\(failure.source) \(failure.reason)."
+            }
+        }.joined(separator: " ") + " " + String(localized: "Total traffic is still measured.")
+        action = BannerAction(title: String(localized: "Restart Monitor")) { state, _ in
+            guard !DemoMode.isOn else { return }
+            state.helper.startMonitoring()
+        }
     }
 
     init?(extensionStatus: SystemExtensionManager.Status,
