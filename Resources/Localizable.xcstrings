@@ -7246,6 +7246,16 @@
         }
       }
     },
+    "The hand edits of this blocklist could not be read: %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать ручные изменения этого списка блокировки: %@"
+          }
+        }
+      }
+    },
     "lsof %@, so the connection list is missing." : {
       "comment" : "lsof is a macOS tool name; the reason is from the system",
       "localizations" : {

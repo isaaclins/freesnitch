@@ -15,7 +15,9 @@
 #     failed read would land
 # The read must throw, every add, remove, reset and source change must roll
 # back, a refresh must keep the saved copy (hand edits applied) and name the
-# list as unsaved, and once the table is back nothing was lost.
+# list as unsaved, and once the table is back nothing was lost. A read that
+# fails only after a download was saved (while the published set is built)
+# must fall back to that saved copy, so the hand edits still apply.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -165,6 +167,39 @@ struct Verify {
             """)
         await expectEditsReadFails("a settings step fails")
         sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
+
+        // 2b. The edits read works while the download is saved, and fails
+        //     only afterwards, when the published set is built: a trigger on
+        //     the saved download flips the edits rows to an error. The set
+        //     must come from the saved copy, which has the edits applied.
+        sql(path, """
+            CREATE TABLE break_edits(x);
+            ALTER TABLE settings RENAME TO settings_real;
+            CREATE VIEW settings AS SELECT key,
+              CASE WHEN key LIKE 'blocklist_edits_%' AND EXISTS (SELECT 1 FROM break_edits) THEN json('{')
+                   ELSE value END AS value FROM settings_real;
+            CREATE TRIGGER settings_write INSTEAD OF INSERT ON settings BEGIN
+              INSERT OR REPLACE INTO settings_real(key, value) VALUES (NEW.key, NEW.value);
+            END;
+            CREATE TRIGGER break_after_save AFTER UPDATE OF last_updated ON blocklists
+              WHEN NEW.name = 'Alpha' BEGIN INSERT INTO break_edits VALUES (1); END;
+            """)
+        answers.set("Alpha", ["a.example", "gone.example", "late.example"])
+        published = []
+        let late = await manager.refresh()
+        check(value(path, "SELECT count(*) FROM break_edits;") != "0",
+              "late read fails: the edits read failed only after the download was saved")
+        check(late.isComplete, "late read fails: the download itself was saved, so the refresh is complete")
+        check(names(store, alpha.id) == ["a.example", "late.example", "hand.example", "hand2.example"],
+              "late read fails: the saved copy has the new download with the edits applied")
+        check(published.isSuperset(of: ["a.example", "late.example", "hand.example", "hand2.example"]),
+              "late read fails: the names added by hand keep blocking")
+        check(!published.contains("gone.example"), "late read fails: the name removed by hand stays unblocked")
+        sql(path, """
+            DROP TRIGGER break_after_save; DROP VIEW settings; DROP TABLE break_edits;
+            ALTER TABLE settings_real RENAME TO settings;
+            """)
+        answers.set("Alpha", ["a.example", "gone.example", "fresh.example"])
 
         // 3. Back to normal: nothing was lost, and edits and refreshes work.
         check(try store.blocklistEdits(id: alpha.id) == editsBefore, "once readable the hand edits are all still there")
