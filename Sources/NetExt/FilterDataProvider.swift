@@ -143,6 +143,9 @@ struct LateDestinationTracker {
         evictions &+= 1
     }
 
+    /// Whether a report for this flow could change any outcome.
+    func isTracking(_ id: UUID) -> Bool { flows[id] != nil }
+
     mutating func report(_ id: UUID, destinationKnown: Bool, isClose: Bool) -> Outcome {
         guard let arrivedBeforeClose = flows[id] else { return .ignored }
         if isClose {
@@ -205,6 +208,9 @@ final class FilterDataProvider: NEFilterDataProvider {
     /// Which rules decided flows since the last observation batch (#434).
     /// Trylock-only on the verdict path, like the observation queue.
     private let ruleHitTally = RuleHitTally()
+    /// Bytes each allowed flow has moved, from its reports (#467). Filled in
+    /// `handle(_ report:)`, after the verdict, and sent with the observations.
+    private let flowByteTally = FlowByteTally()
     private let observationDrainQueue = DispatchQueue(label: "io.isaaclins.freesnitch.netext.observations", qos: .utility)
     private let observationSignalLock: UnsafeMutablePointer<os_unfair_lock_s>
     private var observationDrainScheduled = false
@@ -354,7 +360,7 @@ final class FilterDataProvider: NEFilterDataProvider {
             // outage while the published status tells the UI that filtering is
             // not ready.
             observe(.unfiltered)
-            return .allow()
+            return reportingBytes(.allow())
         }
         // The process that sent the flow, not the app it is attributed to:
         // a lookup the resolver makes on an app's behalf is attributed to
@@ -445,7 +451,8 @@ final class FilterDataProvider: NEFilterDataProvider {
         switch decision.action {
         case .allow:
             observe(.allowed)
-            return .now(reportingLateDestination(.allow(), for: flow, port: conn.remotePort, destinationKnown: destinationKnown))
+            return .now(reportingLateDestination(reportingBytes(.allow()), for: flow, port: conn.remotePort,
+                                                 destinationKnown: destinationKnown))
         case .deny:
             observe(.blocked)
             return .now(reportingLateDestination(.drop(), for: flow, port: conn.remotePort, destinationKnown: destinationKnown))
@@ -517,6 +524,37 @@ final class FilterDataProvider: NEFilterDataProvider {
         signalObservationDrain()
     }
 
+    // MARK: - Bytes moved (#467)
+
+    /// Asks macOS to report how many bytes an allowed flow moves: about every
+    /// five seconds while it is open, and once when it closes. Insights adds
+    /// those counts to the flow's record, which is written when the verdict
+    /// is made and before any data has moved.
+    ///
+    /// Both flags only change what is reported after the verdict was applied
+    /// ("the data provider does not need to wait for a response"), and the
+    /// reports land in `handle(_ report:)`, which returns nothing, so this can
+    /// neither delay a flow nor change its verdict. If reporting fails, the
+    /// flow is allowed exactly as before and Insights just shows no bytes for
+    /// it. Drops are left alone: a blocked flow moves nothing.
+    private func reportingBytes(_ verdict: NEFilterNewFlowVerdict) -> NEFilterNewFlowVerdict {
+        verdict.shouldReport = true
+        verdict.statisticsReportFrequency = .low
+        return verdict
+    }
+
+    /// Keeps the flow's latest byte count for the next observation batch.
+    /// Trylock-only: a skipped count is carried by the flow's next report.
+    /// The counts are the flow's totals so far ("the latest statistics of
+    /// the flow", NEFilterProvider.h), so the helper keeps the larger one.
+    private func noteBytes(of report: NEFilterReport, flowID: UUID) {
+        let count = FlowByteCount(flowID: flowID,
+                                  bytesIn: Int64(clamping: report.bytesInboundCount),
+                                  bytesOut: Int64(clamping: report.bytesOutboundCount))
+        guard flowByteTally.record(count) else { return }
+        signalObservationDrain()
+    }
+
     // MARK: - Late destination
 
     /// Asks the framework to hand a flow back later, and only for flows whose
@@ -579,11 +617,18 @@ final class FilterDataProvider: NEFilterDataProvider {
     /// delivers it after the verdict it describes has been applied.
     override func handle(_ report: NEFilterReport) {
         guard let socketFlow = report.flow as? NEFilterSocketFlow else { return }
+        if report.event == .statistics || report.event == .flowClosed { noteBytes(of: report, flowID: socketFlow.identifier) }
         // Statistics reports say nothing about whether an address appeared, and
         // counting them was how this tally came to describe ordinary traffic.
         let event = report.event
         guard event == .flowClosed || event == .newFlow || event == .dataDecision else { return }
         let isClose = event == .flowClosed
+        // Every allowed flow reports now (#467). Only the ones flagged for a
+        // late destination are worth resolving an address for.
+        os_unfair_lock_lock(destinationAccountingLock)
+        let flagged = lateDestinationTracker.isTracking(socketFlow.identifier)
+        os_unfair_lock_unlock(destinationAccountingLock)
+        guard flagged else { return }
         let destination = FlowDestination.resolve(endpointHost: remoteAddress(of: socketFlow).host,
                                                   remoteHostname: socketFlow.remoteHostname)
         classifyFlaggedReport(socketFlow.identifier, destinationKnown: destination.isKnown, isClose: isClose)
@@ -664,43 +709,18 @@ final class FilterDataProvider: NEFilterDataProvider {
     // MARK: - Observation drain
 
     private func drainObservationBatch() {
-        while true {
+        let drain = ObservationBatchDrain(observations: observationQueue, hits: ruleHitTally, bytes: flowByteTally,
+                                          send: { IPCConnection.shared.sendObservationBatch($0) })
+        let outcome = drain.run(isStopped: {
             os_unfair_lock_lock(observationSignalLock)
-            let stopped = observationStopped
-            os_unfair_lock_unlock(observationSignalLock)
-            guard !stopped else { return }
-
-            let observations = observationQueue.drain(maximum: InsightsLimits.maxBatchCount)
-            logObservationDropsIfNeeded()
-            // Rule hits ride along with the observations of the flows they
-            // decided (#434), or alone when those were already sent. A batch
-            // that cannot be sent puts them back.
-            let hits = ruleHitTally.drain(maximum: InsightsLimits.maxBatchCount)
-            guard !observations.isEmpty || !hits.isEmpty else {
-                finishObservationDrainIfIdle()
-                return
-            }
-            var candidate = observations
-            var payload: Data?
-            repeat {
-                payload = try? FreeSnitchWireCodec.encode(FlowObservationBatch(observations: candidate, ruleHits: hits))
-                if let payload, payload.count <= InsightsLimits.maxBatchBytes { break }
-                guard !candidate.isEmpty else { break }
-                candidate.removeLast()
-            } while true
-
-            var sent = false
-            if let payload, payload.count <= InsightsLimits.maxBatchBytes {
-                sent = IPCConnection.shared.sendObservationBatch(payload)
-            }
-            if !sent && !hits.isEmpty {
-                // Kept for the next flow's drain. Looping here would take
-                // the same hits straight back out while the app is away.
-                ruleHitTally.restore(hits)
-                finishObservationDrainIfIdle()
-                return
-            }
-        }
+            defer { os_unfair_lock_unlock(observationSignalLock) }
+            return observationStopped
+        }, afterTakingObservations: { logObservationDropsIfNeeded() })
+        guard outcome != .stopped else { return }
+        os_unfair_lock_lock(observationSignalLock)
+        observationDrainScheduled = false
+        os_unfair_lock_unlock(observationSignalLock)
+        if drain.needsAnotherDrain(after: outcome) { signalObservationDrain() }
     }
 
     private func signalObservationDrain() {
@@ -710,13 +730,6 @@ final class FilterDataProvider: NEFilterDataProvider {
         os_unfair_lock_unlock(observationSignalLock)
         guard shouldSchedule else { return }
         observationDrainQueue.async { [weak self] in self?.drainObservationBatch() }
-    }
-
-    private func finishObservationDrainIfIdle() {
-        os_unfair_lock_lock(observationSignalLock)
-        observationDrainScheduled = false
-        os_unfair_lock_unlock(observationSignalLock)
-        if !observationQueue.isEmpty { signalObservationDrain() }
     }
 
     private func logObservationDropsIfNeeded() {
@@ -735,7 +748,7 @@ final class FilterDataProvider: NEFilterDataProvider {
                                  notBefore: DispatchTime? = nil) {
         guard let data = try? JSONEncoder().encode(conn) else {
             observe(.unfiltered)
-            resume(flow, with: NEFilterNewFlowVerdict.allow(), notBefore: notBefore); return
+            resume(flow, with: reportingBytes(.allow()), notBefore: notBefore); return
         }
         var settled = false
         let lock = NSLock()
@@ -744,7 +757,11 @@ final class FilterDataProvider: NEFilterDataProvider {
             lock.lock(); defer { lock.unlock() }
             guard let self, !settled else { return }
             settled = true
-            self.resume(flow, with: self.reportingLateDestination(verdict, for: flow, port: conn.remotePort, destinationKnown: destinationKnown),
+            // Every outcome but a block lets the flow through, so its bytes
+            // are reported (#467). A dropped flow moves nothing.
+            let reported = decision == .blocked ? verdict : self.reportingBytes(verdict)
+            self.resume(flow, with: self.reportingLateDestination(reported, for: flow, port: conn.remotePort,
+                                                                  destinationKnown: destinationKnown),
                         notBefore: notBefore)
             observe(decision)
         }
@@ -847,7 +864,10 @@ final class FilterDataProvider: NEFilterDataProvider {
         let name = path.isEmpty ? "Unknown" : (path as NSString).lastPathComponent
         let identity = bundleIdentifierCache.cachedIdentity(forExecutablePath: path,
                                                             auditToken: flow.sourceAppAuditToken)
+        // The flow's own identifier, so the byte counts its reports carry later
+        // find its Insights record (#467).
         let connection = Connection(
+            id: flow.identifier,
             pid: Int32(pid),
             processName: name,
             processPath: path,

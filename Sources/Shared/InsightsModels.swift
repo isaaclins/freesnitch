@@ -199,8 +199,10 @@ public struct UnansweredAlertLedger: Sendable {
             changed = true
             return observation.withDecision(.unfiltered)
         }
-        // The rule hits ride along unchanged (#434).
-        return changed ? FlowObservationBatch(observations: observations, ruleHits: batch.ruleHits) : nil
+        // The rule hits and byte counts ride along unchanged (#434, #467).
+        return changed
+            ? FlowObservationBatch(observations: observations, ruleHits: batch.ruleHits, byteCounts: batch.byteCounts)
+            : nil
     }
 }
 
@@ -637,11 +639,15 @@ public struct FlowObservationBatch: Codable, Sendable {
     /// from an extension without hit counting still decodes, and a helper
     /// without it ignores the field.
     public let ruleHits: [RuleHit]?
+    /// Bytes allowed flows have moved so far (#467). Optional for the same
+    /// reason as `ruleHits`: older senders and receivers skip it.
+    public let byteCounts: [FlowByteCount]?
 
-    public init(observations: [FlowObservation], ruleHits: [RuleHit]? = nil) {
+    public init(observations: [FlowObservation], ruleHits: [RuleHit]? = nil, byteCounts: [FlowByteCount]? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
         self.observations = observations
         self.ruleHits = ruleHits.flatMap { $0.isEmpty ? nil : $0 }
+        self.byteCounts = byteCounts.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     public func validate(payloadBytes: Int, now: Date = Date()) throws {
@@ -660,6 +666,26 @@ public struct FlowObservationBatch: Codable, Sendable {
         guard (ruleHits?.count ?? 0) <= InsightsLimits.maxBatchCount else {
             throw InsightsValidationError.invalidField("ruleHits")
         }
+        guard (byteCounts?.count ?? 0) <= InsightsLimits.maxBatchCount else {
+            throw InsightsValidationError.invalidField("byteCounts")
+        }
+    }
+
+    /// The byte counts worth recording: valid ones, each flow at most once
+    /// (the larger count wins). An invalid count costs only itself (#467).
+    public func validByteCounts() -> [FlowByteCount] {
+        guard let byteCounts, byteCounts.count <= InsightsLimits.maxBatchCount else { return [] }
+        var byFlow: [UUID: FlowByteCount] = [:]
+        var order: [UUID] = []
+        for count in byteCounts where count.isValid {
+            if let seen = byFlow[count.flowID] {
+                byFlow[count.flowID] = seen.merged(with: count)
+            } else {
+                byFlow[count.flowID] = count
+                order.append(count.flowID)
+            }
+        }
+        return order.compactMap { byFlow[$0] }
     }
 
     /// The hits worth recording: valid ones, each rule at most once. Invalid

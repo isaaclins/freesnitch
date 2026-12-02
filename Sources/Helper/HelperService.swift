@@ -510,7 +510,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
+    /// Byte counts are recorded after the batch's observations, on the same
+    /// serial queue, so a count always finds a record that came before it (#467).
     private func enqueueObservations(_ observations: [FlowObservation],
+                                     byteCounts: [FlowByteCount],
                                      reply: @escaping (Bool, String?) -> Void) {
         guard let insights else {
             reply(false, insightsUnavailable)
@@ -525,9 +528,16 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             defer { self?.insightsObservationSlots.signal() }
             do {
                 try insights.record(observations)
-                self?.insightsMaintenanceQueue.async { [weak self] in self?.refreshInsightsContactSnapshot() }
+                if !observations.isEmpty {
+                    self?.insightsMaintenanceQueue.async { [weak self] in self?.refreshInsightsContactSnapshot() }
+                }
             } catch {
                 PSLog.error(PSLog.helper, "Insights observation recording failed: \(error: error)")
+            }
+            do {
+                try insights.recordByteCounts(byteCounts)
+            } catch {
+                PSLog.error(PSLog.helper, "Insights byte counts could not be saved: \(error.localizedDescription)")
             }
         }
         reply(true, nil)
@@ -1290,11 +1300,12 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             recentNames.note(batch.observations)
             learnSigningTeams(from: batch.observations)
             recordRuleHits(batch.validRuleHits())
-            guard !batch.observations.isEmpty else {
+            let byteCounts = batch.validByteCounts()
+            guard !batch.observations.isEmpty || !byteCounts.isEmpty else {
                 reply(true, nil)
                 return
             }
-            enqueueObservations(batch.observations, reply: reply)
+            enqueueObservations(batch.observations, byteCounts: byteCounts, reply: reply)
         } catch {
             PSLog.error(PSLog.helper, "Insights observation batch rejected: \(error: error)")
             reply(false, error.localizedDescription)
