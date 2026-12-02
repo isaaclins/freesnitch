@@ -412,13 +412,22 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library -o "$TMP/toggle"
   "$ROOT/Sources/GUI/ViewModels/EnforcementToggle.swift" "$TMP/toggle.swift"
 "$TMP/toggle"
 
+# Every change of the toggle state refreshes the leftover warning: each
+# mutation in AppState is followed by applyEnforcementToggle() or
+# updateEnforcementOnlyLeftover() within the next three lines (#510).
+awk '/enforcementToggle\.(userChose|changeSucceeded|changeFailed|savedChoiceChanged|statusArrived|showDemo)/ { pending = NR; what = $0 }
+     pending && /applyEnforcementToggle\(\)|updateEnforcementOnlyLeftover\(\)/ && NR > pending { pending = 0 }
+     pending && NR > pending + 3 { print "pf leftover harness: FAIL: toggle change without a warning refresh: " what > "/dev/stderr"; bad = 1; pending = 0 }
+     END { exit bad }' "$ROOT/Sources/GUI/ViewModels/AppState.swift" || exit 1
+
 # AppState must route every toggle change through those rules.
 for wire in 'enforcementToggle.userChose(enforcementEnabled)' 'enforcementToggle.changeSucceeded()' \
             'enforcementToggle.changeFailed(revertingTo: value)' 'enforcementToggle.savedChoiceChanged(' \
             'enforcementToggle.statusArrived(active: status.enforcementActive,' \
             'onlyLeftover: status.enforcementIsOnlyLeftover,' \
-            'if enforcementToggle.reconnectTurnsOn { helper.setEnforcementEnabled(true) }'; do
-  grep -qF -- "$wire" "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
+            'if enforcementToggle.reconnectTurnsOn { helper.setEnforcementEnabled(true) }' \
+            'if DemoMode.showsPFLeftover { state.showDemoPFLeftover() }'; do
+  grep -qF -- "$wire" "$ROOT/Sources/GUI/ViewModels/AppState.swift" "$ROOT/Sources/GUI/App/FreeSnitchApp.swift" \
     || { printf 'pf leftover harness: FAIL: AppState no longer routes the toggle through EnforcementToggle (%s)\n' "$wire" >&2; exit 1; }
 done
 

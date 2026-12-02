@@ -196,7 +196,6 @@ final class AppState: ObservableObject {
         if enforcementEnabled != enforcementToggle.shown {
             suppressEnforcementSideEffect = true
             enforcementEnabled = enforcementToggle.shown
-        updateEnforcementOnlyLeftover()
             suppressEnforcementSideEffect = false
         }
         if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) != enforcementToggle.saved {
@@ -384,6 +383,7 @@ final class AppState: ObservableObject {
         enforcementToggle.savedChoiceChanged(to: AppPreferences.bool(forKey: AppPreferences.Key.enforcement),
                                              changePending: enforcementChangePending)
         enforcementEnabled = enforcementToggle.shown
+        updateEnforcementOnlyLeftover()
         askAboutKnownContacts = AppPreferences.bool(forKey: AppPreferences.Key.askKnownContacts)
         let externalMode = AppPreferences.string(forKey: AppPreferences.Key.mode).flatMap(AppMode.init(rawValue:))
         applyingExternalPreferences = false
