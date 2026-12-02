@@ -18,6 +18,8 @@
 # list as unsaved, and once the table is back nothing was lost. A read that
 # fails only after a download was saved (while the published set is built)
 # must fall back to that saved copy, so the hand edits still apply.
+# A stored edits row that does not decode is a failed read the same way
+# (#654), while an empty row, which a reset writes, is still no edits.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -120,7 +122,7 @@ struct Verify {
                 value(path, "SELECT value FROM \($0) WHERE key='\(editsKey)';")
             }.first
         }
-        let rawBefore = rawEdits()
+        var rawBefore = rawEdits()
 
         func expectEditsReadFails(_ how: String) async {
             check(isReadFailure { _ = try store.blocklistEdits(id: alpha.id) },
@@ -168,6 +170,27 @@ struct Verify {
         await expectEditsReadFails("a settings step fails")
         sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
 
+        // 3. The edits row is there but does not decode, the way a damaged
+        //    database would leave it (#654). That is a failed read too.
+        let goodRaw = rawBefore!
+        func setRawEdits(_ raw: String) {
+            sql(path, "UPDATE settings SET value='\(raw)' WHERE key='\(editsKey)';")
+        }
+        setRawEdits("{\"added\":[\"hand.example\"")
+        rawBefore = rawEdits()
+        await expectEditsReadFails("the stored edits do not decode")
+        setRawEdits("not json")
+        rawBefore = rawEdits()
+        check(isReadFailure { _ = try store.blocklistEdits(id: alpha.id) },
+              "edits that are not JSON at all are a failed read")
+        // An empty row is what resetting the edits writes: that is no edits.
+        setRawEdits("")
+        check((try? store.blocklistEdits(id: alpha.id)) == BlocklistEdits(),
+              "an empty edits row still reads as no edits")
+        setRawEdits(goodRaw)
+        rawBefore = rawEdits()
+        check(try store.blocklistEdits(id: alpha.id) == editsBefore, "the edits read again once the row decodes")
+
         // 2b. The edits read works while the download is saved, and fails
         //     only afterwards, when the published set is built: a trigger on
         //     the saved download flips the edits rows to an error. The set
@@ -201,7 +224,7 @@ struct Verify {
             """)
         answers.set("Alpha", ["a.example", "gone.example", "fresh.example"])
 
-        // 3. Back to normal: nothing was lost, and edits and refreshes work.
+        // 4. Back to normal: nothing was lost, and edits and refreshes work.
         check(try store.blocklistEdits(id: alpha.id) == editsBefore, "once readable the hand edits are all still there")
         try store.addBlocklistEntries(id: alpha.id, domains: ["new.example"])
         let after = try store.blocklistEdits(id: alpha.id)
