@@ -202,6 +202,17 @@ struct SettingsView: View {
                         Label(failure, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else if state.enforcementOnlyLeftover {
+                        // The helper's own reason, so the user can see why
+                        // the old rules could not be cleared (#510).
+                        Label(EnforcementControl.leftoverWarning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let reason = state.pfctlFailure {
+                            Text(reason).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
                     }
                     Text(EnforcementControl.explanation)
                         .font(.caption).foregroundColor(.secondary)

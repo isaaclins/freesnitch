@@ -345,6 +345,8 @@ struct RulesManagerView: View {
                                    tint: .secondary)
         } else if !state.helperConnected {
             enforcementCaptionText(String(localized: "Approve the FreeSnitch helper to change this."), tint: .secondary)
+        } else if state.enforcementOnlyLeftover {
+            enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
         } else if state.enforcementEnabled {
             enforcementCaptionText(String(localized: "On: rules and blocklists are in force."), tint: .secondary)
         } else if blocklists.contains(where: { activeProfileUses($0) }) {
@@ -363,6 +365,7 @@ struct RulesManagerView: View {
 
     private var enforcementTint: Color {
         if state.enforcementChangePending { return .secondary }
+        if state.enforcementOnlyLeftover { return .orange }
         return state.enforcementEnabled ? .accentColor : .orange
     }
 

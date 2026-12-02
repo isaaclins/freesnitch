@@ -154,6 +154,7 @@ final class AppState: ObservableObject {
         didSet {
             guard !suppressEnforcementSideEffect, !applyingExternalPreferences else { return }
             enforcementToggle.userChose(enforcementEnabled)
+            updateEnforcementOnlyLeftover()
             AppPreferences.set(enforcementEnabled, forKey: AppPreferences.Key.enforcement)
             helper.setEnforcementEnabled(enforcementEnabled)
         }
@@ -191,14 +192,36 @@ final class AppState: ObservableObject {
     /// Puts the toggle where `enforcementToggle` says, without bouncing
     /// another request off it, and saves its choice when that changed.
     private func applyEnforcementToggle() {
+        updateEnforcementOnlyLeftover()
         if enforcementEnabled != enforcementToggle.shown {
             suppressEnforcementSideEffect = true
             enforcementEnabled = enforcementToggle.shown
+        updateEnforcementOnlyLeftover()
             suppressEnforcementSideEffect = false
         }
         if AppPreferences.bool(forKey: AppPreferences.Key.enforcement) != enforcementToggle.saved {
             AppPreferences.set(enforcementToggle.saved, forKey: AppPreferences.Key.enforcement)
         }
+    }
+
+    /// Demo only: what the app shows when a helper start could not clear the
+    /// rules a previous helper left in pf (#510). Saves nothing.
+    func showDemoPFLeftover() {
+        pfctlEnabled = true
+        dnsProxyEnabled = false
+        pfctlFailure = "FreeSnitch could not empty its pf anchor, so its last firewall rules may still be active. "
+            + "Flushing it failed: pfctl: Operation not permitted. Loading an empty rule set failed: pfctl: Operation not permitted"
+        enforcementToggle.statusArrived(active: true, onlyLeftover: true, changePending: false)
+        applyEnforcementToggle()
+    }
+
+    /// The toggle reads on only because of old pf rules a helper start could
+    /// not clear; the user's current rules are not in force (#510).
+    @Published private(set) var enforcementOnlyLeftover = false
+
+    private func updateEnforcementOnlyLeftover() {
+        let leftover = enforcementToggle.shown && enforcementToggle.onlyLeftover
+        if enforcementOnlyLeftover != leftover { enforcementOnlyLeftover = leftover }
     }
 
     /// Demo only: shows enforcement as on without asking a helper and
@@ -211,6 +234,7 @@ final class AppState: ObservableObject {
     /// The helper carried the change out.
     func enforcementChangeSucceeded() {
         enforcementToggle.changeSucceeded()
+        updateEnforcementOnlyLeftover()
         enforcementChangePending = false
         enforcementFailure = nil
     }

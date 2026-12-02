@@ -15381,6 +15381,16 @@
           }
         }
       }
+    },
+    "Earlier FreeSnitch firewall rules may still be blocking, and your current rules aren't in force. Turn this off to clear them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прежние правила брандмауэра FreeSnitch, возможно, всё ещё блокируют трафик, а ваши текущие правила не действуют. Выключите этот переключатель, чтобы удалить их."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

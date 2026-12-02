@@ -14,6 +14,10 @@ enum DemoMode {
     /// DNS, for reviewing what the app says about VPNs (#424). Without it a
     /// demo shows no VPN, so the reviewer's own tunnel stays out of pictures.
     static let showsVPN = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_VPN"] == "1"
+    /// `FREESNITCH_DEMO_PF_LEFTOVER=1`: enforcement reads on only because a
+    /// helper start could not clear the rules a previous helper left in pf,
+    /// for reviewing what the app says then (#510).
+    static let showsPFLeftover = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_LEFTOVER"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
                                      dnsServers: ["100.100.100.100", "fd7a:115c:a1e0::53"],
                                      matchDomains: [], handlesAllLookups: true)
