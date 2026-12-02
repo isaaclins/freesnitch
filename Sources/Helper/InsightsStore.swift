@@ -1343,9 +1343,15 @@ extension InsightsStore {
     /// extension's verdict callback.
     ///
     /// A connection FreeSnitch blocked is not evidence that the app may reach
-    /// that destination (#451): a pair counts only once one of its
-    /// connections got through, or was recorded before decisions were kept
-    /// (#447), so upgrading does not start asking about every known pair.
+    /// that destination (#451), and neither is one it let through without a
+    /// decision (#640): an alert nobody answered, or no rules loaded yet. A
+    /// pair counts only once one of its connections was allowed, or was
+    /// recorded before decisions were kept (#447), so upgrading does not
+    /// start asking about every known pair. Name lookups are the exception:
+    /// a lookup through a DNS server the app already uses is let through
+    /// unfiltered while only the boot rules are loaded, and it still makes
+    /// that server known. Lookups are kept as raw events only, never rolled
+    /// up, so the rollups need no such exception.
     func contactSnapshot(now: Date = Date()) throws -> InsightsContactSnapshot {
         try queue.sync {
             var contacts: [InsightsContact] = []
@@ -1353,11 +1359,14 @@ extension InsightsStore {
                 SELECT app_identity, destination FROM (
                     SELECT \(Self.appIdentitySQL) AS app_identity, \(Self.destinationSQL) AS destination
                     FROM flow_observations
-                    WHERE observed_at >= ? AND (decision IS NULL OR decision <> 'blocked')
+                    WHERE observed_at >= ?
+                      AND (decision IS NULL OR decision = 'allowed'
+                           OR (decision = 'unfiltered' AND remote_port = 53))
                     UNION
                     SELECT app_identity, destination_key AS destination
                     FROM daily_rollups
-                    WHERE blocked_count < connection_count
+                    WHERE allowed_count > 0
+                       OR allowed_count + blocked_count + unfiltered_count < connection_count
                 )
                 WHERE app_identity <> '' AND destination <> ''
                 GROUP BY app_identity, destination
