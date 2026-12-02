@@ -89,12 +89,12 @@ struct Verify {
         expect(names(store, local.id) == ["a.example", "b.example"], "a fresh local list must hold its names")
 
         // 2. Adding names.
-        let editsBefore = store.blocklistEdits(id: local.id)
+        let editsBefore = try? store.blocklistEdits(id: local.id)
         do {
             _ = try store.addBlocklistEntries(id: local.id, domains: ["c.example", "boom.example", "d.example"])
             failures.append("adding a name that cannot be stored must fail")
         } catch {}
-        expect(store.blocklistEdits(id: local.id) == editsBefore, "a failed add changed the stored edits")
+        expect((try? store.blocklistEdits(id: local.id)) == editsBefore, "a failed add changed the stored edits")
         expect(names(store, local.id) == ["a.example", "b.example"], "a failed add left some names stored: \(names(store, local.id))")
         expect(store.blocklist(id: local.id)?.entryCount == 2, "a failed add changed the count")
 
@@ -103,13 +103,13 @@ struct Verify {
         guard (try? store.addBlocklistEntries(id: local.id, domains: ["boom.example", "e.example"])) != nil else {
             failures.append("adding must work once SQLite accepts the write"); finish()
         }
-        let afterAdd = store.blocklistEdits(id: local.id)
+        let afterAdd = try? store.blocklistEdits(id: local.id)
         do {
             _ = try store.removeBlocklistEntries(id: local.id, domains: ["a.example", "boom.example", "e.example"])
             failures.append("removing a name that cannot be deleted must fail")
         } catch {}
-        expect(store.blocklistEdits(id: local.id) == afterAdd, "a failed remove changed the stored edits")
-        expect(store.blocklistEdits(id: local.id).removed.isEmpty, "a failed remove recorded names as removed")
+        expect((try? store.blocklistEdits(id: local.id)) == afterAdd, "a failed remove changed the stored edits")
+        expect((try? store.blocklistEdits(id: local.id))?.removed.isEmpty == true, "a failed remove recorded names as removed")
         expect(names(store, local.id) == ["a.example", "b.example", "boom.example", "e.example"],
                "a failed remove deleted some names: \(names(store, local.id))")
         expect(store.blocklist(id: local.id)?.entryCount == 4, "a failed remove changed the count")
@@ -119,7 +119,7 @@ struct Verify {
             try store.clearBlocklistEdits(id: local.id)
             failures.append("a reset whose names cannot be deleted must fail")
         } catch {}
-        expect(store.blocklistEdits(id: local.id) == afterAdd, "a failed reset dropped the stored edits")
+        expect((try? store.blocklistEdits(id: local.id)) == afterAdd, "a failed reset dropped the stored edits")
         expect(names(store, local.id).count == 4, "a failed reset deleted some names")
 
         // 5. Everything works again once SQLite does.
@@ -129,7 +129,7 @@ struct Verify {
             expect(info.entryCount == 2, "a remove that works must update the count")
             expect(names(store, local.id) == ["b.example", "e.example"], "a remove that works must delete the names")
             try store.clearBlocklistEdits(id: local.id)
-            expect(store.blocklistEdits(id: local.id) == BlocklistEdits(), "a reset that works must clear the edits")
+            expect((try? store.blocklistEdits(id: local.id)) == BlocklistEdits(), "a reset that works must clear the edits")
         } catch {
             failures.append("commands must work once SQLite accepts the writes, got \(error)")
         }

@@ -94,6 +94,10 @@ public final class RuleStore: @unchecked Sendable {
         /// empty or partial rule list: that would be published as a valid
         /// policy that silently dropped the user's rules (#279).
         case policyReadFailed(String)
+        /// A list's hand edits could not be read. Never answered as "no
+        /// edits": an edit built on that would save over the real ones, and a
+        /// refresh would stop matching the names added by hand (#647).
+        case blocklistEditsReadFailed(String)
 
         public var errorDescription: String? {
             switch self {
@@ -108,6 +112,7 @@ public final class RuleStore: @unchecked Sendable {
             case .noValidBlocklistEntries: return String(localized: "None of those lines is a domain name.")
             case .tooManyBlocklistEntries(let limit): return String(localized: "A hand-edited list holds at most \(limit) entries.")
             case .policyReadFailed(let reason): return String(localized: "The saved rules could not be read: \(reason)")
+            case .blocklistEditsReadFailed(let reason): return String(localized: "The hand edits of this blocklist could not be read: \(reason)")
             }
         }
     }
@@ -529,12 +534,25 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     private func getSettingLocked(_ key: String) -> String? {
+        try? readSettingLocked(key)
+    }
+
+    /// One setting, nil when the row is missing, or a thrown error when the
+    /// query fails. The policy reads use this: a failed read answered as nil
+    /// published generation 0 and Silent Allow, and the next change wrote
+    /// generation 1 over the real value (#522).
+    private func readSettingLocked(_ key: String) throws -> String? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT value FROM settings WHERE key=?;", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, "SELECT value FROM settings WHERE key=?;", -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
         sqlite3_bind_text(stmt, 1, key, -1, SQLITE_TRANSIENT)
-        if sqlite3_step(stmt) == SQLITE_ROW { return text(stmt, 0) }
-        return nil
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return text(stmt, 0)
+        case SQLITE_DONE: return nil
+        default: throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
     }
 
     /// Opens a new helper session: advances the persisted epoch, and makes the
@@ -1312,7 +1330,7 @@ public final class RuleStore: @unchecked Sendable {
         return try queue.sync {
             guard var current = blocklistLocked(id: id) else { throw StoreError.blocklistNotFound(id) }
             guard current.url != url else { return current }
-            let handAdded = blocklistEditsLocked(id: id).added
+            let handAdded = try blocklistEditsLocked(id: id).added
             // What was saved came from the old source. A failed download keeps
             // blocking what is saved (#252), so the old names must go now or
             // they would keep blocking under a source that never listed them.
@@ -1347,12 +1365,23 @@ public final class RuleStore: @unchecked Sendable {
 
     /// What the user changed about this list, on top of whatever its source
     /// says. Stored beside the list, so a refresh cannot quietly discard it.
-    public func blocklistEdits(id: UUID) -> BlocklistEdits {
-        queue.sync { blocklistEditsLocked(id: id) }
+    /// Throws when the edits cannot be read: that is not the same as a list
+    /// nobody edited (#647).
+    public func blocklistEdits(id: UUID) throws -> BlocklistEdits {
+        try queue.sync { try blocklistEditsLocked(id: id) }
     }
 
-    private func blocklistEditsLocked(id: UUID) -> BlocklistEdits {
-        guard let raw = getSettingLocked(Self.blocklistEditsKey(id)),
+    /// A missing or cleared row is no edits. A query that fails throws, so an
+    /// add or remove built on it rolls back instead of saving the one new
+    /// change over every earlier edit (#647).
+    private func blocklistEditsLocked(id: UUID) throws -> BlocklistEdits {
+        let stored: String?
+        do {
+            stored = try readSettingLocked(Self.blocklistEditsKey(id))
+        } catch StoreError.policyReadFailed(let reason) {
+            throw StoreError.blocklistEditsReadFailed(reason)
+        }
+        guard let raw = stored,
               let data = raw.data(using: .utf8),
               let edits = try? JSONDecoder().decode(BlocklistEdits.self, from: data) else {
             return BlocklistEdits()
@@ -1367,7 +1396,7 @@ public final class RuleStore: @unchecked Sendable {
         let names = BlocklistDomain.normaliseAll(domains)
         guard !names.isEmpty else { throw StoreError.noValidBlocklistEntries }
         return try inTransaction {
-            var edits = blocklistEditsLocked(id: id)
+            var edits = try blocklistEditsLocked(id: id)
             let namesSet = Set(names)
             edits.removed.removeAll { namesSet.contains($0) }
             var addedSet = Set(edits.added)
@@ -1391,7 +1420,7 @@ public final class RuleStore: @unchecked Sendable {
         let names = BlocklistDomain.normaliseAll(domains)
         guard !names.isEmpty else { throw StoreError.noValidBlocklistEntries }
         return try inTransaction {
-            var edits = blocklistEditsLocked(id: id)
+            var edits = try blocklistEditsLocked(id: id)
             let namesSet = Set(names)
             edits.added.removeAll { namesSet.contains($0) }
             var removedSet = Set(edits.removed)
@@ -1412,7 +1441,7 @@ public final class RuleStore: @unchecked Sendable {
     public func clearBlocklistEdits(id: UUID) throws {
         try inTransaction {
             guard blocklistLocked(id: id) != nil else { throw StoreError.blocklistNotFound(id) }
-            let added = blocklistEditsLocked(id: id).added
+            let added = try blocklistEditsLocked(id: id).added
             try setSettingLocked(Self.blocklistEditsKey(id), "")
             // A download that fails keeps blocking what is saved for the list
             // (#252). Names the user added by hand must not stay in that saved

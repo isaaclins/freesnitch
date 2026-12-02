@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# A failed read of a list's hand edits is an error, never "no edits" (#647).
+#
+# The edits read answered an empty value when the settings query could not be
+# prepared or its step failed. Adding or removing a name then saved that one
+# change over every earlier hand edit, and a refresh applied no edits, so the
+# names added by hand stopped blocking until the next good read.
+#
+# Compiled from the real helper and shared sources against a real RuleStore.
+# A list gets a download and hand edits, then a second connection breaks the
+# edits read, the way a damaged or changed table would:
+#   - the settings query cannot be prepared (the table is gone)
+#   - the settings query steps into an error on the edits rows, while writes
+#     still reach the real table through a trigger, so an edit built on the
+#     failed read would land
+# The read must throw, every add, remove, reset and source change must roll
+# back, a refresh must keep the saved copy (hand edits applied) and name the
+# list as unsaved, and once the table is back nothing was lost.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-blocklist-edits-read.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+cat > "$TMP/verify.swift" <<'SWIFT'
+import Foundation
+import SQLite3
+
+final class Answers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var byName: [String: Set<String>] = [:]
+    func set(_ name: String, _ value: Set<String>) { lock.lock(); byName[name] = value; lock.unlock() }
+    func answer(_ list: BlocklistInfo) -> Set<String>? {
+        lock.lock(); defer { lock.unlock() }
+        // Lists the store seeds on its own are not under test.
+        return byName[list.name] ?? []
+    }
+}
+
+@main
+struct Verify {
+    static var failures = 0
+
+    static func check(_ ok: Bool, _ label: String) {
+        if ok {
+            print("blocklist edits read failure: PASS: \(label)")
+        } else {
+            failures += 1
+            print("blocklist edits read failure: FAIL: \(label)")
+        }
+    }
+
+    static func isReadFailure(_ body: () throws -> Void) -> Bool {
+        do {
+            try body()
+            return false
+        } catch RuleStore.StoreError.blocklistEditsReadFailed {
+            return true
+        } catch {
+            print("blocklist edits read failure: unexpected error \(error)")
+            return false
+        }
+    }
+
+    static func sql(_ path: String, _ statement: String) {
+        var db: OpaquePointer?
+        guard sqlite3_open(path, &db) == SQLITE_OK else { fatalError("open failed") }
+        defer { sqlite3_close(db) }
+        var err: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(db, statement, nil, nil, &err) != SQLITE_OK {
+            fatalError("setup SQL failed: \(err.map { String(cString: $0) } ?? "unknown")")
+        }
+    }
+
+    static func value(_ path: String, _ query: String) -> String? {
+        var db: OpaquePointer?
+        guard sqlite3_open(path, &db) == SQLITE_OK else { fatalError("open failed") }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW,
+              let c = sqlite3_column_text(stmt, 0) else { return nil }
+        return String(cString: c)
+    }
+
+    static func names(_ store: RuleStore, _ id: UUID) -> Set<String> {
+        Set(store.blocklistEntries(blocklistID: id, search: "", offset: 0, limit: 1000).entries)
+    }
+
+    static func main() async throws {
+        let path = CommandLine.arguments[1]
+        let store = try RuleStore(path: path)
+        let alpha = try store.addCustomBlocklist(name: "Alpha", url: "https://example.com/alpha.txt",
+                                                 profileName: Profile.defaultName)
+        let answers = Answers()
+        answers.set("Alpha", ["a.example", "gone.example"])
+        let manager = BlocklistManager(store: store)
+        manager.domainListFetcher = { list in answers.answer(list) }
+        var published: Set<String> = []
+        manager.onUpdate = { [unowned manager] _ in published = manager.domains }
+        _ = await manager.refresh()
+        try store.addBlocklistEntries(id: alpha.id, domains: ["hand.example", "hand2.example"])
+        try store.removeBlocklistEntries(id: alpha.id, domains: ["gone.example"])
+        manager.rebuildFromStore()
+
+        let editsKey = "blocklist_edits_\(alpha.id.uuidString)"
+        let editsBefore = try store.blocklistEdits(id: alpha.id)
+        let savedBefore = names(store, alpha.id)
+        let infoBefore = store.blocklist(id: alpha.id)
+        check(editsBefore.added == ["hand.example", "hand2.example"] && editsBefore.removed == ["gone.example"],
+              "the hand edits are saved before anything breaks")
+        check(savedBefore == ["a.example", "hand.example", "hand2.example"] && published == savedBefore,
+              "the saved copy and the published set carry the hand edits")
+
+        func rawEdits() -> String? {
+            ["settings_real", "settings_away", "settings"].lazy.compactMap {
+                value(path, "SELECT value FROM \($0) WHERE key='\(editsKey)';")
+            }.first
+        }
+        let rawBefore = rawEdits()
+
+        func expectEditsReadFails(_ how: String) async {
+            check(isReadFailure { _ = try store.blocklistEdits(id: alpha.id) },
+                  "\(how): the edits read throws instead of answering no edits")
+            check(isReadFailure { _ = try store.addBlocklistEntries(id: alpha.id, domains: ["new.example"]) },
+                  "\(how): adding a name is refused")
+            check(isReadFailure { _ = try store.removeBlocklistEntries(id: alpha.id, domains: ["hand.example"]) },
+                  "\(how): removing a name is refused")
+            check(isReadFailure { try store.clearBlocklistEdits(id: alpha.id) },
+                  "\(how): resetting the edits is refused")
+            check(isReadFailure { _ = try store.updateBlocklistURL(id: alpha.id, url: "https://example.com/other.txt") },
+                  "\(how): changing the source is refused")
+            check(rawEdits() == rawBefore, "\(how): the stored edits were not written over")
+            check(names(store, alpha.id) == savedBefore, "\(how): the saved names did not change")
+            check(store.blocklist(id: alpha.id)?.url == alpha.url, "\(how): the source did not change")
+
+            // A refresh whose download lands while the edits cannot be read.
+            answers.set("Alpha", ["a.example", "gone.example", "fresh.example"])
+            let result = await manager.refresh()
+            check(result.unsavedLists.contains("Alpha") && result.failedLists.isEmpty && result.failureMessage?.contains("Alpha") == true,
+                  "\(how): the refresh names the list instead of reporting success")
+            check(published.isSuperset(of: ["hand.example", "hand2.example"]),
+                  "\(how): the names added by hand keep blocking")
+            check(!published.contains("gone.example"), "\(how): the name removed by hand stays unblocked")
+            check(names(store, alpha.id) == savedBefore, "\(how): the saved copy keeps the last good edits")
+            check(store.blocklist(id: alpha.id)?.lastUpdated == infoBefore?.lastUpdated,
+                  "\(how): the list does not look freshly updated")
+        }
+
+        // 1. The settings query cannot be prepared.
+        sql(path, "ALTER TABLE settings RENAME TO settings_away;")
+        await expectEditsReadFails("settings prepare fails")
+        sql(path, "ALTER TABLE settings_away RENAME TO settings;")
+
+        // 2. The settings query steps into an error on the edits rows, while
+        //    writes still go through to the real table.
+        sql(path, """
+            ALTER TABLE settings RENAME TO settings_real;
+            CREATE VIEW settings AS SELECT key,
+              CASE WHEN key LIKE 'blocklist_edits_%' THEN json('{') ELSE value END AS value FROM settings_real;
+            CREATE TRIGGER settings_write INSTEAD OF INSERT ON settings BEGIN
+              INSERT OR REPLACE INTO settings_real(key, value) VALUES (NEW.key, NEW.value);
+            END;
+            """)
+        await expectEditsReadFails("a settings step fails")
+        sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
+
+        // 3. Back to normal: nothing was lost, and edits and refreshes work.
+        check(try store.blocklistEdits(id: alpha.id) == editsBefore, "once readable the hand edits are all still there")
+        try store.addBlocklistEntries(id: alpha.id, domains: ["new.example"])
+        let after = try store.blocklistEdits(id: alpha.id)
+        check(after.added == ["hand.example", "hand2.example", "new.example"] && after.removed == ["gone.example"],
+              "the next edit is added to the earlier ones")
+        let result = await manager.refresh()
+        check(result.isComplete, "the next refresh is complete")
+        check(published == ["a.example", "fresh.example", "hand.example", "hand2.example", "new.example"],
+              "the next refresh applies every hand edit to the new download")
+
+        if failures == 0 {
+            print("blocklist edits read failure: PASS (all checks)")
+        } else {
+            print("blocklist edits read failure: \(failures) FAILURES")
+            exit(1)
+        }
+    }
+}
+SWIFT
+
+# shellcheck disable=SC2046
+xcrun swiftc -O -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos13.0 -parse-as-library \
+  -o "$TMP/run" \
+  $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
+  "$ROOT"/Sources/Shared/*.swift "$TMP/verify.swift" -lsqlite3
+"$TMP/run" "$TMP/edits.sqlite"

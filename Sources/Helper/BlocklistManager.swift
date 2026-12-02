@@ -219,7 +219,20 @@ final class BlocklistManager: @unchecked Sendable {
                 }
                 // Hand edits are reapplied after every download, which is the
                 // whole reason they are stored apart from the entries (#97).
-                let set = BlocklistManager.applying(store.blocklistEdits(id: list.id), to: source)
+                // Edits that cannot be read are not "no edits": saving the
+                // download without them would drop the names added by hand.
+                // The list is named as unsaved and its saved copy, edits
+                // applied, keeps blocking (#647).
+                let edits: BlocklistEdits
+                do {
+                    edits = try store.blocklistEdits(id: list.id)
+                } catch {
+                    unsaved.append(list.name)
+                    PSLog.error(PSLog.helper,
+                                "hand edits of blocklist \(list.name) could not be read; its saved entries stay in effect: \(error: error)")
+                    continue
+                }
+                let set = BlocklistManager.applying(edits, to: source)
                 // Only the download's own fields are written, never `enabled`:
                 // with downloads on a schedule (#491) the user may switch the
                 // list off while one runs, and a stale copy would switch it
@@ -254,9 +267,13 @@ final class BlocklistManager: @unchecked Sendable {
         // blocks from its saved copy until its own download lands.
         var merged: Set<String> = []
         for list in store.allBlocklists() where list.enabled {
-            if let fresh = downloaded[list.id], fresh.url == list.url {
-                merged.formUnion(BlocklistManager.applying(store.blocklistEdits(id: list.id), to: fresh.names))
+            if let fresh = downloaded[list.id], fresh.url == list.url,
+               let edits = try? store.blocklistEdits(id: list.id) {
+                merged.formUnion(BlocklistManager.applying(edits, to: fresh.names))
             } else {
+                // Also when the edits can no longer be read: the saved copy
+                // still has the last good edits applied, so it never drops a
+                // name added by hand (#647).
                 merged.formUnion(storedEntries(of: list))
             }
         }
