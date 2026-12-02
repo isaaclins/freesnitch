@@ -174,6 +174,7 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
         let fileNumber: Int64
         let permissions: Int
         let owner: Int
+        let group: Int
     }
 
     private struct CacheEntry {
@@ -226,7 +227,8 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
             modified: attributes[.modificationDate] as? Date,
             fileNumber: (attributes[.systemFileNumber] as? NSNumber)?.int64Value ?? -1,
             permissions: (attributes[.posixPermissions] as? NSNumber)?.intValue ?? -1,
-            owner: (attributes[.ownerAccountID] as? NSNumber)?.intValue ?? -1
+            owner: (attributes[.ownerAccountID] as? NSNumber)?.intValue ?? -1,
+            group: (attributes[.groupOwnerAccountID] as? NSNumber)?.intValue ?? -1
         )
     }
 
