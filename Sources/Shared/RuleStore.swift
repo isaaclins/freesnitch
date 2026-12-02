@@ -125,14 +125,26 @@ public final class RuleStore: @unchecked Sendable {
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.rulestore")
     public let path: String
 
+    /// How much of the saved connection list is kept (#544).
+    public let connectionHistory: ConnectionHistoryLimits
+    /// Inserts since the last prune was scheduled. Starts at the trigger so
+    /// the first recorded connection also clears a backlog left by a version
+    /// that never trimmed the table. Guarded by `queue`.
+    private var connectionInsertsSincePrune: Int
+    /// A prune is queued or running. Guarded by `queue`.
+    private var connectionPruneScheduled = false
+
     /// The folder, the database and its `-wal`/`-shm` files may be used only
     /// by `owner` (the helper passes root): the folder is kept at 0700, the
     /// files at 0600. Looser modes left by an older install are tightened
     /// here; anything that cannot be made private (a link, another owner, a
     /// mode that will not change) stops the open instead of recording into a
     /// file other accounts can read (#290).
-    public init(path: String, owner: uid_t = geteuid()) throws {
+    public init(path: String, owner: uid_t = geteuid(),
+                connectionHistory: ConnectionHistoryLimits = .standard) throws {
         self.path = path
+        self.connectionHistory = connectionHistory
+        self.connectionInsertsSincePrune = connectionHistory.pruneEvery
         let dir = (path as NSString).deletingLastPathComponent
         try Self.securePrivatePath(dir, kind: S_IFDIR, mode: 0o700, owner: owner, create: true)
         for file in Self.databaseFiles(path) {
@@ -1647,27 +1659,125 @@ public final class RuleStore: @unchecked Sendable {
             latitude,longitude,first_seen,last_seen
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
         """
-        try execute(sql) { stmt in
-            sqlite3_bind_text(stmt, 1, c.id.uuidString, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_int(stmt, 2, c.pid)
-            sqlite3_bind_text(stmt, 3, c.processName, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 4, c.processPath, -1, SQLITE_TRANSIENT)
-            bindOpt(stmt, 5, c.processBundleId)
-            sqlite3_bind_int(stmt, 6, Int32(c.localPort))
-            sqlite3_bind_text(stmt, 7, c.remoteHost, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 8, c.remoteIP, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_int(stmt, 9, Int32(c.remotePort))
-            sqlite3_bind_text(stmt, 10, c.direction.rawValue, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 11, c.status.rawValue, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 12, c.protocolName, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_int64(stmt, 13, c.bytesIn)
-            sqlite3_bind_int64(stmt, 14, c.bytesOut)
-            bindOpt(stmt, 15, c.country)
-            bindOpt(stmt, 16, c.countryCode)
-            if let v = c.latitude { sqlite3_bind_double(stmt, 17, v) } else { sqlite3_bind_null(stmt, 17) }
-            if let v = c.longitude { sqlite3_bind_double(stmt, 18, v) } else { sqlite3_bind_null(stmt, 18) }
-            sqlite3_bind_double(stmt, 19, c.firstSeen.timeIntervalSince1970)
-            sqlite3_bind_double(stmt, 20, c.lastSeen.timeIntervalSince1970)
+        try queue.sync {
+            try executeLocked(sql) { stmt in
+                self.bindConnection(stmt, c)
+            }
+            connectionInsertsSincePrune += 1
+            scheduleConnectionPruneLocked()
+        }
+    }
+
+    private func bindConnection(_ stmt: OpaquePointer?, _ c: Connection) {
+        sqlite3_bind_text(stmt, 1, c.id.uuidString, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int(stmt, 2, c.pid)
+        sqlite3_bind_text(stmt, 3, c.processName, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 4, c.processPath, -1, SQLITE_TRANSIENT)
+        bindOpt(stmt, 5, c.processBundleId)
+        sqlite3_bind_int(stmt, 6, Int32(c.localPort))
+        sqlite3_bind_text(stmt, 7, c.remoteHost, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 8, c.remoteIP, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int(stmt, 9, Int32(c.remotePort))
+        sqlite3_bind_text(stmt, 10, c.direction.rawValue, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 11, c.status.rawValue, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 12, c.protocolName, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int64(stmt, 13, c.bytesIn)
+        sqlite3_bind_int64(stmt, 14, c.bytesOut)
+        bindOpt(stmt, 15, c.country)
+        bindOpt(stmt, 16, c.countryCode)
+        if let v = c.latitude { sqlite3_bind_double(stmt, 17, v) } else { sqlite3_bind_null(stmt, 17) }
+        if let v = c.longitude { sqlite3_bind_double(stmt, 18, v) } else { sqlite3_bind_null(stmt, 18) }
+        sqlite3_bind_double(stmt, 19, c.firstSeen.timeIntervalSince1970)
+        sqlite3_bind_double(stmt, 20, c.lastSeen.timeIntervalSince1970)
+    }
+
+    /// Queues a prune once enough rows came in since the last one. The prune
+    /// runs later on `queue`, one bounded chunk per turn, so a recording or
+    /// a read waits for at most one chunk, never for the whole trim.
+    /// Caller holds `queue`.
+    private func scheduleConnectionPruneLocked() {
+        guard !connectionPruneScheduled,
+              connectionInsertsSincePrune >= connectionHistory.pruneEvery else { return }
+        connectionPruneScheduled = true
+        connectionInsertsSincePrune = 0
+        queue.async { [weak self] in self?.connectionPruneTurnLocked() }
+    }
+
+    /// One turn of a scheduled prune; queues the next turn while rows are
+    /// left to delete. A failure ends this prune quietly: the next batch of
+    /// inserts schedules another, and nothing is blocked meanwhile.
+    private func connectionPruneTurnLocked() {
+        let more: Bool
+        do {
+            more = try pruneConnectionChunkLocked(now: Date())
+        } catch {
+            PSLog.error(PSLog.helper, "saved connection list prune failed: \(error: error)")
+            more = false
+        }
+        if more {
+            queue.async { [weak self] in self?.connectionPruneTurnLocked() }
+        } else {
+            connectionPruneScheduled = false
+        }
+    }
+
+    /// Deletes up to one chunk of rows that are older than the retention or
+    /// beyond the newest `maxRows`, oldest first. Returns whether rows that
+    /// should go are left. Caller holds `queue`.
+    private func pruneConnectionChunkLocked(now: Date) throws -> Bool {
+        let chunk = connectionHistory.pruneChunk
+        let cutoff = now.timeIntervalSince1970 - connectionHistory.retention
+        try executeLocked("""
+            DELETE FROM connections WHERE rowid IN (
+                SELECT rowid FROM connections WHERE last_seen < ? LIMIT ?
+            );
+            """) { stmt in
+            sqlite3_bind_double(stmt, 1, cutoff)
+            sqlite3_bind_int64(stmt, 2, Int64(chunk))
+        }
+        if sqlite3_changes(db) >= chunk { return true }
+
+        var stmt: OpaquePointer?
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM connections;", -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW else {
+            throw sqliteErrorLocked(code: 3)
+        }
+        let excess = Int(sqlite3_column_int64(stmt, 0)) - connectionHistory.maxRows
+        guard excess > 0 else { return false }
+        let batch = min(excess, chunk)
+        try executeLocked("""
+            DELETE FROM connections WHERE rowid IN (
+                SELECT rowid FROM connections ORDER BY last_seen ASC LIMIT ?
+            );
+            """) { stmt in
+            sqlite3_bind_int64(stmt, 1, Int64(batch))
+        }
+        return excess > batch
+    }
+
+    /// Trims the saved connection list to `connectionHistory` now, chunk by
+    /// chunk, letting other work on the store run between chunks. The helper
+    /// does not need to call this: recording schedules it by itself.
+    public func pruneConnections(now: Date = Date()) throws {
+        while try queue.sync(execute: { try pruneConnectionChunkLocked(now: now) }) {}
+    }
+
+    /// Rows in the saved connection list, for tests and diagnostics.
+    public func connectionRowCount() -> Int {
+        queue.sync {
+            var stmt: OpaquePointer?
+            defer { if stmt != nil { sqlite3_finalize(stmt) } }
+            guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM connections;", -1, &stmt, nil) == SQLITE_OK,
+                  sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+            return Int(sqlite3_column_int64(stmt, 0))
+        }
+    }
+
+    /// Waits until a scheduled prune has finished, for tests.
+    func waitForConnectionPrune() {
+        while queue.sync(execute: { connectionPruneScheduled }) {
+            queue.sync {}
         }
     }
 
@@ -2019,4 +2129,34 @@ public final class RuleStore: @unchecked Sendable {
         let ls = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 19))
         return Connection(id: id, pid: pid, processName: pname, processPath: ppath, processBundleId: bid, localPort: lp, remoteHost: host, remoteIP: ip, remotePort: rp, direction: dir, status: status, protocolName: proto, bytesIn: bin, bytesOut: bout, country: cn, countryCode: cc, latitude: lat, longitude: lon, firstSeen: fs, lastSeen: ls)
     }
+}
+
+/// How much of the saved connection list the policy database keeps (#544).
+///
+/// The helper saves each open connection as a new row on every two-second
+/// poll, and the readers only ever ask for the newest few hundred rows (the
+/// live list asks for 500). Rows older than Insights' raw retention, or
+/// beyond the newest `maxRows`, are deleted. On a busy Mac the row cap is
+/// what applies, and it covers only minutes of polls: this table is a live
+/// list, not history. Insights keeps the history and is not touched.
+public struct ConnectionHistoryLimits: Sendable {
+    public var maxRows: Int
+    public var retention: TimeInterval
+    /// Inserts between two prunes.
+    public var pruneEvery: Int
+    /// Rows one prune turn deletes at most before letting other work run.
+    public var pruneChunk: Int
+
+    public init(maxRows: Int, retention: TimeInterval, pruneEvery: Int, pruneChunk: Int) {
+        self.maxRows = max(1, maxRows)
+        self.retention = retention
+        self.pruneEvery = max(1, pruneEvery)
+        self.pruneChunk = max(1, pruneChunk)
+    }
+
+    public static let standard = ConnectionHistoryLimits(
+        maxRows: 20_000,
+        retention: InsightsLimits.rawRetention,
+        pruneEvery: 500,
+        pruneChunk: 2_000)
 }
