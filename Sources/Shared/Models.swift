@@ -404,6 +404,34 @@ public struct DNSListenerFailure: Codable, Sendable, Hashable {
     }
 }
 
+/// The two tools the helper's traffic monitor reads. nettop gives per-app
+/// usage and per-connection byte counts, lsof the list of open connections.
+public enum MonitorSource: String, Codable, Sendable, CaseIterable {
+    case nettop
+    case lsof
+}
+
+/// One monitor data source that is not running, and why (#254).
+public struct MonitorSourceFailure: Codable, Sendable, Equatable, Hashable {
+    /// A `MonitorSource` raw value, kept as text so a newer helper's source
+    /// still decodes in an older app.
+    public let source: String
+    public let reason: String
+    public init(source: String, reason: String) {
+        self.source = source
+        self.reason = reason
+    }
+
+    /// What the user is missing while this source is down, as a clause.
+    public var consequence: String {
+        switch MonitorSource(rawValue: source) {
+        case .nettop: return "per-app usage and byte counts are missing"
+        case .lsof: return "the connection list is missing"
+        case nil: return "part of the monitor data is missing"
+        }
+    }
+}
+
 public struct HelperStatus: Codable, Sendable {
     /// The build the helper process is actually running. Captured when the
     /// process started, so an in-place update cannot change it under a daemon
@@ -446,8 +474,14 @@ public struct HelperStatus: Codable, Sendable {
     /// anything that reads saved connections can say the list is not
     /// complete (#277). Nil when every save worked, or from an older helper.
     public var connectionHistoryWriteFailure: ConnectionHistoryWriteFailure?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil) {
+    /// The monitor data sources that are not running while `running` is
+    /// true. `running` only says monitoring was started; overall traffic
+    /// keeps coming from interface counters without either source (#254).
+    /// Optional so status payloads from older helpers still decode.
+    public var monitorSourceFailures: [MonitorSourceFailure]?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil) {
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
+        self.monitorSourceFailures = monitorSourceFailures
         self.appPath = appPath
         self.dnsProxyFailedListeners = dnsProxyFailedListeners
         self.mode = mode
@@ -461,6 +495,16 @@ public struct HelperStatus: Codable, Sendable {
         self.dnsProxyPort = dnsProxyPort
         self.activeRules = activeRules
         self.blockedToday = blockedToday
+    }
+
+    /// The monitor's state in one phrase: "running", "stopped", or which
+    /// source is down and what is missing because of it (#254).
+    public var monitorSummary: String {
+        let failed = running ? (monitorSourceFailures ?? []) : []
+        guard !failed.isEmpty else { return running ? "running" : "stopped" }
+        return "running, but " + failed
+            .map { "\($0.source) \($0.reason), so \($0.consequence)" }
+            .joined(separator: "; ")
     }
 
     /// The DNS proxy's state in one phrase: "running", "stopped", or which

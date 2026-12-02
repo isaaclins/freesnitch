@@ -1049,8 +1049,16 @@ final class HelperClient: NSObject, ObservableObject {
         }
     }
 
+    /// A source that could not start comes back in the reply; the status
+    /// carries it from then on, so fetch that now instead of at the next ping
+    /// (#254).
     func startMonitoring() {
-        remote?.startMonitoring { _, _ in }
+        remote?.startMonitoring { [weak self] ok, message in
+            if !ok {
+                PSLog.error(PSLog.app, "monitoring started without \(public: message ?? "a data source")")
+            }
+            Task { @MainActor in self?.refreshStatus() }
+        }
     }
 
     /// The helper downloads every enabled list and answers when it is done, so

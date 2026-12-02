@@ -41,6 +41,16 @@ enum DemoMode {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REFUSE_PROFILE_SWITCH"] == "1"
     }
 
+    /// `FREESNITCH_DEMO_MONITOR_DOWN=nettop` (or `lsof`, or both, comma
+    /// separated): that monitor source reads as not running, for reviewing
+    /// what the Monitor says about it (#254).
+    static var monitorSourceFailures: [MonitorSourceFailure] {
+        guard isOn, let list = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_MONITOR_DOWN"] else { return [] }
+        return list.split(separator: ",").compactMap { MonitorSource(rawValue: $0.trimmingCharacters(in: .whitespaces)) }
+            .map { MonitorSourceFailure(source: $0.rawValue,
+                                        reason: $0 == .nettop ? "exited with status 1" : "could not start (The file “lsof” doesn’t exist.)") }
+    }
+
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.
     static var settingsPane: String? {
         isOn ? ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SETTINGS_PANE"] : nil

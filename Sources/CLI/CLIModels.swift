@@ -54,6 +54,11 @@ struct HelperReport: Encodable {
     let policyGeneration: UInt64?
     /// Connections the helper could not save since it started (#277).
     let connectionHistoryWriteFailure: ConnectionHistoryWriteFailure?
+    /// Monitor data sources (nettop, lsof) that are not running (#254).
+    /// Absent when the helper predates the list.
+    let monitorSourceFailures: [MonitorSourceFailure]?
+    /// "running", "stopped", or which source is down and what is missing.
+    let monitorSummary: String
 }
 
 struct BlocklistReport: Encodable {

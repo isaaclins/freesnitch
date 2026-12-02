@@ -68,6 +68,9 @@ final class AppState: ObservableObject {
     @Published var dnsProxyPort: Int = Int(AppConstants.dnsProxyPort)
     /// Why pf is not loaded, when the helper knows.
     @Published var pfctlFailure: String?
+    /// The monitor's data sources that are not running, so the Monitor can
+    /// say why per-app usage or the connection list is empty (#254).
+    @Published var monitorSourceFailures: [MonitorSourceFailure] = []
     /// Why the last mode change did not take, shown next to the picker.
     @Published var modeChangeFailure: String?
     @Published var logs: [LogEntry] = []
@@ -227,6 +230,8 @@ final class AppState: ObservableObject {
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
         pfctlFailure = status.pfctlError
+        let monitorFailures = status.running ? (status.monitorSourceFailures ?? []) : []
+        if monitorFailures != monitorSourceFailures { monitorSourceFailures = monitorFailures }
         guard !enforcementChangePending else { return }
         let live = status.enforcementActive
         guard live != enforcementEnabled else { return }
