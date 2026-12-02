@@ -183,6 +183,11 @@ struct Verify {
         rawBefore = rawEdits()
         check(isReadFailure { _ = try store.blocklistEdits(id: alpha.id) },
               "edits that are not JSON at all are a failed read")
+        // A NUL in front of the saved edits must not cut the value down to
+        // something that reads as empty.
+        sql(path, "UPDATE settings SET value=char(0) || '\(goodRaw)' WHERE key='\(editsKey)';")
+        rawBefore = rawEdits()
+        await expectEditsReadFails("the stored edits start with a NUL")
         // An empty row is what resetting the edits writes: that is no edits.
         setRawEdits("")
         check((try? store.blocklistEdits(id: alpha.id)) == BlocklistEdits(),

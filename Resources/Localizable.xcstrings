@@ -8194,6 +8194,16 @@
         }
       }
     },
+    "the saved edits are damaged" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "сохранённые изменения повреждены"
+          }
+        }
+      }
+    },
     "The traffic monitor isn't collecting app data" : {
       "localizations" : {
         "ru" : {
