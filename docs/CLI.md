@@ -461,6 +461,7 @@ parse prose:
 | --- | --- |
 | `alert_already_answered` | The app, or another CLI answer, answered it first |
 | `alert_expired` | The alert timed out; the flow already resumed fail-open |
+| `alert_owner_disconnected` | The app that showed it quit or lost its helper connection before an answer; the flow resumes fail-open when its own ask timeout runs out |
 | `alert_not_found` | No alert with that ID is or was pending on this helper |
 | `alert_rule_not_stored` | The flow was answered; the remembered rule was refused |
 | `pending_alerts_unsupported` | The running helper predates this feature |

@@ -1484,6 +1484,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             reply(false, "the alert was already answered by the \(answerer.rawValue)")
         case .expired:
             reply(false, "the alert had already expired")
+        case .ownerDisconnected:
+            reply(false, "the app that showed the alert had disconnected")
         case .unknown:
             reply(false, "no such pending alert")
         }
@@ -1540,6 +1542,12 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 state: .expired,
                 resolvedAt: at,
                 message: "Alert \(decoded.id.uuidString) expired before it was answered. The flow resumed with the fail-open default.")
+        case .ownerDisconnected(let at):
+            response = PendingAlertAnswerResponse(
+                id: decoded.id,
+                state: .ownerDisconnected,
+                resolvedAt: at,
+                message: "Alert \(decoded.id.uuidString) can no longer be answered: the FreeSnitch app that showed it disconnected from the helper. The network extension resumes the flow with the fail-open default when its own ask timeout runs out.")
         case .unknown:
             response = PendingAlertAnswerResponse(
                 id: decoded.id,

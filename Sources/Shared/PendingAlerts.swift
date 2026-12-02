@@ -416,6 +416,10 @@ public struct PendingAlertAnswerResponse: Codable, Sendable {
         case answered
         case alreadyAnswered = "already-answered"
         case expired
+        /// The app that showed the alert disconnected before anyone answered.
+        /// The flow is not resumed yet: the extension resumes it with the
+        /// fail-open default when its own ask timeout runs out (#203).
+        case ownerDisconnected = "owner-disconnected"
         case unknown
     }
 
@@ -603,6 +607,8 @@ public final class PendingAlertRegistry: @unchecked Sendable {
         case answered(PendingAlertDescriptor)
         case alreadyAnswered(by: PendingAlertAnswerer, at: Date)
         case expired(at: Date)
+        /// The app that registered it went away before an answer (#203).
+        case ownerDisconnected(at: Date)
         case unknown
     }
 
@@ -615,6 +621,7 @@ public final class PendingAlertRegistry: @unchecked Sendable {
     private enum HistoryOutcome: Equatable {
         case answered(by: PendingAlertAnswerer)
         case expired
+        case ownerDisconnected
     }
 
     private var entries: [UUID: Entry] = [:]
@@ -722,13 +729,16 @@ public final class PendingAlertRegistry: @unchecked Sendable {
     }
 
     /// Drops every entry registered over a connection that went away. Their
-    /// flows are still resumed by the extension's own timeout.
+    /// flows are still resumed by the extension's own timeout, which has not
+    /// necessarily run out yet, so they are recorded as disconnected rather
+    /// than expired: a later answer must not be told the flow already resumed
+    /// (#203).
     public func withdrawAll(ownerKey: ObjectIdentifier, now: Date = Date()) {
         lock.lock()
         let doomed = entries.filter { $0.value.ownerKey == ownerKey }
         for id in doomed.keys {
             entries.removeValue(forKey: id)
-            record(id: id, outcome: .expired, at: now)
+            record(id: id, outcome: .ownerDisconnected, at: now)
         }
         lock.unlock()
         for entry in doomed.values { entry.resolve(.withdrawn(at: now)) }
@@ -784,6 +794,7 @@ public final class PendingAlertRegistry: @unchecked Sendable {
         switch recorded.outcome {
         case .answered(let answerer): return .alreadyAnswered(by: answerer, at: recorded.at)
         case .expired: return .expired(at: recorded.at)
+        case .ownerDisconnected: return .ownerDisconnected(at: recorded.at)
         }
     }
 }
