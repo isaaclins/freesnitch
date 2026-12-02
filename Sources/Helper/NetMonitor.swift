@@ -34,8 +34,11 @@ final class NetMonitor: @unchecked Sendable {
     /// The data sources that are not running and why, by source. nettop gives
     /// per-app usage and byte counts, lsof the connection list; the traffic
     /// graph comes from interface counters and keeps moving without either,
-    /// so a monitor missing one looked healthy (#254). Only touched on `queue`.
+    /// so a monitor missing one looked healthy (#254). Under its own lock, not
+    /// `queue`: status reads it, and must not wait behind an lsof poll.
     private var failures: [MonitorSource: String] = [:]
+    private var lsofPolls = 0
+    private let failuresLock = NSLock()
     private let nettopPath: String
     private let lsofPath: String
 
@@ -48,44 +51,61 @@ final class NetMonitor: @unchecked Sendable {
 
     /// Start and stop arrive on XPC threads while nettop output is parsed on
     /// `queue`; running both there keeps the frame state single-threaded.
-    /// Returns the sources that could not start. lsof runs on its first poll,
-    /// a second later, so its failure shows in `sourceFailures` from then on.
+    /// Returns the sources that could not start. A restart keeps what was
+    /// failing until that source starts, so a recovery is logged and a
+    /// source that is still down doesn't read healthy in between.
     @discardableResult
     func start() -> [MonitorSourceFailure] {
         queue.sync {
             stopLocked()   // idempotent: tear down any existing pollers before (re)starting
+            // lsof first runs on the poll a second from now; a missing one is
+            // in the start reply instead of only in a later status.
+            if !FileManager.default.isExecutableFile(atPath: lsofPath) {
+                setFailure(.lsof, "could not start (no program at \(lsofPath))")
+            }
             startLsofPolling()
             startTrafficSampling()
             startNettop()
             isRunning = true
-            return failureListLocked()
         }
+        return sourceFailures
     }
 
     /// The sources that are not running right now, nettop first.
     var sourceFailures: [MonitorSourceFailure] {
-        queue.sync { failureListLocked() }
-    }
-
-    private func failureListLocked() -> [MonitorSourceFailure] {
-        MonitorSource.allCases.compactMap { source in
+        failuresLock.lock(); defer { failuresLock.unlock() }
+        return MonitorSource.allCases.compactMap { source in
             failures[source].map { MonitorSourceFailure(source: source.rawValue, reason: $0) }
         }
     }
 
+    /// lsof polls finished since this monitor was made, so a test can wait for
+    /// one instead of sleeping.
+    var lsofPollCount: Int {
+        failuresLock.lock(); defer { failuresLock.unlock() }
+        return lsofPolls
+    }
+
     /// Logs a source going down once, not on every poll, and its recovery.
     private func setFailure(_ source: MonitorSource, _ reason: String?) {
-        guard failures[source] != reason else { return }
+        failuresLock.lock()
+        let changed = failures[source] != reason
+        failures[source] = reason
+        failuresLock.unlock()
+        guard changed else { return }
         if let reason {
             PSLog.error(PSLog.netmon, "\(public: source.rawValue) is not running: \(public: reason)")
         } else {
             PSLog.error(PSLog.netmon, "\(public: source.rawValue) is running again")
         }
-        failures[source] = reason
     }
 
+    /// Stopping on purpose is not a failure: nothing is reported afterwards.
     func stop() {
         queue.sync { stopLocked() }
+        failuresLock.lock()
+        failures = [:]
+        failuresLock.unlock()
     }
 
     private func stopLocked() {
@@ -98,7 +118,6 @@ final class NetMonitor: @unchecked Sendable {
         nettopInput = nil
         pending = ""; frame = []
         socketBytes = [:]
-        failures = [:]
         isRunning = false
     }
 
@@ -121,9 +140,11 @@ final class NetMonitor: @unchecked Sendable {
             // Was silent: the connection list stayed empty with nothing in
             // the log (#254).
             setFailure(.lsof, "could not start (\(error.localizedDescription))")
+            countLsofPoll()
             return
         }
         setFailure(.lsof, nil)
+        defer { countLsofPoll() }
         // Drain the pipe BEFORE waiting. `lsof -i` on a busy Mac easily exceeds
         // the 64 KB pipe buffer, and waiting first deadlocks the monitor queue
         // permanently: lsof blocks writing, we block waiting, and the
@@ -132,6 +153,10 @@ final class NetMonitor: @unchecked Sendable {
         p.waitUntilExit()
         guard let txt = String(data: data, encoding: .utf8) else { return }
         onConnections?(parseLsofOutput(txt))
+    }
+
+    private func countLsofPoll() {
+        failuresLock.lock(); lsofPolls += 1; failuresLock.unlock()
     }
 
     /// Connections from one `lsof -F pcnTP` dump. Internal so a test can feed
@@ -288,6 +313,7 @@ final class NetMonitor: @unchecked Sendable {
             setFailure(.nettop, "could not start (\(error.localizedDescription))")
             return
         }
+        setFailure(.nettop, nil)
         nettopProc = p
         nettopInput = input
         nettopOutput = pipe.fileHandleForReading

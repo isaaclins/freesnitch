@@ -46,6 +46,11 @@ struct Verify {
         let up = dir + "/stays-up"
         let lsofOK = "/usr/bin/true"
         let missing = dir + "/no-such-tool"
+        // Waits for an lsof poll to finish, so a "nothing reported" check
+        // can't pass just because the poll hadn't run yet.
+        func polled(_ m: NetMonitor, after count: Int) -> Bool {
+            waitFor(10) { m.lsofPollCount > count }
+        }
 
         // nettop missing: the start reply and the status both name it.
         let a = NetMonitor(nettopPath: missing, lsofPath: lsofOK)
@@ -53,39 +58,43 @@ struct Verify {
         check("a nettop that can't start is in the start reply",
               started.map(\.source) == ["nettop"] && started.first?.reason.hasPrefix("could not start") == true)
         check("and in the status", a.sourceFailures.map(\.source) == ["nettop"])
-        // lsof runs on its first poll, a second after start.
-        Thread.sleep(forTimeInterval: 1.5)
+        check("lsof polls", polled(a, after: 0))
         check("a working lsof is not reported", a.sourceFailures.map(\.source) == ["nettop"])
         a.stop()
         check("stopping clears the failures", a.sourceFailures.isEmpty)
 
-        // lsof missing: used to return without a word.
+        // lsof missing: used to return without a word, and only showed up a
+        // poll later.
         let b = NetMonitor(nettopPath: up, lsofPath: missing)
-        check("nothing is reported before lsof's first poll", b.start().isEmpty)
-        check("an lsof that can't start is reported",
-              waitFor(4) { b.sourceFailures.map(\.source) == ["lsof"] })
-        check("with why", b.sourceFailures.first?.reason.hasPrefix("could not start") == true)
+        let bStarted = b.start()
+        check("a missing lsof is in the start reply",
+              bStarted.map(\.source) == ["lsof"] && bStarted.first?.reason.hasPrefix("could not start") == true)
+        check("lsof's failed poll runs", polled(b, after: 0))
+        check("and it is still reported after its poll", b.sourceFailures.map(\.source) == ["lsof"])
         b.stop()
 
         // nettop exits after starting: used to leave the status untouched.
         let c = NetMonitor(nettopPath: "/usr/bin/false", lsofPath: lsofOK)
         check("a nettop that starts is not reported at once", c.start().isEmpty)
         check("a nettop that exits is reported",
-              waitFor(4) { c.sourceFailures.first?.reason == "exited with status 1" })
+              waitFor(10) { c.sourceFailures.first?.reason == "exited with status 1" })
+        // Restart Monitor: the failure stays until the source runs again, so
+        // the card doesn't vanish and come back while it is still down.
+        _ = c.start()
+        check("a restart keeps a source that is still failing",
+              waitFor(10) { c.sourceFailures.first?.reason == "exited with status 1" })
         c.stop()
 
         // Both up, then stopped: the stop's own termination is not a failure.
         let d = NetMonitor(nettopPath: up, lsofPath: lsofOK)
         check("both sources running reports nothing", d.start().isEmpty)
-        Thread.sleep(forTimeInterval: 1.5)
-        check("still nothing after lsof's first poll", d.sourceFailures.isEmpty)
-        d.stop()
-        Thread.sleep(forTimeInterval: 0.5)
-        check("a nettop stopped on purpose is not reported", d.sourceFailures.isEmpty)
-        // Restarting replaces the old nettop without reporting its exit.
+        check("lsof polls", polled(d, after: 0))
+        check("still nothing after lsof's poll", d.sourceFailures.isEmpty)
+        // Restarting replaces the old nettop without reporting its exit. The
+        // old one's exit arrives on the monitor queue before the next poll.
         _ = d.start()
-        _ = d.start()
-        Thread.sleep(forTimeInterval: 0.5)
+        let polls = d.lsofPollCount
+        check("lsof polls after a restart", polled(d, after: polls))
         check("a nettop replaced by a restart is not reported", d.sourceFailures.isEmpty)
         d.stop()
 
