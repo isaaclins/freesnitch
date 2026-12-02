@@ -230,15 +230,31 @@ final class SystemExtensionManager: NSObject, ObservableObject {
 
     /// False in demo mode, so the demo treats this build like the monitor-only
     /// one and never submits a system extension request (#388).
+    /// Only a bundle known to embed the extension turns the filter on. One
+    /// whose extension folder can't be read never does (fail open), but it
+    /// isn't taken for the monitor-only build either: activation says why
+    /// the filter stays off, and an uninstall still asks macOS to remove the
+    /// extension (#602).
     private var hasEmbeddedExtension: Bool {
         guard !demo else { return false }
-        return InstallLocation.embedsSystemExtension(Bundle.main.bundleURL)
+        return embeddedExtension == .present
+    }
+
+    private var embeddedExtension: EmbeddedExtensionPresence {
+        guard !demo else { return .absent }
+        return InstallLocation.embeddedExtension(Bundle.main.bundleURL)
     }
 
     /// Activate the extension (no-op if this build doesn't embed one).
     func activate() {
-        guard hasEmbeddedExtension else {
+        switch embeddedExtension {
+        case .present:
+            break
+        case .absent:
             status = .unsupported
+            return
+        case .unreadable(let error):
+            fail(String(localized: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again."))
             return
         }
         status = .activating
@@ -253,7 +269,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
 
     func deactivate() {
         disableFilter()
-        guard hasEmbeddedExtension else { return }
+        // Unreadable may still be a firewall build: ask macOS anyway (#602).
+        guard embeddedExtension != .absent else { return }
         requestKind = .deactivation
         let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
         request.delegate = self
@@ -288,7 +305,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         uninstallState = .deactivating
         uninstallNeedsApproval = false
         startDeactivationTimeout(after: Self.deactivationAnswerTimeout)
-        guard hasEmbeddedExtension else {
+        // An unreadable bundle may still have staged an extension, so only a
+        // build known to be monitor-only skips macOS's answer (#602).
+        guard embeddedExtension != .absent else {
             // Nothing was ever staged from this bundle, so there is no OS
             // answer to wait for. Still drop the filter configuration, and
             // answer once that is done.

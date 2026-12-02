@@ -21,48 +21,6 @@ enum CLIAppBundle {
     /// so doctor never calls a firewall build monitor-only by mistake (#256).
     static var embeddedNetworkExtension: EmbeddedExtensionPresence {
         guard let appURL else { return .absent }
-        return EmbeddedExtensionPresence.inspect(
-            appURL.appendingPathComponent("Contents/Library/SystemExtensions", isDirectory: true))
-    }
-}
-
-enum EmbeddedExtensionPresence: Equatable {
-    case present
-    case absent
-    case unreadable(String)
-
-    static func inspect(_ directory: URL, fileManager: FileManager = .default) -> EmbeddedExtensionPresence {
-        do {
-            let entries = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            return entries.contains { $0.pathExtension == "systemextension" } ? .present : .absent
-        } catch {
-            if isMissing(error) { return .absent }
-            return .unreadable("\(directory.path) could not be read: \(describe(error))")
-        }
-    }
-
-    private static func isMissing(_ error: Error) -> Bool {
-        let ns = error as NSError
-        if ns.domain == NSCocoaErrorDomain,
-           ns.code == NSFileReadNoSuchFileError || ns.code == NSFileNoSuchFileError {
-            return true
-        }
-        if ns.domain == NSPOSIXErrorDomain, ns.code == Int(ENOENT) {
-            return true
-        }
-        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError,
-           underlying.domain == NSPOSIXErrorDomain,
-           underlying.code == Int(ENOENT) {
-            return true
-        }
-        return false
-    }
-
-    private static func describe(_ error: Error) -> String {
-        let ns = error as NSError
-        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.domain == NSPOSIXErrorDomain {
-            return String(cString: strerror(Int32(underlying.code)))
-        }
-        return ns.localizedDescription
+        return EmbeddedExtensionPresence.inspect(bundle: appURL)
     }
 }
