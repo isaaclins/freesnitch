@@ -361,6 +361,22 @@ struct PendingAlertHarness {
             registry.withdrawAll(ownerKey: ObjectIdentifier(owner))
             equal(log.count, 1, "a disconnected client's alert is resolved exactly once")
             equal(registry.count, 0, "a disconnected client leaves nothing answerable behind")
+            equal(log.first?.kind, .withdrawn, "the disconnected client's alert is withdrawn, not expired")
+            // A later CLI answer must not be told the alert expired and the
+            // flow resumed: the extension's own timeout may still be pending
+            // (#203).
+            switch registry.answer(id: alert.id, allow: false, by: .cli, now: clock) {
+            case .ownerDisconnected:
+                check(true, "a CLI answer after the app disconnected says the app disconnected")
+            default:
+                check(false, "a CLI answer after the app disconnected says the app disconnected")
+            }
+            switch registry.withdraw(id: alert.id, now: clock) {
+            case .ownerDisconnected:
+                check(true, "a late withdraw after the app disconnected says the app disconnected")
+            default:
+                check(false, "a late withdraw after the app disconnected says the app disconnected")
+            }
         }
 
         // MARK: an empty list always says why it is empty
@@ -683,7 +699,7 @@ else
 fi
 # Each way of failing to answer keeps its own code, so a script can tell them
 # apart instead of parsing prose.
-for code in alert_already_answered alert_expired alert_not_found alert_rule_not_stored; do
+for code in alert_already_answered alert_expired alert_owner_disconnected alert_not_found alert_rule_not_stored; do
   require_text "$RUNNER" "\"$code\"" "alerts answer reports $code specifically"
 done
 require_text "$ROOT/docs/CLI.md" "freesnitch alerts answer" \

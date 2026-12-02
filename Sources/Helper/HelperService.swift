@@ -1120,8 +1120,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             break
         case .startedFailing:
             PSLog.error(PSLog.helper,
-                        "connections could not be saved: \(error?.localizedDescription ?? "unknown error"); "
-                        + "the live list still updates, saved history and the command line fall behind")
+                        "connections could not be saved: \(error?.localizedDescription ?? "unknown error"); the live list still updates, saved history and the command line fall behind")
         case .recovered(let unsaved):
             PSLog.notice(PSLog.helper,
                          "connections are saved again; \(unsaved) connections since the helper started were not saved")
@@ -1485,6 +1484,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             reply(false, "the alert was already answered by the \(answerer.rawValue)")
         case .expired:
             reply(false, "the alert had already expired")
+        case .ownerDisconnected:
+            reply(false, "the app that showed the alert had disconnected")
         case .unknown:
             reply(false, "no such pending alert")
         }
@@ -1541,6 +1542,12 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 state: .expired,
                 resolvedAt: at,
                 message: "Alert \(decoded.id.uuidString) expired before it was answered. The flow resumed with the fail-open default.")
+        case .ownerDisconnected(let at):
+            response = PendingAlertAnswerResponse(
+                id: decoded.id,
+                state: .ownerDisconnected,
+                resolvedAt: at,
+                message: "Alert \(decoded.id.uuidString) can no longer be answered: the FreeSnitch app that showed it disconnected from the helper. The network extension resumes the flow with the fail-open default when its own ask timeout runs out.")
         case .unknown:
             response = PendingAlertAnswerResponse(
                 id: decoded.id,

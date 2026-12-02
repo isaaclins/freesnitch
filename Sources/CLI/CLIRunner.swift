@@ -988,6 +988,11 @@ final class CLIRunner {
                                code: "alert_expired",
                                message: response.message,
                                remediation: "Alerts stay answerable for at most \(Int(PendingAlertLimits.maxLifetime)) seconds, always less than the flow's own ask timeout. Answer sooner, or create a rule with `freesnitch rules add`.")
+        case .ownerDisconnected:
+            failure = CLIError(.operationFailed,
+                               code: "alert_owner_disconnected",
+                               message: response.message,
+                               remediation: "The app that showed this alert quit or lost its connection to the helper, so nothing can answer it now. Reopen FreeSnitch, or create a rule with `freesnitch rules add`.")
         case .unknown:
             failure = CLIError(.operationFailed,
                                code: "alert_not_found",

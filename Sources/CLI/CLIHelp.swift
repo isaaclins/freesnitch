@@ -179,6 +179,8 @@ enum CLIHelp {
     Exit codes are specific, so a script can tell these apart:
       alert_already_answered   Someone, or the app itself, answered it first.
       alert_expired            The alert timed out; the flow already resumed.
+      alert_owner_disconnected The app that showed it quit before an answer;
+                               the flow resumes when its ask timeout runs out.
       alert_not_found          No alert with that ID is or was pending.
       alert_rule_not_stored    The flow was answered, the rule was not stored.
 
