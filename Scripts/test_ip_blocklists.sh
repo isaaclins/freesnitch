@@ -1171,15 +1171,15 @@ struct IPBlocklistHarness {
         let wide = (0..<300_000).map { "2001:db8:\(String($0, radix: 16)):0:0:0:0:0/112" }
         checks.expect(wide.joined(separator: "\n").utf8.count > IPBlocklistLimits.maxStoredCopyBytes,
                       "the oversized copy must really be over the bound")
-        checks.expect(!store.setIPFeedCopy(id: boundID, url: "https://example.com/wide.txt", entries: wide),
+        checks.expect(store.setIPFeedCopy(id: boundID, url: "https://example.com/wide.txt", entries: wide) == .tooLarge,
                       "a copy over the size bound must be refused")
         checks.expect(store.ipFeedCopies()[boundID] == nil, "a copy over the size bound must not be saved")
-        checks.expect(store.setIPFeedCopy(id: boundID, url: "https://example.com/wide.txt", entries: Array(wide.prefix(10))),
+        checks.expect(store.setIPFeedCopy(id: boundID, url: "https://example.com/wide.txt", entries: Array(wide.prefix(10))) == .saved,
                       "a copy under the size bound must be saved")
-        checks.expect(!store.setIPFeedCopy(id: boundID, url: "https://example.com/wide.txt", entries: wide)
+        checks.expect(store.setIPFeedCopy(id: boundID, url: "https://example.com/wide.txt", entries: wide) == .tooLarge
                         && store.ipFeedCopies()[boundID] == nil,
                       "a copy over the bound must not leave an older copy of that feed behind")
-        store.removeIPFeedCopies([boundID])
+        try? store.removeIPFeedCopies([boundID])
 
         // A feed that never downloaded blocks nothing when its download
         // fails, and a feed switched off loses its copy: switched back on
@@ -1236,15 +1236,41 @@ struct IPBlocklistHarness {
         checks.expect(afterRestart.currentIPBlocklist().isEmpty,
                       "a feed switched off, then on after a restart, must not bring back its old addresses")
 
+        // A copy whose removal at switch-off never reached the disk (a crash,
+        // a failed write) is not loaded while its feed is off, and so can't
+        // come back when the feed is switched on before any download works.
+        afterRestart.setIPFeedEnabled(idString: feedID, enabled: false)
+        freshStore.setIPFeedCopy(id: UUID(uuidString: feedID)!, url: IPBlocklistCatalog.defaults[0].url,
+                                 entries: ["203.0.113.0/24"])
+        let offAtStart = BlocklistManager(store: freshStore)
+        offAtStart.setIPFeedEnabled(idString: feedID, enabled: true)
+        offAtStart.ipFeedFetcher = { _ in .failure("simulated network not up yet") }
+        await offAtStart.refreshIPBlocklists()
+        checks.expect(offAtStart.currentIPBlocklist().isEmpty,
+                      "a saved copy of a feed that was off when the helper started must never block")
+        checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] == nil,
+                      "a saved copy of a feed that was off must be dropped from the store")
+
         // A feed switched off while its failing download is in flight keeps
         // nothing either, even though that download would have kept a copy.
+        fresh.setIPFeedEnabled(idString: feedID, enabled: true)
+        var inFlightFetches = 0
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
+        checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9") && freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] != nil,
+                      "the feed must have downloaded and saved a copy before the in-flight switch-off is tried")
         fresh.ipFeedFetcher = { [fresh] feed in
             fresh.setIPFeedEnabled(idString: feed.id.uuidString, enabled: false)
             return .failure("simulated network unreachable")
         }
+        let fetchCounter = DownloadCounter()
+        let switchOff = fresh.ipFeedFetcher!
+        fresh.ipFeedFetcher = { feed in fetchCounter.bump(); return await switchOff(feed) }
         await fresh.refreshIPBlocklists()
+        inFlightFetches = fetchCounter.count
+        checks.expect(inFlightFetches == 1, "the switch-off must happen while the feed's download is in flight")
+        checks.expect(freshStore.ipFeedCopies()[UUID(uuidString: feedID)!] == nil,
+                      "a feed switched off during its download must lose its saved copy")
         fresh.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
         await fresh.refreshIPBlocklists()
         checks.expect(fresh.currentIPBlocklist().isEmpty,

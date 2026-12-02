@@ -1914,16 +1914,23 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    /// Saves one feed's copy. Returns false, and leaves the feed with no
-    /// saved copy at all rather than an older one, when the copy is over the
-    /// size bound or cannot be written.
+    public enum IPFeedCopySave: Equatable {
+        case saved
+        /// Over `IPBlocklistLimits.maxStoredCopyBytes` or the entry limit.
+        case tooLarge
+        /// The write failed; worth trying again.
+        case failed
+    }
+
+    /// Saves one feed's copy. When it is not saved, the feed is left with no
+    /// saved copy at all rather than an older one.
     @discardableResult
-    public func setIPFeedCopy(id: UUID, url: String, entries: [String]) -> Bool {
+    public func setIPFeedCopy(id: UUID, url: String, entries: [String]) -> IPFeedCopySave {
         let joined = entries.joined(separator: "\n")
         guard entries.count <= IPBlocklistLimits.maxEntriesPerFeed,
               joined.utf8.count <= IPBlocklistLimits.maxStoredCopyBytes else {
-            removeIPFeedCopies([id])
-            return false
+            try? removeIPFeedCopies([id])
+            return .tooLarge
         }
         do {
             try execute("INSERT OR REPLACE INTO ip_feed_copies(feed_id,url,entries) VALUES(?,?,?);") { stmt in
@@ -1931,38 +1938,39 @@ public final class RuleStore: @unchecked Sendable {
                 sqlite3_bind_text(stmt, 2, url, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 3, joined, -1, SQLITE_TRANSIENT)
             }
-            return true
+            return .saved
         } catch {
-            removeIPFeedCopies([id])
-            return false
+            try? removeIPFeedCopies([id])
+            return .failed
         }
     }
 
     /// Drops the saved copies of these feeds.
-    public func removeIPFeedCopies(_ ids: Set<UUID>) {
-        queue.sync { ids.forEach(removeIPFeedCopyLocked) }
+    public func removeIPFeedCopies(_ ids: Set<UUID>) throws {
+        try queue.sync { try ids.forEach(removeIPFeedCopyLocked) }
     }
 
     /// Drops every saved copy whose feed is not in `keep`.
-    public func removeIPFeedCopies(notIn keep: Set<UUID>) {
-        queue.sync {
+    public func removeIPFeedCopies(notIn keep: Set<UUID>) throws {
+        try queue.sync {
             var stored: [String] = []
             var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, "SELECT feed_id FROM ip_feed_copies;", -1, &stmt, nil) == SQLITE_OK {
-                while sqlite3_step(stmt) == SQLITE_ROW { stored.append(text(stmt, 0)) }
+            guard sqlite3_prepare_v2(db, "SELECT feed_id FROM ip_feed_copies;", -1, &stmt, nil) == SQLITE_OK else {
+                throw sqliteErrorLocked(code: 3)
             }
+            while sqlite3_step(stmt) == SQLITE_ROW { stored.append(text(stmt, 0)) }
             sqlite3_finalize(stmt)
             // A row whose id doesn't parse can't belong to any feed.
             for raw in stored where !(UUID(uuidString: raw).map(keep.contains) ?? false) {
-                try? executeLocked("DELETE FROM ip_feed_copies WHERE feed_id=?;") { stmt in
+                try executeLocked("DELETE FROM ip_feed_copies WHERE feed_id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, raw, -1, SQLITE_TRANSIENT)
                 }
             }
         }
     }
 
-    private func removeIPFeedCopyLocked(_ id: UUID) {
-        try? executeLocked("DELETE FROM ip_feed_copies WHERE feed_id=?;") { stmt in
+    private func removeIPFeedCopyLocked(_ id: UUID) throws {
+        try executeLocked("DELETE FROM ip_feed_copies WHERE feed_id=?;") { stmt in
             sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
         }
     }

@@ -101,7 +101,13 @@ final class BlocklistManager: @unchecked Sendable {
 
     init(store: RuleStore) {
         self.store = store
-        self.ipLastGoodDownload = store.ipFeedCopies()
+        // Only copies of feeds that are on, at the address they came from:
+        // a copy whose removal at switch-off didn't reach the disk must not
+        // come back with the helper.
+        let feeds = ipFeeds()
+        self.ipLastGoodDownload = store.ipFeedCopies().filter { id, copy in
+            feeds.contains { $0.id == id && $0.enabled && $0.url == copy.url }
+        }
     }
 
     /// Downloads the domain lists and the address feeds side by side. This is
@@ -433,8 +439,10 @@ final class BlocklistManager: @unchecked Sendable {
                   }) else { return nil }
             feeds[index].enabled = enabled
             ipFeedsCache = feeds
-            if !enabled { ipLastGoodDownload[feeds[index].id] = nil }
-            ipUnsavedCopies.remove(feeds[index].id)
+            if !enabled {
+                ipLastGoodDownload[feeds[index].id] = nil
+                ipUnsavedCopies.remove(feeds[index].id)
+            }
             // A feed just switched on starts with a fresh backoff: its first
             // failed download is retried after an hour, not after however
             // long the other feeds have been failing (#491).
@@ -444,10 +452,18 @@ final class BlocklistManager: @unchecked Sendable {
             return feeds
         }
         guard let changed else { return false }
-        storeIPFeeds(changed)
+        // The saved copy goes before the feed is stored as off, so no crash
+        // in between can leave an "on" feed with a copy the user dropped. A
+        // copy that can't be removed is not loaded while the feed is off,
+        // and the refresh after this toggle tries again.
         if !enabled, let feed = changed.first(where: { $0.id.uuidString.caseInsensitiveCompare(idString) == .orderedSame }) {
-            store.removeIPFeedCopies([feed.id])
+            do {
+                try store.removeIPFeedCopies([feed.id])
+            } catch {
+                PSLog.error(PSLog.pf, "IP blocklist \(feed.name): its saved copy could not be removed: \(error: error)")
+            }
         }
+        storeIPFeeds(changed)
         return true
     }
 
@@ -465,8 +481,8 @@ final class BlocklistManager: @unchecked Sendable {
     ///
     /// Fail open, in both directions: a feed that cannot be fetched or is too
     /// large records why and adds nothing new. It keeps blocking what its last
-    /// good download in this helper run carried, if it had one at the same
-    /// address (#525); otherwise it contributes no entries, and a refresh
+    /// good download carried, in this helper run or saved before a restart,
+    /// if it had one at the same address (#525, #650); otherwise it contributes no entries, and a refresh
     /// where every such feed fails leaves an empty set that blocks nothing. An
     /// address feed must never be able to take the machine off the network,
     /// least of all by failing.
@@ -543,8 +559,8 @@ final class BlocklistManager: @unchecked Sendable {
         return (applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, allRead: allRead), allRead)
     }
 
-    /// A feed whose download failed. With a good download from this helper
-    /// run at the same address, it keeps blocking those addresses and says
+    /// A feed whose download failed. With a good download at the same
+    /// address, from this helper run or saved before a restart, it keeps blocking those addresses and says
     /// so; one that never downloaded, or whose address changed, blocks
     /// nothing (fail open). Either way the reason is recorded.
     private func keepLastDownload(of feed: IPBlocklistFeed, at index: Int, reason: String,
@@ -670,13 +686,23 @@ final class BlocklistManager: @unchecked Sendable {
     /// block from. Called under `ipPublishLock`, in publish order.
     private func saveIPFeedCopies(_ ids: [UUID], of feeds: [IPBlocklistFeed],
                                   from lastGood: [UUID: (url: String, entries: [String])]) {
-        store.removeIPFeedCopies(notIn: Set(lastGood.keys))
+        do {
+            try store.removeIPFeedCopies(notIn: Set(lastGood.keys))
+        } catch {
+            PSLog.error(PSLog.pf, "IP blocklist copies of feeds that are off could not be removed: \(error: error)")
+        }
         var unsaved: Set<UUID> = []
         for id in ids {
             guard let copy = lastGood[id] else { continue }
-            if !store.setIPFeedCopy(id: id, url: copy.url, entries: copy.entries) {
+            let name = feeds.first(where: { $0.id == id })?.name ?? id.uuidString
+            switch store.setIPFeedCopy(id: id, url: copy.url, entries: copy.entries) {
+            case .saved:
+                break
+            case .tooLarge:
+                // Not retried: the same copy stays too large.
+                PSLog.error(PSLog.pf, "IP blocklist \(name): its last download is over the size bound and is not saved, so after a restart it blocks nothing until it downloads again")
+            case .failed:
                 unsaved.insert(id)
-                let name = feeds.first(where: { $0.id == id })?.name ?? id.uuidString
                 PSLog.error(PSLog.pf, "IP blocklist \(name): its last download could not be saved, so after a restart it blocks nothing until it downloads again")
             }
         }
