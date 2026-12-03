@@ -32,6 +32,16 @@ public struct FilterOffState: Equatable, Sendable {
         isOff = false
     }
 
+    /// Turning the filter on failed while the extension was running: the
+    /// filter configuration couldn't be loaded or saved, or the helper gave
+    /// no rules. Whatever the preferences hold, nothing filters with the
+    /// current rules, so the filter counts as off. Turning it on in System
+    /// Settings afterwards is then a turn-on from outside and runs the turn-on
+    /// again (#390). The next read of the preferences corrects this.
+    public mutating func turnOnFailed() {
+        isOff = true
+    }
+
     /// The app turned the filter off or removed its configuration. A turn-on
     /// asked for meanwhile waits behind this and decides the state. Returns
     /// whether the filter now counts as off, so the app stops showing it as
