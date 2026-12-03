@@ -269,9 +269,15 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     }
 
     /// Sends a system extension request. From here on only its answers count.
+    ///
+    /// Each request gets its own delegate, so every answer arrives with the
+    /// request it belongs to whatever object macOS hands back. The request
+    /// holds its delegate weakly: the tracker keeps the current one alive, and
+    /// a replaced one is released or its answers are ignored.
     private func submit(_ request: OSSystemExtensionRequest, kind: SystemExtensionRequests.Kind) {
-        requests.submitted(request, kind: kind)
-        request.delegate = self
+        let answers = SystemExtensionRequestAnswers(manager: self)
+        requests.submitted(answers, kind: kind)
+        request.delegate = answers
         OSSystemExtensionManager.shared.submitRequest(request)
     }
 
@@ -1139,9 +1145,43 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     }
 }
 
-extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             didFinishWithResult result: OSSystemExtensionRequest.Result) {
+/// The delegate of one system extension request. It passes each answer on
+/// together with itself, which is how the manager tells which request an
+/// answer belongs to (#395).
+private final class SystemExtensionRequestAnswers: NSObject, OSSystemExtensionRequestDelegate {
+    private weak var manager: SystemExtensionManager?
+
+    init(manager: SystemExtensionManager) {
+        self.manager = manager
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        manager?.answer(from: self, didFinishWithResult: result)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        manager?.answer(from: self, didFailWithError: error)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        manager?.answer(from: self, foundProperties: properties)
+    }
+
+    func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        manager?.answerNeedsUserApproval(from: self)
+    }
+
+    func request(_ request: OSSystemExtensionRequest,
+                 actionForReplacingExtension existing: OSSystemExtensionProperties,
+                 withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
+        return .replace
+    }
+}
+
+extension SystemExtensionManager {
+    /// `request` is the delegate the answer came through, one per request.
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers,
+                                        didFinishWithResult result: OSSystemExtensionRequest.Result) {
         Task { @MainActor in
             // An answer to a request sent before the current one is stale.
             guard let kind = self.requests.kind(answering: request), kind != .properties else { return }
@@ -1177,7 +1217,7 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers, didFailWithError error: Error) {
         Task { @MainActor in
             // A replaced request can fail late (macOS may cancel it): that is
             // not the current request's answer.
@@ -1211,8 +1251,8 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             foundProperties properties: [OSSystemExtensionProperties]) {
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers,
+                                        foundProperties properties: [OSSystemExtensionProperties]) {
         Task { @MainActor in
             guard self.requests.kind(answering: request) == .properties else { return }
             let records = properties.filter { $0.bundleIdentifier == self.extensionIdentifier }
@@ -1231,7 +1271,7 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+    nonisolated fileprivate func answerNeedsUserApproval(from request: SystemExtensionRequestAnswers) {
         Task { @MainActor in
             guard let kind = self.requests.kind(answering: request), kind != .properties else { return }
             guard kind != .deactivation else {
@@ -1250,12 +1290,6 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
             self.state?.appendLog(level: "info",
                                   message: String(localized: "Approve FreeSnitch in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering."))
         }
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             actionForReplacingExtension existing: OSSystemExtensionProperties,
-                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        return .replace
     }
 }
 
