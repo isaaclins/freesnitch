@@ -25,6 +25,8 @@ cat > "$TMP/pfctl" <<'STUB'
 printf '%s\n' "$*" >>"$PF_STUB_LOG"
 # `pfctl -s rules` prints the running main ruleset the harness wrote.
 if [[ "$*" == "-s rules" ]]; then
+  # The harness holds a read in flight while this file exists.
+  while [[ -e "$PF_STUB_RULES_PAUSE" ]]; do sleep 0.05; done
   [[ -e "$PF_STUB_RULES_FAIL" ]] && { echo "pfctl: DIOCGETRULES: Permission denied" >&2; exit 1; }
   [[ -e "$PF_STUB_RULES" ]] && cat "$PF_STUB_RULES"
 fi
@@ -328,6 +330,59 @@ struct Verify {
         }
         checks.expect(bigAttached == true, "the attach at the end of a large ruleset was not seen")
 
+        // Status calls that arrive while a read runs share it: the ruleset
+        // is read once, not once per call.
+        let pause = env["PF_STUB_RULES_PAUSE"]!
+        func rulesReads() -> Int {
+            ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "")
+                .split(separator: "\n").filter { $0 == "-s rules" }.count
+        }
+        func held(_ pf: PFManager, callers: Int, during: () throws -> Void) throws -> [Bool?] {
+            try "".write(toFile: pause, atomically: true, encoding: .utf8)
+            let group = DispatchGroup()
+            let answers = NSLock()
+            nonisolated(unsafe) var results: [Bool?] = []
+            for _ in 0..<callers {
+                group.enter()
+                DispatchQueue.global().async {
+                    let answer = pf.isAnchorAttached
+                    answers.lock(); results.append(answer); answers.unlock()
+                    group.leave()
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+            try during()
+            try? FileManager.default.removeItem(atPath: pause)
+            if group.wait(timeout: .now() + 30) == .timedOut {
+                FileHandle.standardError.write(Data("FAIL: a held ruleset read never finished\n".utf8))
+                exit(1)
+            }
+            return results
+        }
+        let (shared, _, _) = try enable(ruleset: stockRuleset)
+        var sharedClock = Date()
+        shared.now = { sharedClock }
+        sharedClock += 61
+        let readsBefore = rulesReads()
+        let sharedAnswers = try held(shared, callers: 4) {}
+        checks.expect(rulesReads() - readsBefore == 1,
+                      "4 status calls during one read read the ruleset \(rulesReads() - readsBefore) times")
+        checks.expect(sharedAnswers == [false, false, false, false],
+                      "status calls that shared a read got different answers: \(sharedAnswers)")
+
+        // A read that finishes after enforcement was turned off records
+        // nothing: enabling again with an unreadable ruleset stays unknown
+        // instead of showing the late answer.
+        sharedClock += 61
+        let lateAnswers = try held(shared, callers: 1) { try shared.uninstall() }
+        checks.expect(lateAnswers == [nil], "a read that finished after turning off answered \(lateAnswers)")
+        checks.expect(shared.isAnchorAttached == nil, "a turned-off anchor reported its attachment")
+        try "".write(toFile: rulesFail, atomically: true, encoding: .utf8)
+        try shared.install(rules: [])
+        checks.expect(shared.isAnchorAttached == nil,
+                      "a read from before turning off came back: \(String(describing: shared.isAnchorAttached))")
+        try? FileManager.default.removeItem(atPath: rulesFail)
+
         // A Mac without a readable pf.conf gets none created.
         let missing = (work as NSString).appendingPathComponent("missing.conf")
         try PFManager(anchorPath: anchor, pfctl: stub, pfConfPath: missing).install(rules: [])
@@ -348,6 +403,7 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
 
 mkdir -p "$TMP/work"
 PF_WORK="$TMP/work" PF_STUB="$TMP/pfctl" PF_STUB_LOG="$TMP/pfctl.log" \
-  PF_STUB_RULES="$TMP/pfctl.rules" PF_STUB_RULES_FAIL="$TMP/pfctl.rules-fail" "$TMP/run"
+  PF_STUB_RULES="$TMP/pfctl.rules" PF_STUB_RULES_FAIL="$TMP/pfctl.rules-fail" \
+  PF_STUB_RULES_PAUSE="$TMP/pfctl.rules-pause" "$TMP/run"
 
 printf 'pf.conf anchor verification: PASS\n'

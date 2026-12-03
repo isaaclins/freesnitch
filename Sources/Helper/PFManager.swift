@@ -85,7 +85,10 @@ final class PFManager: @unchecked Sendable {
         // the feed rather than leaving enforcement in a half-applied state.
         try writeAndLoad(rules: rules)
         setAnchorState(loaded: true, leftoverMayBeActive: false)
-        if checkAnchorAttachment() == false {
+        attachmentReadLock.lock()
+        let attached = checkAnchorAttachment()
+        attachmentReadLock.unlock()
+        if attached == false {
             PSLog.error(PSLog.pf, "\(public: PFManager.anchorNotAttachedMessage)")
             onWarning?(PFManager.anchorNotAttachedMessage)
         }
