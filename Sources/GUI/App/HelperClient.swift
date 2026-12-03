@@ -1287,7 +1287,8 @@ final class HelperEventReceiver: NSObject, HelperClientProtocol {
 
     func notifyLog(level: String, message: String) {
         Task { @MainActor in
-            self.state?.appendLog(level: level, message: message)
+            self.state?.appendLog(level: level, message: message,
+                                  namesHistory: RecentActivityHistoryDelete.namesHistory(helperLevel: level))
             // A profile switch changes which rules are enforced. Refresh from
             // the helper-owned snapshot instead of assuming the cached set is
             // still correct, and refresh the profile view model with it.

@@ -308,6 +308,9 @@ final class AppState: ObservableObject {
         let timestamp: Date
         let level: String
         let message: String
+        /// The line names something this Mac looked up or reached, so it is
+        /// removed with Insights history (#295).
+        var namesHistory = false
     }
 
     struct ProcessStats: Identifiable {
@@ -443,9 +446,11 @@ final class AppState: ObservableObject {
         }
         helper.purgeInsights { [weak self] ok, message in
             self?.finishContactDelete(id)
-            // Recent activity holds the DNS lookups the helper reported, each
-            // naming a domain. Once the history is gone they go too (#295).
-            if ok { self?.logs.removeAll { !RecentActivityHistoryDelete.keeps(level: $0.level) } }
+            // Recent activity holds lines naming what this Mac looked up or
+            // reached. Once the history is gone they go too (#295).
+            if ok, let self {
+                self.logs = RecentActivityHistoryDelete.afterDelete(self.logs) { $0.namesHistory }
+            }
             completion(ok, message)
         }
     }
@@ -691,7 +696,7 @@ final class AppState: ObservableObject {
         case .unanswered:
             message = String(localized: "Allowed \(name) to reach \(destination), because nobody answered the question in time.")
         }
-        appendLog(level: "warning", message: message)
+        appendLog(level: "warning", message: message, namesHistory: true)
     }
 
     /// Alerts answered "allow" here without anyone deciding (#447).
@@ -993,8 +998,8 @@ final class AppState: ObservableObject {
         unsavedRememberedAnswers.take(id: id)
     }
 
-    func appendLog(level: String, message: String) {
-        let entry = LogEntry(timestamp: Date(), level: level, message: message)
+    func appendLog(level: String, message: String, namesHistory: Bool = false) {
+        let entry = LogEntry(timestamp: Date(), level: level, message: message, namesHistory: namesHistory)
         logs.append(entry)
         if logs.count > 1000 { logs.removeFirst(logs.count - 1000) }
     }
