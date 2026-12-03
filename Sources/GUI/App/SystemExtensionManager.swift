@@ -118,6 +118,12 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// no rules. Turning the filter off in System Settings afterwards means
     /// not filtering, not that failure (#382).
     private var abandonedTurnOnShown = false
+    /// The status shows a turn-on that failed while the extension was
+    /// running (the filter configuration couldn't be loaded or saved, or the
+    /// helper gave no rules), whoever asked for it. Turning the filter on in
+    /// System Settings then runs the turn-on again; a failed activation of
+    /// the extension itself still doesn't (#383, #390).
+    private var turnOnFailureShown = false
     /// Bounded, spaced automatic recovery from an extension that is holding a
     /// policy it will not let the helper replace (#70).
     private var snapshotRecovery = FilterRestartRecovery()
@@ -184,12 +190,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .saveCurrentRules:
             // Turned on outside the app: turn it on as activation at launch
             // does, so the current rules are saved again and the firewall
-            // shows as active once that save went through (#361). A build
-            // without the extension only saves the rules, as before, and so
-            // does any state but "not filtering": an activation waiting for
-            // approval or running turns the filter on and reports the state
-            // itself, and after a failed activation the status stays failed
-            // until the extension really connects (#383).
+            // shows as active once that save went through (#361). After a
+            // turn-on that failed with the extension running, it runs the
+            // turn-on again (#390). A build without the extension only saves
+            // the rules, as before, and so does any other state: an
+            // activation waiting for approval or running turns the filter on
+            // and reports the state itself, and after a failed activation the
+            // status stays failed until the extension really connects (#383).
             if hasEmbeddedExtension && settingsTurnOnMayRun {
                 enableFilter(fromSettings: true)
             } else {
@@ -198,14 +205,15 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         }
     }
 
-    /// Shown as not filtering, or an earlier turn-on from System Settings
-    /// failed (the helper gave no rules): turning it on there runs the
-    /// turn-on, so a failed one can be tried again. A failed activation is
-    /// not, it stays failed until the extension connects (#383).
+    /// Shown as not filtering, or an earlier turn-on failed with the
+    /// extension running (from System Settings or after activation): turning
+    /// it on there runs the turn-on, so a failed one can be tried again
+    /// (#390). A failed activation is not, it stays failed until the
+    /// extension connects (#383).
     private var settingsTurnOnMayRun: Bool {
         switch status {
         case .idle: return true
-        case .failed: return turnOnFromSettings
+        case .failed: return turnOnFromSettings || turnOnFailureShown
         default: return false
         }
     }
@@ -425,6 +433,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     private func enableFilter(fromSettings: Bool = false) {
         turnOnFromSettings = fromSettings
         abandonedTurnOnShown = false
+        turnOnFailureShown = false
         // A snapshot kept for a retry is never the policy activation saves:
         // only the helper's fresh answer below may enable the filter.
         dropScheduledSave()
@@ -541,7 +550,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                                           unsavable: self.unsavableLogged ? self.state?.filterPersistenceUnsavable : nil)
                         }
                         if failActivation {
-                            self.fail(String(localized: "filter load: \(loadError.localizedDescription)"))
+                            self.failTurnOn(String(localized: "filter load: \(loadError.localizedDescription)"))
                         }
                     }
                     self.carryOut(next, removal: removalQueued)
@@ -660,7 +669,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                        saveError.sentence)
                             }
                             if result.failActivation && completion == .failed {
-                                self.fail(String(localized: "filter save: \(saveError.localizedDescription)"))
+                                self.failTurnOn(String(localized: "filter save: \(saveError.localizedDescription)"))
                             }
                         } else {
                             if result.removedSavedPolicy {
@@ -1136,11 +1145,20 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     }
 
     private func failAbandonedTurnOn(_ message: String) {
-        fail(message)
+        failTurnOn(message)
         abandonedTurnOnShown = true
     }
 
+    /// Turning the filter on failed while the extension was running. Turning
+    /// it on in System Settings afterwards tries again (#390).
+    private func failTurnOn(_ message: String) {
+        fail(message)
+        turnOnFailureShown = true
+        filterOff.turnOnFailed()
+    }
+
     private func fail(_ message: String) {
+        turnOnFailureShown = false
         status = .failed(message)
         state?.appendLog(level: "error", message: message)
         os_log("%{public}@", log: log, type: .error, message)

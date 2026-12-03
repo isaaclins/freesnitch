@@ -314,6 +314,55 @@ do {
     print("filter off harness: turned on and off again in System Settings with no rules, the app says not filtering")
 }
 
+// 6b. #390: the extension is running and the app turns the filter on, but
+//     the turn-on fails (the configuration can't be loaded or saved, or the
+//     helper gives no rules). The user then turns the filter on in System
+//     Settings (switching it off and on there when it was left on). That must
+//     count as a turn-on from outside, so the app runs the turn-on again.
+//     Before the fix the off-state still counted the filter as on from the
+//     failed attempt, so the change notice asked for nothing.
+do {
+    func settingsTurnOnAfterFailure(offBefore: Bool, guarded: Bool) -> FilterOffState.Change {
+        var off = FilterOffState()
+        if offBefore {
+            // Left off in System Settings before the app was opened.
+            _ = off.observed(configured: true, enabled: false, fromOutside: true)
+        }
+        // Activation: the app asks to turn it on.
+        off.turnedOn()
+        // The turn-on fails.
+        if guarded { off.turnOnFailed() }
+        expect(!off.isOff || offBefore, "a failed turn-on changed whether the filter counts as off")
+        // Turned on in System Settings.
+        return off.observed(configured: true, enabled: true, fromOutside: true)
+    }
+    expect(settingsTurnOnAfterFailure(offBefore: true, guarded: false) == .none,
+           "the stuck failed turn-on did not reproduce, so this test proves nothing")
+    expect(settingsTurnOnAfterFailure(offBefore: false, guarded: false) == .none,
+           "the stuck failed turn-on did not reproduce on a first install, so this test proves nothing")
+    expect(settingsTurnOnAfterFailure(offBefore: true, guarded: true) == .saveCurrentRules,
+           "turning the filter on in System Settings after a failed turn-on did not run the turn-on again")
+    expect(settingsTurnOnAfterFailure(offBefore: false, guarded: true) == .saveCurrentRules,
+           "turning the filter on in System Settings after a failed first turn-on did not run the turn-on again")
+    // Left on in System Settings: the failed turn-on does not claim it is
+    // off, so a later failed save there still warns. The app's own reads ask
+    // for nothing; switching it off and on there retries once.
+    var off = FilterOffState()
+    _ = off.observed(configured: true, enabled: true, fromOutside: true)
+    off.turnedOn()
+    off.turnOnFailed()
+    expect(off.saveFailureShowsBanner, "a failed turn-on counted a filter that is on in System Settings as off")
+    expect(off.observed(configured: true, enabled: true, fromOutside: false) == .none,
+           "the app's own read after a failed turn-on asked for another turn-on")
+    expect(off.observed(configured: true, enabled: false, fromOutside: true) == .clearBanner,
+           "switching it off in System Settings did not count as off")
+    expect(off.observed(configured: true, enabled: true, fromOutside: true) == .saveCurrentRules,
+           "switching it on again in System Settings did not run the turn-on again")
+    expect(off.observed(configured: true, enabled: true, fromOutside: true) == .none,
+           "one turn-on in System Settings asked for the turn-on twice")
+    print("filter off harness: after a failed turn-on, turning the filter on in System Settings runs it again")
+}
+
 // 7. A sequence that finishes with an error still lets the next one run, and
 //    calling done twice does not skip anyone.
 do {
@@ -453,9 +502,19 @@ mutate_and_expect_failure settings-turn-on-not-checked "$SEM" \
 mutate_and_expect_failure settings-turn-on-skips-approval "$SEM" \
   '        default: return false' '        default: return true'
 mutate_and_expect_failure settings-turn-on-after-failed-activation "$SEM" \
-  '        case .failed: return turnOnFromSettings' '        case .failed: return true'
+  '        case .failed: return turnOnFromSettings || turnOnFailureShown' '        case .failed: return true'
 mutate_and_expect_failure settings-turn-on-failure-sticks "$SEM" \
-  '        case .failed: return turnOnFromSettings' '        case .failed: return false'
+  '        case .failed: return turnOnFromSettings || turnOnFailureShown' '        case .failed: return turnOnFromSettings'
+mutate_and_expect_failure failed-turn-on-not-retryable "$SEM" \
+  $'        fail(message)\n        turnOnFailureShown = true' $'        fail(message)'
+mutate_and_expect_failure failed-turn-on-still-on "$SEM" \
+  $'        turnOnFailureShown = true\n        filterOff.turnOnFailed()' $'        turnOnFailureShown = true'
+mutate_and_expect_failure activation-failure-retryable "$SEM" \
+  $'        turnOnFailureShown = false\n        status = .failed(message)' $'        status = .failed(message)'
+mutate_and_expect_failure failed-load-not-retryable "$SEM" \
+  'self.failTurnOn(String(localized: "filter load: ' 'self.fail(String(localized: "filter load: '
+mutate_and_expect_failure failed-save-not-retryable "$SEM" \
+  'self.failTurnOn(String(localized: "filter save: ' 'self.fail(String(localized: "filter save: '
 mutate_and_expect_failure activation-failure-counts-as-settings "$SEM" \
   $'        // turn-on\'s (#383).\n        turnOnFromSettings = false' $'        // turn-on\'s (#383).'
 mutate_and_expect_failure settings-turn-on-not-marked "$SEM" \
@@ -473,7 +532,9 @@ mutate_and_expect_failure abandoned-settings-keeps-status "$SEM" \
 mutate_and_expect_failure failed-turn-on-then-off-keeps-error "$SEM" \
   'if (filterConfigurationActive || abandonedTurnOnShown) &&' 'if (filterConfigurationActive) &&'
 mutate_and_expect_failure failed-turn-on-not-marked "$SEM" \
-  $'        fail(message)\n        abandonedTurnOnShown = true' $'        fail(message)'
+  $'        failTurnOn(message)\n        abandonedTurnOnShown = true' $'        failTurnOn(message)'
+mutate_and_expect_failure abandoned-turn-on-not-retryable "$SEM" \
+  $'        failTurnOn(message)\n        abandonedTurnOnShown = true' $'        fail(message)\n        abandonedTurnOnShown = true'
 mutate_and_expect_failure abandoned-settings-hides-approval "$SEM" \
   'guard self.status != .needsApproval && self.status != .activating else { return }
                     self.showNotFiltering()' \
