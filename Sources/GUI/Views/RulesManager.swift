@@ -88,10 +88,12 @@ struct RulesManagerView: View {
                 sidebar
                     .frame(width: MainWindowMetrics.categoryPaneWidth)
                     .focused($focusedPane, equals: .categories)
+                    .accessibilityElement(children: .contain)
                     .accessibilityLabel(RulesPane.categories.accessibilityLabel)
                 Divider()
                 mainPane
                     .focused($focusedPane, equals: .table)
+                    .accessibilityElement(children: .contain)
                     .accessibilityLabel(RulesPane.table.accessibilityLabel)
                 // The inspector is only on screen while something is selected,
                 // rather than permanently spending a third of the window to say
@@ -103,6 +105,7 @@ struct RulesManagerView: View {
                         .focusable()
                         .focused($focusedPane, equals: .inspector)
                         .paneFocusRing(focusedPane == .inspector)
+                        .accessibilityElement(children: .contain)
                         .accessibilityLabel(RulesPane.inspector.accessibilityLabel)
                 }
             }
@@ -569,6 +572,9 @@ struct RulesManagerView: View {
             .labelsHidden()
             .disabled(!profileClient.isAvailable)
             .help("Use \(b.name) while \(activeProfileName) is the active profile.")
+            // The checkbox's own label is hidden for the layout, so VoiceOver
+            // needs the list's name on it or it reads an unnamed checkbox.
+            .accessibilityLabel(Text(verbatim: b.name))
             Label {
                 Text(b.name).lineLimit(1)
             } icon: {
