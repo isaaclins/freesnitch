@@ -7,8 +7,20 @@ import Foundation
 /// content filter configuration (#388), no system extension requests, no helper
 /// registration, repair or removal, no login item change and no files removed
 /// (#389). Every place that does one of those checks this first.
+///
+/// Only debug builds have a demo. A demo marks the helper connected and
+/// enforcement on without either being true, so a release build started with
+/// FREESNITCH_DEMO=1 would show protection it does not give (#296). Release
+/// builds ignore the variable and start normally. Scripts/screenshots.sh
+/// builds Debug, so reviews keep working.
 enum DemoMode {
-    static let isOn = ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
+    #if DEBUG
+    static let buildHasDemo = true
+    #else
+    static let buildHasDemo = false
+    #endif
+
+    static let isOn = buildHasDemo && ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
 
     /// `FREESNITCH_DEMO_VPN=1`: a sample Tailscale connection that handles
     /// DNS, for reviewing what the app says about VPNs (#424). Without it a

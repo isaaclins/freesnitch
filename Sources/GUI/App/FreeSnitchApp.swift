@@ -156,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowManager = WindowManager(state: state, systemExtension: systemExtension)
         menubar = MenubarController(state: state, systemExtension: systemExtension, windows: windowManager)
         menubar.install()
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" {
+        if DemoMode.isOn {
             // The demo shows sample data only. It never registers the helper
             // and never talks to one, so on a Mac where FreeSnitch is installed
             // the owner's real traffic cannot end up in a screenshot, and the
@@ -194,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // no-op unless this build embeds one. The monitor-only build does
         // not, so no extension approval prompt appears.
         LegacyPureSnitch.offerRemovalAtLaunch { [systemExtension] in
-            if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] != "1" {
+            if !DemoMode.isOn {
                 systemExtension.activate()
             }
         }
@@ -202,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A menu-bar-only app that shows nothing on first launch reads as
         // broken. Open the monitor once so the helper-approval banner is
         // actually seen.
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] != "1",
+        if !DemoMode.isOn,
            !UserDefaults.standard.bool(forKey: "PSDidFirstRun") {
             UserDefaults.standard.set(true, forKey: "PSDidFirstRun")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -210,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" {
+        if DemoMode.isOn {
             // Light and dark screenshots without switching the whole Mac.
             switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
             case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)

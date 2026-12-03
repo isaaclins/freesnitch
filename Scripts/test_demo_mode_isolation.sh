@@ -77,6 +77,13 @@ mutate_and_expect_failure manager-not-told "$SEM" \
   'demo: Bool = DemoMode.isOn' 'demo: Bool = false'
 mutate_and_expect_failure flag-not-from-env Sources/GUI/App/DemoMode.swift \
   'environment["FREESNITCH_DEMO"] == "1"' 'environment["FREESNITCH_DEMO"] == "yes"'
+# #296: release builds have no demo.
+mutate_and_expect_failure release-has-demo Sources/GUI/App/DemoMode.swift \
+  'static let buildHasDemo = false' 'static let buildHasDemo = true'
+mutate_and_expect_failure demo-not-gated-on-build Sources/GUI/App/DemoMode.swift \
+  'static let isOn = buildHasDemo && ' 'static let isOn = '
+mutate_and_expect_failure demo-read-outside-demomode Sources/GUI/Views/InsightsDemoData.swift \
+  'DemoMode.isOn' 'ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"'
 
 # #389: the extension, the helper, the login item and files.
 mutate_and_expect_failure uninstall-deactivates-extension "$SEM" \
@@ -108,5 +115,38 @@ mutate_and_expect_failure uninstall-finish-acts "$UNINSTALL" \
 mutate_and_expect_failure changes-login-item Sources/GUI/Views/SettingsView.swift \
   $'        guard !DemoMode.isOn else { return }\n        do {' \
   $'        do {'
+
+# #296: FREESNITCH_DEMO=1 on a release build. The demo marks the helper
+# connected and enforcement on without either being true, so a release build
+# must not enter it. Built the way Xcode builds each configuration: Debug
+# defines DEBUG, Release does not.
+cat >"$TMP/demo_flag.swift" <<'SWIFT'
+@main
+struct DemoFlag {
+    static func main() { print(DemoMode.isOn ? "on" : "off") }
+}
+SWIFT
+demo_flag() {
+  local label="$1"; shift
+  xcrun swiftc -parse-as-library "$@" \
+    "$ROOT"/Sources/Shared/*.swift "$ROOT/Sources/GUI/App/DemoMode.swift" "$TMP/demo_flag.swift" \
+    -lsqlite3 -o "$TMP/demo_flag_$label" 2>"$TMP/demo_flag_$label.log" \
+    || { cat "$TMP/demo_flag_$label.log" >&2; printf 'demo mode isolation: FAIL: %s harness did not compile\n' "$label" >&2; exit 1; }
+}
+demo_flag debug -D DEBUG
+demo_flag release -O
+expect_flag() {
+  local label="$1" env_value="$2" want="$3" got
+  got="$(env -u FREESNITCH_DEMO ${env_value:+FREESNITCH_DEMO=$env_value} "$TMP/demo_flag_$label")"
+  if [[ "$got" != "$want" ]]; then
+    printf 'demo mode isolation: FAIL: %s build with FREESNITCH_DEMO=%s reads demo %s, expected %s\n' "$label" "${env_value:-unset}" "$got" "$want" >&2
+    exit 1
+  fi
+  printf 'demo mode isolation: %s build with FREESNITCH_DEMO=%s reads demo %s\n' "$label" "${env_value:-unset}" "$got"
+}
+expect_flag debug 1 on
+expect_flag debug '' off
+expect_flag release 1 off
+expect_flag release '' off
 
 printf 'demo mode isolation: PASS\n'
