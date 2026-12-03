@@ -58,12 +58,6 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     static let noAnswer = String(localized: "macOS did not answer in time.")
     static let filterSettingsKept = String(localized: "macOS did not let FreeSnitch remove its network filter settings.")
 
-    private enum RequestKind {
-        case activation
-        case deactivation
-        case properties
-    }
-
     @Published var status: Status = .idle
     @Published var uninstallState: UninstallState = .idle
     /// macOS wants the person to allow removing the extension before it
@@ -77,7 +71,10 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     private let extensionIdentifier = AppConstants.bundleIdNetExt
     private let log = OSLog(subsystem: AppConstants.bundleIdGUI, category: "sysext")
     private var bridge: AppCommunicationBridge?
-    private var requestKind: RequestKind = .activation
+    /// The system extension request an answer from macOS must belong to. An
+    /// answer to an older one, like a launch activation approved after the
+    /// uninstall sent its deactivation, is ignored (#395).
+    private var requests = SystemExtensionRequests()
     /// Tells a timeout from an earlier attempt apart from the current one.
     private var deactivationAttempt = 0
     private var filterConfigurationActive = false
@@ -261,19 +258,26 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         // A failure from here on is the activation's, not a System Settings
         // turn-on's (#383).
         turnOnFromSettings = false
-        requestKind = .activation
-        let request = OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
-        request.delegate = self
-        OSSystemExtensionManager.shared.submitRequest(request)
+        submit(.activationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main), kind: .activation)
     }
 
     func deactivate() {
         disableFilter()
         // Unreadable may still be a firewall build: ask macOS anyway (#602).
         guard embeddedExtension != .absent else { return }
-        requestKind = .deactivation
-        let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
-        request.delegate = self
+        submit(.deactivationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main), kind: .deactivation)
+    }
+
+    /// Sends a system extension request. From here on only its answers count.
+    ///
+    /// Each request gets its own delegate, so every answer arrives with the
+    /// request it belongs to whatever object macOS hands back. The request
+    /// holds its delegate weakly: the tracker keeps the current one alive, and
+    /// a replaced one is released or its answers are ignored.
+    private func submit(_ request: OSSystemExtensionRequest, kind: SystemExtensionRequests.Kind) {
+        let answers = SystemExtensionRequestAnswers(manager: self)
+        requests.submitted(answers, kind: kind)
+        request.delegate = answers
         OSSystemExtensionManager.shared.submitRequest(request)
     }
 
@@ -333,11 +337,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                 self.uninstallState = .failed(Self.filterSettingsKept)
                 return
             }
-            self.requestKind = .deactivation
-            let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: self.extensionIdentifier,
-                                                                       queue: .main)
-            request.delegate = self
-            OSSystemExtensionManager.shared.submitRequest(request)
+            self.submit(.deactivationRequest(forExtensionWithIdentifier: self.extensionIdentifier, queue: .main),
+                        kind: .deactivation)
         }
     }
 
@@ -404,10 +405,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// Asks the system whether a record for the extension still exists, so the
     /// UI can report what macOS holds rather than what we requested.
     private func checkExtensionPresence() {
-        requestKind = .properties
-        let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
-        request.delegate = self
-        OSSystemExtensionManager.shared.submitRequest(request)
+        submit(.propertiesRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main), kind: .properties)
     }
 
     /// Opens the System Settings location where a staged system extension is
@@ -1147,12 +1145,47 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     }
 }
 
-extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             didFinishWithResult result: OSSystemExtensionRequest.Result) {
+/// The delegate of one system extension request. It passes each answer on
+/// together with itself, which is how the manager tells which request an
+/// answer belongs to (#395).
+private final class SystemExtensionRequestAnswers: NSObject, OSSystemExtensionRequestDelegate {
+    private weak var manager: SystemExtensionManager?
+
+    init(manager: SystemExtensionManager) {
+        self.manager = manager
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        manager?.answer(from: self, didFinishWithResult: result)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        manager?.answer(from: self, didFailWithError: error)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        manager?.answer(from: self, foundProperties: properties)
+    }
+
+    func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        manager?.answerNeedsUserApproval(from: self)
+    }
+
+    func request(_ request: OSSystemExtensionRequest,
+                 actionForReplacingExtension existing: OSSystemExtensionProperties,
+                 withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
+        return .replace
+    }
+}
+
+extension SystemExtensionManager {
+    /// `request` is the delegate the answer came through, one per request.
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers,
+                                        didFinishWithResult result: OSSystemExtensionRequest.Result) {
         Task { @MainActor in
-            if self.requestKind == .properties { return }
-            guard self.requestKind == .activation else {
+            // An answer to a request sent before the current one is stale.
+            guard let kind = self.requests.kind(answering: request), kind != .properties else { return }
+            guard kind == .activation else {
                 if result == .completed {
                     self.filterConfigurationActive = false
                     self.status = .idle
@@ -1184,10 +1217,13 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers, didFailWithError error: Error) {
         Task { @MainActor in
+            // A replaced request can fail late (macOS may cancel it): that is
+            // not the current request's answer.
+            guard let kind = self.requests.kind(answering: request) else { return }
             let missing = (error as? OSSystemExtensionError)?.code == .extensionNotFound
-            switch self.requestKind {
+            switch kind {
             case .activation:
                 if (error as? OSSystemExtensionError)?.code == .unsupportedParentBundleLocation {
                     // Said plainly: macOS's own text doesn't say which folder (#412).
@@ -1215,10 +1251,10 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             foundProperties properties: [OSSystemExtensionProperties]) {
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers,
+                                        foundProperties properties: [OSSystemExtensionProperties]) {
         Task { @MainActor in
-            guard self.requestKind == .properties else { return }
+            guard self.requests.kind(answering: request) == .properties else { return }
             let records = properties.filter { $0.bundleIdentifier == self.extensionIdentifier }
             if records.isEmpty {
                 self.uninstallState = .removed
@@ -1235,9 +1271,10 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+    nonisolated fileprivate func answerNeedsUserApproval(from request: SystemExtensionRequestAnswers) {
         Task { @MainActor in
-            guard self.requestKind != .deactivation else {
+            guard let kind = self.requests.kind(answering: request), kind != .properties else { return }
+            guard kind != .deactivation else {
                 self.uninstallNeedsApproval = true
                 // Waiting on the person now: give them a longer limit, but
                 // never none, or the window-less brew run would wait forever.
@@ -1253,12 +1290,6 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
             self.state?.appendLog(level: "info",
                                   message: String(localized: "Approve FreeSnitch in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering."))
         }
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             actionForReplacingExtension existing: OSSystemExtensionProperties,
-                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        return .replace
     }
 }
 
