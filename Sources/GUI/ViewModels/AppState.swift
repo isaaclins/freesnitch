@@ -71,6 +71,9 @@ final class AppState: ObservableObject {
     /// The monitor's data sources that are not running, so the Monitor can
     /// say why per-app usage or the connection list is empty (#254).
     @Published var monitorSourceFailures: [MonitorSourceFailure] = []
+    /// The pf anchor holds the rules but the running ruleset only attaches it
+    /// after the next restart (#485).
+    @Published var pfAnchorWaitsForRestart = false
     /// Why the last mode change did not take, shown next to the picker.
     @Published var modeChangeFailure: String?
     @Published var logs: [LogEntry] = []
@@ -264,6 +267,7 @@ final class AppState: ObservableObject {
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
         pfctlFailure = status.pfctlError
+        pfAnchorWaitsForRestart = status.pfAnchorWaitsForRestart
         let monitorFailures = status.running ? (status.monitorSourceFailures ?? []) : []
         if monitorFailures != monitorSourceFailures { monitorSourceFailures = monitorFailures }
         // Old pf rules a helper start could not clear read as on; they are

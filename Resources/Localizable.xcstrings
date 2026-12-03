@@ -15501,6 +15501,26 @@
           }
         }
       }
+    },
+    "IP blocklists start blocking after you restart this Mac. Your rules already apply to new connections." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP-списки блокировки начнут блокировать после перезагрузки этого Mac. Ваши правила уже действуют для новых подключений."
+          }
+        }
+      }
+    },
+    "On. IP blocklists start after you restart this Mac." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено. IP-списки блокировки начнут действовать после перезагрузки этого Mac."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

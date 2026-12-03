@@ -347,6 +347,8 @@ struct RulesManagerView: View {
             enforcementCaptionText(String(localized: "Approve the FreeSnitch helper to change this."), tint: .secondary)
         } else if state.enforcementOnlyLeftover {
             enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
+        } else if state.enforcementEnabled, state.pfAnchorWaitsForRestart {
+            enforcementCaptionText(EnforcementControl.restartCaption, tint: .orange)
         } else if state.enforcementEnabled {
             enforcementCaptionText(String(localized: "On: rules and blocklists are in force."), tint: .secondary)
         } else if blocklists.contains(where: { activeProfileUses($0) }) {

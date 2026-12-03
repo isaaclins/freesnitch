@@ -214,6 +214,11 @@ struct SettingsView: View {
                                 .textSelection(.enabled)
                         }
                     }
+                    if state.enforcementEnabled, !state.enforcementChangePending, state.pfAnchorWaitsForRestart {
+                        Label(EnforcementControl.restartNotice, systemImage: "arrow.clockwise.circle")
+                            .font(.caption).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(EnforcementControl.explanation)
                         .font(.caption).foregroundColor(.secondary)
                 }

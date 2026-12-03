@@ -37,6 +37,13 @@ final class PFManager: @unchecked Sendable {
     private var ipBlocklistRefused = false
     private var resolverAddresses: [String] = []
     private var lastRules: [Rule] = []
+    /// Whether the running pf ruleset sends packets through the anchor, as
+    /// last read from `pfctl -s rules`: nil while enforcement is off or the
+    /// read failed. Guarded by `stateLock` (#485).
+    private var anchorAttached: Bool?
+    private var anchorAttachmentCheckedAt: Date?
+    /// Held while the running ruleset is read for the attach (#485).
+    private let attachmentReadLock = NSLock()
 
     /// Serializes every write and load of the anchor, so the expiry timer can
     /// never load an older rule set over a newer one.
@@ -78,6 +85,75 @@ final class PFManager: @unchecked Sendable {
         // the feed rather than leaving enforcement in a half-applied state.
         try writeAndLoad(rules: rules)
         setAnchorState(loaded: true, leftoverMayBeActive: false)
+        attachmentReadLock.lock()
+        let attached = checkAnchorAttachment()
+        attachmentReadLock.unlock()
+        if attached == false {
+            PSLog.error(PSLog.pf, "\(public: PFManager.anchorNotAttachedMessage)")
+            onWarning?(PFManager.anchorNotAttachedMessage)
+        }
+    }
+
+    /// What the user is told when the anchor holds the rules but the running
+    /// ruleset does not attach it. FreeSnitch adds the attach to /etc/pf.conf,
+    /// which macOS loads at startup, but does not reload pf.conf itself:
+    /// that replaces the whole main ruleset and drops the rules a VPN or
+    /// another firewall added since, so their protection could silently stop
+    /// (#485). Waiting for the restart only delays FreeSnitch's own pf rules.
+    static let anchorNotAttachedMessage =
+        "FreeSnitch's IP blocklists start blocking after you restart this Mac: pf only attaches "
+        + "FreeSnitch's anchor when macOS reads /etc/pf.conf at startup. Your rules already apply "
+        + "to new connections."
+
+    /// The clock the re-read interval is measured with; tests move it.
+    var now: () -> Date = Date.init
+
+    /// Whether the running ruleset attaches the anchor, nil while enforcement
+    /// is off or when it has never been read. While enforcement is on the
+    /// answer is read again at most once a minute, so a pf.conf reload by
+    /// macOS, a VPN or another tool updates it without a rule change. A read
+    /// that fails keeps the last answer instead of hiding a known detach.
+    var isAnchorAttached: Bool? {
+        guard let due = attachmentReadDue() else { return nil }
+        guard due.stale else { return due.attached }
+        // One read at a time: status calls that arrive while a read runs
+        // take its answer instead of reading the ruleset again.
+        attachmentReadLock.lock()
+        defer { attachmentReadLock.unlock() }
+        guard let again = attachmentReadDue() else { return nil }
+        return again.stale ? checkAnchorAttachment() : again.attached
+    }
+
+    /// The last answer and whether it is due to be read again; nil while
+    /// enforcement is off.
+    private func attachmentReadDue() -> (attached: Bool?, stale: Bool)? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard loaded else { return nil }
+        let stale = anchorAttachmentCheckedAt.map { now().timeIntervalSince($0) >= 60 } ?? true
+        return (anchorAttached, stale)
+    }
+
+    /// Reads the running main ruleset and records whether it attaches the
+    /// anchor. Only reads: nothing here changes pf. A read that finishes after
+    /// enforcement was turned off records nothing, so an off helper never
+    /// reports an attachment.
+    @discardableResult
+    private func checkAnchorAttachment() -> Bool? {
+        let read = (try? run(pfctl, ["-s", "rules"], quiet: true)).map(PFManager.rulesetAttachesAnchor)
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard loaded else { return nil }
+        if let read { anchorAttached = read }
+        anchorAttachmentCheckedAt = now()
+        return anchorAttached
+    }
+
+    /// Whether `pfctl -s rules` output has a top-level attach of the anchor
+    /// for all traffic. pfctl prints the attach from pf.conf as
+    /// `anchor "puresnitch" all`.
+    static func rulesetAttachesAnchor(_ output: String) -> Bool {
+        pfConfDirectives(output).contains { $0 == ["anchor", anchorName] || $0 == ["anchor", anchorName, "all"] }
     }
 
     /// Turns enforcement off. Throws when FreeSnitch cannot confirm the kernel
@@ -148,6 +224,10 @@ final class PFManager: @unchecked Sendable {
         expiryTimer?.cancel()
         expiryTimer = nil
         setAnchorState(loaded: false, leftoverMayBeActive: false)
+        stateLock.lock()
+        anchorAttached = nil
+        anchorAttachmentCheckedAt = nil
+        stateLock.unlock()
         return nil
     }
 
@@ -764,7 +844,7 @@ final class PFManager: @unchecked Sendable {
     }
 
     @discardableResult
-    private func run(_ exec: String, _ args: [String]) throws -> String {
+    private func run(_ exec: String, _ args: [String], quiet: Bool = false) throws -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exec)
         p.arguments = args
@@ -772,15 +852,25 @@ final class PFManager: @unchecked Sendable {
         p.standardOutput = pipeOut
         p.standardError = pipeErr
         try p.run()
-        p.waitUntilExit()
+        // Drain both pipes before waiting for exit: output larger than the
+        // pipe buffer (a long main ruleset from `pfctl -s rules`) would
+        // otherwise block pfctl forever while it holds applyLock (#485).
+        var errData = Data()
+        let errDrained = DispatchGroup()
+        errDrained.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errData = pipeErr.fileHandleForReading.readDataToEndOfFile()
+            errDrained.leave()
+        }
         let outData = pipeOut.fileHandleForReading.readDataToEndOfFile()
-        let errData = pipeErr.fileHandleForReading.readDataToEndOfFile()
+        errDrained.wait()
+        p.waitUntilExit()
         let out = String(data: outData, encoding: .utf8) ?? ""
         let err = String(data: errData, encoding: .utf8) ?? ""
         if p.terminationStatus != 0 {
             let message: PSLogMessage = "\(public: exec) \(args.joined(separator: " ")) -> rc=\(public: p.terminationStatus) err=\(err)"
             PSLog.error(PSLog.pf, message)
-            onWarning?("PF command failed: \(message.unredacted)")
+            if !quiet { onWarning?("PF command failed: \(message.unredacted)") }
             throw NSError(domain: "PFManager", code: Int(p.terminationStatus), userInfo: [NSLocalizedDescriptionKey: err.isEmpty ? out : err])
         }
         return out
