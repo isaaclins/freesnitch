@@ -806,15 +806,91 @@ VERSIONED_TRACKED_PATHS=(
 )
 RELEASE_VERSIONS_APPLIED=0
 RELEASE_PUBLISHED=0
+RELEASE_COMMITTED=0
+# The commit the release started from. Rollback restores from it, not from the
+# index: once commit_and_publish has run `git add`, the index already holds the
+# bumped versions (#259).
+RELEASE_BASE_COMMIT=""
+# Every repository path the release writes before it commits. The appcast and
+# notes are added by commit_and_publish right before it copies them.
+RELEASE_ROLLBACK_PATHS=("${VERSIONED_TRACKED_PATHS[@]}")
+# Exit status when a failed release could not put the tree back, so a caller
+# can tell "release failed, tree clean" from "release failed, tree dirty".
+RELEASE_ROLLBACK_FAILED_STATUS=3
+
+# Whether RELEASE_BASE_COMMIT has the path: 0 yes, 1 no, 2 could not tell.
+# ls-tree reads only the tree, so an unreadable blob still counts as present
+# and is never mistaken for a file the release created.
+release_base_has_path() {
+  local entry
+  entry="$(git ls-tree --name-only "$RELEASE_BASE_COMMIT" -- "$1")" || return 2
+  [[ -n "$entry" ]]
+}
+
+# Puts one release path back to RELEASE_BASE_COMMIT, in the index and on disk.
+# A path the base commit does not have was created by the release (the clean
+# tree gate rules out an untracked file of the same name), so it is removed.
+# When the base commit or the file's object in it can't be read, the path is
+# left alone: git checkout would delete the file before failing on the object.
+rollback_release_path() {
+  local path="$1" has=0
+  release_base_has_path "$path" || has=$?
+  case "$has" in
+    0) git cat-file -e "$RELEASE_BASE_COMMIT:$path" &&
+         git checkout "$RELEASE_BASE_COMMIT" -- "$path" ;;
+    1) git rm -q --cached --ignore-unmatch -- "$path" && rm -f -- "$path" ;;
+    *) return 1 ;;
+  esac
+}
+
+# True only when the path matches RELEASE_BASE_COMMIT in the index and on disk.
+release_path_matches_base() {
+  local path="$1" has=0
+  release_base_has_path "$path" || has=$?
+  case "$has" in
+    0) [[ -f "$path" ]] &&
+         git diff --quiet "$RELEASE_BASE_COMMIT" -- "$path" &&
+         git diff --cached --quiet "$RELEASE_BASE_COMMIT" -- "$path" ;;
+    1) [[ ! -e "$path" ]] && ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
 
 # A failed release must not leave a bumped version behind, otherwise the next
-# attempt starts from a dirty tree and the clean-main gate blocks it.
+# attempt starts from a dirty tree and the clean-main gate blocks it. It only
+# says the files were restored after checking each one against the base commit.
 restore_versioned_paths_on_failure() {
   local status=$?
-  if (( status != 0 )) && (( RELEASE_VERSIONS_APPLIED == 1 )) && (( RELEASE_PUBLISHED == 0 )); then
-    printf 'Release failed, restoring tracked version files...\n' >&2
-    git checkout -- "${VERSIONED_TRACKED_PATHS[@]}" 2>/dev/null || true
+  if (( status == 0 )) || (( RELEASE_VERSIONS_APPLIED == 0 )) || (( RELEASE_PUBLISHED == 1 )); then
+    return $status
   fi
+
+  if (( RELEASE_COMMITTED == 1 )); then
+    # The release commit (and maybe its tag or a push) exists; rewriting files
+    # under it would hide that. Say what is left instead.
+    printf 'Release failed after the release commit was created; the version files were not rolled back.\n' >&2
+    printf 'Check `git log %s..HEAD`, `git tag -l v%s` and whether main was pushed before retrying.\n' \
+      "$RELEASE_BASE_COMMIT" "$VERSION" >&2
+    exit "$RELEASE_ROLLBACK_FAILED_STATUS"
+  fi
+
+  printf 'Release failed, restoring tracked release files to %s...\n' "$RELEASE_BASE_COMMIT" >&2
+  local path still_changed=()
+  for path in "${RELEASE_ROLLBACK_PATHS[@]}"; do
+    rollback_release_path "$path" || true
+  done
+  for path in "${RELEASE_ROLLBACK_PATHS[@]}"; do
+    release_path_matches_base "$path" || still_changed+=("$path")
+  done
+
+  if (( ${#still_changed[@]} > 0 )); then
+    printf 'ERROR: rollback failed; these files still differ from %s:\n' "$RELEASE_BASE_COMMIT" >&2
+    printf '  %s\n' "${still_changed[@]}" >&2
+    printf 'Restore them with `git checkout %s -- <path>` (remove files that commit does not have) before releasing again.\n' \
+      "$RELEASE_BASE_COMMIT" >&2
+    exit "$RELEASE_ROLLBACK_FAILED_STATUS"
+  fi
+  printf 'Restored %s to their pre-release state.\n' "${RELEASE_ROLLBACK_PATHS[*]}" >&2
   return $status
 }
 
@@ -920,6 +996,7 @@ commit_and_publish() {
   # This runs before anything is copied, committed, tagged or pushed, so a
   # mismatch leaves the tree for the version trap to restore (#376).
 
+  RELEASE_ROLLBACK_PATHS+=("docs/appcast.xml" "docs/release-notes/v${VERSION}.md")
   mkdir -p "$(dirname "$notes_destination")"
   cp "$NOTES_INPUT" "$notes_destination"
   cp "$BUILD_ROOT/appcast.xml" "$ROOT/docs/appcast.xml"
@@ -933,6 +1010,7 @@ commit_and_publish() {
   git diff --cached --quiet && die "release has no staged version, appcast, or notes changes"
 
   git commit -m "chore(release): FreeSnitch ${VERSION}"
+  RELEASE_COMMITTED=1
   git tag -a "$tag" -m "FreeSnitch $VERSION"
   git push origin main
   git push origin "$tag"
@@ -982,6 +1060,7 @@ require_release_tooling
 # Validation-only and dry-run return above, before this transaction trap or any
 # release mutation is installed. The trap restores version inputs on failures
 # until GitHub confirms that the release exists.
+RELEASE_BASE_COMMIT="$(git rev-parse --verify HEAD)"
 trap restore_versioned_paths_on_failure EXIT
 apply_release_versions
 
@@ -1014,7 +1093,7 @@ if ! xcodebuild \
   OTHER_CODE_SIGN_FLAGS='--timestamp --options=runtime' \
   clean build > "$XCODEBUILD_LOG" 2>&1; then
   tail -100 "$XCODEBUILD_LOG" >&2 || true
-  die "xcodebuild failed; tracked versions are still unchanged"
+  die "xcodebuild failed"
 fi
 
 assert_file "$APP_BUNDLE"
