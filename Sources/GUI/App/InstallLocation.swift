@@ -298,7 +298,7 @@ enum InstallLocation {
     /// wording with FREESNITCH_DEMO_HOMEBREW=1 so it can be reviewed.
     static let isHomebrewInstall: Bool = {
         let env = ProcessInfo.processInfo.environment
-        if env["FREESNITCH_DEMO"] == "1" { return env["FREESNITCH_DEMO_HOMEBREW"] == "1" }
+        if DemoMode.isOn { return env["FREESNITCH_DEMO_HOMEBREW"] == "1" }
         return installedWithHomebrew()
     }()
 
@@ -327,7 +327,7 @@ enum InstallLocation {
     /// FREESNITCH_DEMO_HOMEBREW alone.
     @MainActor
     static var usesHomebrewRoute: Bool {
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" { return isHomebrewInstall }
+        if DemoMode.isOn { return isHomebrewInstall }
         guard let installed = stuckInstalledCopy else { return false }
         return homebrewRouteApplies(homebrew: isHomebrewInstall, flagCleared: !hasQuarantine(installed),
                                     canRunBrew: canRunBrewReinstall())
@@ -351,7 +351,7 @@ enum InstallLocation {
     /// would show it (the banner); the explanation closes instead.
     @MainActor
     static func stuckCopyAction(_ installed: URL, confirm: Bool = false) {
-        guard ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] != "1" else { return }
+        guard !DemoMode.isOn else { return }
         if usesHomebrewRoute {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(brewReinstallCommand, forType: .string)
@@ -437,7 +437,7 @@ enum InstallLocation {
 
 @MainActor
 extension InstallLocation {
-    private static var isDemo: Bool { ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" }
+    private static var isDemo: Bool { DemoMode.isOn }
 
     /// Asks once at launch. Returns true when FreeSnitch is about to quit and
     /// reopen from Applications, so the caller must start nothing else.

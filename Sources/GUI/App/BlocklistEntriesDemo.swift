@@ -9,7 +9,7 @@ enum BlocklistEntriesDemo {
                      search: String,
                      offset: Int,
                      limit: Int) -> BlocklistEntryPage? {
-        guard ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" else { return nil }
+        guard DemoMode.isOn else { return nil }
         let all = entries(for: blocklist).filter { !(removed[blocklist.id]?.names.contains($0) ?? false) }
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matching = needle.isEmpty ? all : all.filter { $0.contains(needle) }
@@ -26,7 +26,7 @@ enum BlocklistEntriesDemo {
     private static var removed: [UUID: (seeded: Int, names: Set<String>)] = [:]
 
     static func remove(_ domains: [String], from blocklist: BlocklistInfo) {
-        guard ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" else { return }
+        guard DemoMode.isOn else { return }
         removed[blocklist.id, default: (blocklist.entryCount, [])].names.formUnion(domains)
     }
 

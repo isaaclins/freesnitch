@@ -418,11 +418,13 @@ MainActor.assumeIsolated {
 exit(failures == 0 ? 0 : 1)
 SWIFT
 
-# The two files reach into HelperClient for the Applications check; a stub
-# keeps the harness from compiling the whole app.
+# The two files reach into HelperClient for the Applications check and into
+# DemoMode, which is off here; stubs keep the harness from compiling the
+# whole app.
 cat > "$TMP/stubs.swift" <<'SWIFT'
 import Foundation
 enum HelperClient { @MainActor static var isInApplicationsFolder: Bool { false } }
+enum DemoMode { static let isOn = false }
 SWIFT
 
 swiftc -O -o "$TMP/run" "$TMP/main.swift" "$TMP/stubs.swift" \

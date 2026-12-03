@@ -742,8 +742,15 @@ swift_function_body "$SYSTEM_EXTENSION_MANAGER" 'func deactivate() {' | read_all
 # #389: the same for the helper, the extension, the login item and files.
 # Each of these acts on the real install and must check demo mode first.
 DEMO_MODE_FILE="$CODE_ROOT/Sources/GUI/App/DemoMode.swift"
-grep -Fq 'static let isOn = ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"' "$DEMO_MODE_FILE" \
+grep -Fq 'static let isOn = buildHasDemo && ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"' "$DEMO_MODE_FILE" \
   || fail "demo mode is not read from FREESNITCH_DEMO in one place"
+# #296: a demo marks the helper connected and enforcement on without either
+# being true. Only debug builds have one; a release build ignores the variable.
+awk '/^ *#if DEBUG$/ {d = 1; next} d && /^ *#else$/ {e = 1; next} e && /static let buildHasDemo = false$/ {ok = 1} e && /^ *#endif$/ {exit} END {exit !ok}' "$DEMO_MODE_FILE" \
+  || fail "a release build can start in demo mode and show fabricated protection"
+direct_demo_reads="$(grep -rn --include='*.swift' '"FREESNITCH_DEMO"\]' "$CODE_ROOT/Sources" | grep -v '/Sources/GUI/App/DemoMode.swift:' | sed "s#$CODE_ROOT/##" || true)"
+[[ -z "$direct_demo_reads" ]] \
+  || fail "FREESNITCH_DEMO is read outside DemoMode, so a release build can still enter demo mode (${direct_demo_reads//$'\n'/, })"
 grep -Fq 'init(state: AppState, demo: Bool = DemoMode.isOn)' "$SYSTEM_EXTENSION_MANAGER" \
   || fail "the content filter manager does not know it runs in demo mode"
 demo_guard() {
