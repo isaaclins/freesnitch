@@ -42,6 +42,8 @@ final class PFManager: @unchecked Sendable {
     /// read failed. Guarded by `stateLock` (#485).
     private var anchorAttached: Bool?
     private var anchorAttachmentCheckedAt: Date?
+    /// Held while the running ruleset is read for the attach (#485).
+    private let attachmentReadLock = NSLock()
 
     /// Serializes every write and load of the anchor, so the expiry timer can
     /// never load an older rule set over a newer one.
@@ -109,23 +111,36 @@ final class PFManager: @unchecked Sendable {
     /// macOS, a VPN or another tool updates it without a rule change. A read
     /// that fails keeps the last answer instead of hiding a known detach.
     var isAnchorAttached: Bool? {
+        guard let due = attachmentReadDue() else { return nil }
+        guard due.stale else { return due.attached }
+        // One read at a time: status calls that arrive while a read runs
+        // take its answer instead of reading the ruleset again.
+        attachmentReadLock.lock()
+        defer { attachmentReadLock.unlock() }
+        guard let again = attachmentReadDue() else { return nil }
+        return again.stale ? checkAnchorAttachment() : again.attached
+    }
+
+    /// The last answer and whether it is due to be read again; nil while
+    /// enforcement is off.
+    private func attachmentReadDue() -> (attached: Bool?, stale: Bool)? {
         stateLock.lock()
-        let attached = anchorAttached
-        let checkedAt = anchorAttachmentCheckedAt
-        let isLoaded = loaded
-        stateLock.unlock()
-        let stale = checkedAt.map { now().timeIntervalSince($0) >= 60 } ?? true
-        guard isLoaded, stale else { return attached }
-        return checkAnchorAttachment()
+        defer { stateLock.unlock() }
+        guard loaded else { return nil }
+        let stale = anchorAttachmentCheckedAt.map { now().timeIntervalSince($0) >= 60 } ?? true
+        return (anchorAttached, stale)
     }
 
     /// Reads the running main ruleset and records whether it attaches the
-    /// anchor. Only reads: nothing here changes pf.
+    /// anchor. Only reads: nothing here changes pf. A read that finishes after
+    /// enforcement was turned off records nothing, so an off helper never
+    /// reports an attachment.
     @discardableResult
     private func checkAnchorAttachment() -> Bool? {
         let read = (try? run(pfctl, ["-s", "rules"], quiet: true)).map(PFManager.rulesetAttachesAnchor)
         stateLock.lock()
         defer { stateLock.unlock() }
+        guard loaded else { return nil }
         if let read { anchorAttached = read }
         anchorAttachmentCheckedAt = now()
         return anchorAttached
