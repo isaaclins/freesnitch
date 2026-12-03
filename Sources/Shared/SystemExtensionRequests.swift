@@ -15,8 +15,9 @@ import Foundation
 /// answer to the launch activation, approved or failed, then no longer passes
 /// for the uninstall's: it can't fail the uninstall or show a wrong state.
 ///
-/// Holds the request object itself, so an answer is matched by identity and
-/// an old request's address can't be reused by a new one while it is kept.
+/// Holds the object an answer comes through (the app gives each request its
+/// own delegate), so an answer is matched by identity, and an old one's
+/// address can't be reused by a new one while it is kept.
 /// Pure and free of system calls so the harness can run it.
 public struct SystemExtensionRequests {
     public enum Kind: Equatable, Sendable {

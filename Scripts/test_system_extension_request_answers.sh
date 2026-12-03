@@ -74,20 +74,32 @@ function_body() {
 
 check_wiring() {
   local sem="$1/Sources/GUI/App/SystemExtensionManager.swift"
-  local submit finished failed found approval
+  local submit finished failed found approval forwarder ext
   submit="$(function_body "$sem" 'private func submit(')"
-  finished="$(function_body "$sem" 'didFinishWithResult result:')"
-  failed="$(function_body "$sem" 'didFailWithError error:')"
-  found="$(function_body "$sem" 'foundProperties properties:')"
-  approval="$(function_body "$sem" 'func requestNeedsUserApproval(')"
+  # The answers as the manager handles them, and the per-request delegate
+  # that passes them on.
+  ext="$TMP/answers-$RANDOM.swift"
+  awk '/^extension SystemExtensionManager \{/{f=1} f{print} f&&/^\}/{exit}' "$sem" > "$ext"
+  forwarder="$(function_body "$sem" 'private final class SystemExtensionRequestAnswers:')"
+  finished="$(function_body "$ext" 'didFinishWithResult result:')"
+  failed="$(function_body "$ext" 'didFailWithError error:')"
+  found="$(function_body "$ext" 'foundProperties properties:')"
+  approval="$(function_body "$ext" 'func answerNeedsUserApproval(')"
 
   # One kind for every request is what let answers cross.
   ! grep -q 'requestKind' "$sem" || { echo "a single request kind is still kept for every request"; return 1; }
   # Every request is sent through the tracker.
   [[ "$(grep -c 'submitRequest(' "$sem")" -eq 1 ]] \
     || { echo "a system extension request is sent without being tracked"; return 1; }
-  grep -Fq 'requests.submitted(request, kind: kind)' <<<"$submit" \
+  grep -Fq 'requests.submitted(answers, kind: kind)' <<<"$submit" \
     || { echo "a sent request does not replace the one before it"; return 1; }
+  # Each request answers through its own delegate, so an answer carries its
+  # request whatever object macOS hands back.
+  grep -Fq 'request.delegate = answers' <<<"$submit" \
+    || { echo "a request does not answer through its own delegate"; return 1; }
+  ! grep -Fq 'delegate = self' "$sem" || { echo "a request answers through the shared manager"; return 1; }
+  [[ "$(grep -c 'manager?.answer.*(from: self' <<<"$forwarder")" -eq 4 ]] \
+    || { echo "a request's delegate does not pass every answer on with itself"; return 1; }
   local name
   for name in activationRequest deactivationRequest propertiesRequest; do
     grep -Eq "submit\(\.$name\(" "$sem" || { echo "the $name is not sent through the tracker"; return 1; }
@@ -129,7 +141,12 @@ PY
 }
 
 mutate_and_expect_failure untracked-submit \
-  '        requests.submitted(request, kind: kind)' ''
+  '        requests.submitted(answers, kind: kind)' ''
+mutate_and_expect_failure shared-delegate \
+  '        request.delegate = answers' '        request.delegate = self'
+mutate_and_expect_failure answer-without-request \
+  '        manager?.answer(from: self, didFailWithError: error)' \
+  '        manager?.answerFailed(error)'
 mutate_and_expect_failure failure-not-matched \
   '            guard let kind = self.requests.kind(answering: request) else { return }' \
   '            let kind = SystemExtensionRequests.Kind.deactivation'
