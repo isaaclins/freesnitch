@@ -443,6 +443,9 @@ final class AppState: ObservableObject {
         }
         helper.purgeInsights { [weak self] ok, message in
             self?.finishContactDelete(id)
+            // Recent activity holds the DNS lookups the helper reported, each
+            // naming a domain. Once the history is gone they go too (#295).
+            if ok { self?.logs.removeAll { !RecentActivityHistoryDelete.keeps(level: $0.level) } }
             completion(ok, message)
         }
     }
