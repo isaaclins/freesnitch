@@ -63,7 +63,10 @@ struct BlocklistEditorView: View {
                         }
                         .pickerStyle(.radioGroup)
                         if sourceKind == .url {
-                            TextField("https://example.org/hosts.txt", text: $url)
+                            // A label, not only a placeholder: VoiceOver read the
+                            // sample address as the field's name, as a link.
+                            TextField("URL", text: $url,
+                                      prompt: Text(verbatim: "https://example.org/hosts.txt"))
                         } else {
                             entriesEditor(text: $entryText,
                                           caption: "One name per line. FreeSnitch keeps these itself; nothing is downloaded.")
@@ -153,6 +156,7 @@ struct BlocklistEditorView: View {
             TextEditor(text: text)
                 .font(.body.monospaced())
                 .frame(height: 120)
+                .accessibilityLabel("Entries")
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(Color(nsColor: .separatorColor))

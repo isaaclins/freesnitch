@@ -290,6 +290,9 @@ final class WindowManager {
         alertWindow = window
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        // Never drawn, but VoiceOver names the window by it when the alert
+        // takes focus; without one it said only "dialog".
+        window.title = String(localized: "Connection Alert")
         window.isReleasedWhenClosed = false
         window.level = .floating
         // The preference is the only thing that decides this. Hardcoding

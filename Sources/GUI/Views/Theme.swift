@@ -103,6 +103,9 @@ struct PSChip: View {
                 Image(systemName: icon)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(color)
+                    // The text beside it says the same; VoiceOver would
+                    // otherwise read the symbol's name ("Selected", "Error").
+                    .accessibilityHidden(true)
             }
             text
                 .font(.caption2)

@@ -435,6 +435,12 @@ struct UninstallFlowSheet: View {
                 }
             }
             .frame(width: 16)
+            // The symbol is the step's state; read as a word, not as the
+            // symbol's name ("Selected"), or not at all.
+            .accessibilityLabel(warning ? Text("Needs attention")
+                                : done ? Text("Done")
+                                : active ? Text("In progress")
+                                : Text("Not started"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundColor(done || active || warning ? .primary : .secondary)
                 if let note {
@@ -443,6 +449,8 @@ struct UninstallFlowSheet: View {
                 }
             }
         }
+        // One sentence per step: its state, its title and its note.
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -537,6 +545,7 @@ struct UninstallFlowSheet: View {
     private func headline(_ text: String, icon: String, tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: icon).foregroundColor(tint)
+                .accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .font(.headline)
