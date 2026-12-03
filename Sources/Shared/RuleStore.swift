@@ -576,7 +576,13 @@ public final class RuleStore: @unchecked Sendable {
         }
         sqlite3_bind_text(stmt, 1, key, -1, SQLITE_TRANSIENT)
         switch sqlite3_step(stmt) {
-        case SQLITE_ROW: return text(stmt, 0)
+        case SQLITE_ROW:
+            // The whole stored value, by its byte length: a value with a NUL
+            // in it must not be cut short at that NUL into something that
+            // reads as empty (#654).
+            guard let p = sqlite3_column_text(stmt, 0) else { return "" }
+            let bytes = UnsafeBufferPointer(start: p, count: Int(sqlite3_column_bytes(stmt, 0)))
+            return String(decoding: bytes, as: UTF8.self)
         case SQLITE_DONE: return nil
         default: throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
@@ -1410,10 +1416,13 @@ public final class RuleStore: @unchecked Sendable {
         } catch StoreError.policyReadFailed(let reason) {
             throw StoreError.blocklistEditsReadFailed(reason)
         }
-        guard let raw = stored,
-              let data = raw.data(using: .utf8),
+        // Resetting the edits writes an empty value, so that is no edits too.
+        guard let raw = stored, !raw.isEmpty else { return BlocklistEdits() }
+        // Anything else that does not decode is damaged, not empty: answering
+        // no edits would let the next add or remove save over it (#654).
+        guard let data = raw.data(using: .utf8),
               let edits = try? JSONDecoder().decode(BlocklistEdits.self, from: data) else {
-            return BlocklistEdits()
+            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged"))
         }
         return edits
     }
