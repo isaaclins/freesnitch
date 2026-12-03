@@ -74,8 +74,20 @@ exit 0
 STUB
   cat >"$dir/stubs/systemextensionsctl" <<'STUB'
 #!/usr/bin/env bash
-printf 'At this time, this tool cannot be used if System Integrity Protection is enabled.\n'
-exit 1
+# FAKE_SYSEXT picks the answer: sip (the default, what a normal Mac says),
+# ok, other (a failure that is not about SIP) or silent (fails, says nothing).
+case "${FAKE_SYSEXT:-sip}" in
+  ok) exit 0 ;;
+  other)
+    printf 'Error: extension io.isaaclins.puresnitch.netext not found\n' >&2
+    exit 64
+    ;;
+  silent) exit 3 ;;
+  *)
+    printf 'At this time, this tool cannot be used if System Integrity Protection is enabled.\n'
+    exit 1
+    ;;
+esac
 STUB
   chmod +x "$dir/stubs/launchctl" "$dir/stubs/systemextensionsctl"
   prepare_home "$dir/home" "$dir"
@@ -245,8 +257,37 @@ set -e
 SCRIPT_ARGS=()
 prepare_home() { :; }
 
+# 13-16. #261: what the script says about the system extension follows
+# systemextensionsctl's answer. Only its own SIP message is called a SIP
+# refusal; any other failure shows the exit status and the output and calls
+# the cause unknown. The rest of the teardown goes on in every case.
+SIP_CLAIM="because System Integrity Protection is enabled"
+run_case sysext-sip FAKE_SYSEXT=sip FAKE_PRINT=absent
+expect_removed "systemextensionsctl refused under SIP"
+[[ "$RUN_OUTPUT" == *"$SIP_CLAIM"* ]] || fail "SIP refusal: SIP was not named: $RUN_OUTPUT"
+[[ "$RUN_OUTPUT" != *"cause is unknown"* ]] || fail "SIP refusal: called unknown: $RUN_OUTPUT"
+
+run_case sysext-other FAKE_SYSEXT=other FAKE_PRINT=absent
+expect_removed "systemextensionsctl failed for another reason"
+[[ "$RUN_OUTPUT" != *"System Integrity Protection"* ]] || fail "other failure: blamed on SIP: $RUN_OUTPUT"
+[[ "$RUN_OUTPUT" == *"exit status 64"*"cause is unknown"* ]] || fail "other failure: no status or unknown cause: $RUN_OUTPUT"
+[[ "$RUN_OUTPUT" == *"  Error: extension io.isaaclins.puresnitch.netext not found"* ]] \
+  || fail "other failure: systemextensionsctl's own output was not shown: $RUN_OUTPUT"
+
+run_case sysext-silent FAKE_SYSEXT=silent FAKE_PRINT=absent
+expect_removed "systemextensionsctl failed without output"
+[[ "$RUN_OUTPUT" != *"System Integrity Protection"* ]] || fail "silent failure: blamed on SIP: $RUN_OUTPUT"
+[[ "$RUN_OUTPUT" == *"exit status 3"*"cause is unknown"* && "$RUN_OUTPUT" == *"printed nothing"* ]] \
+  || fail "silent failure: did not say what came back: $RUN_OUTPUT"
+
+run_case sysext-ok FAKE_SYSEXT=ok FAKE_PRINT=absent
+expect_removed "systemextensionsctl accepted"
+[[ "$RUN_OUTPUT" == *"Uninstall request accepted"* ]] || fail "accepted: not reported: $RUN_OUTPUT"
+[[ "$RUN_OUTPUT" != *"System Integrity Protection"* && "$RUN_OUTPUT" != *"cause is unknown"* ]] \
+  || fail "accepted: reported a failure: $RUN_OUTPUT"
+
 if (( failures > 0 )); then
   printf 'uninstall_puresnitch: %d check(s) failed\n' "$failures" >&2
   exit 1
 fi
-printf 'uninstall_puresnitch: PASS: the plist and app are only removed once launchd confirms the old helper is gone, and legacy user data is never removed through a symlink out of the home\n'
+printf 'uninstall_puresnitch: PASS: the plist and app are only removed once launchd confirms the old helper is gone, and legacy user data is never removed through a symlink out of the home, and a system extension failure is only blamed on SIP when systemextensionsctl says so\n'
