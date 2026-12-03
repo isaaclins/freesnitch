@@ -308,6 +308,16 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         }
         uninstallState = .deactivating
         uninstallNeedsApproval = false
+        // The deactivation only goes out once the filter settings are removed.
+        // Until then the launch activation would still be the request answers
+        // count for, and an approval landing in that window turned the filter
+        // on again in the middle of the uninstall. From here no answer to it
+        // counts (#684). One still waiting means nothing filters yet, so the
+        // status says so instead of waiting for an answer that is ignored, and
+        // a failed uninstall leaves it reading "not filtering", which is true.
+        if requests.withdraw() == .activation, status == .activating || status == .needsApproval {
+            status = .idle
+        }
         startDeactivationTimeout(after: Self.deactivationAnswerTimeout)
         // An unreadable bundle may still have staged an extension, so only a
         // build known to be monitor-only skips macOS's answer (#602).
