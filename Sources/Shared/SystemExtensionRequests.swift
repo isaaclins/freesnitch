@@ -11,9 +11,9 @@ import Foundation
 /// activation answer as the deactivation's.
 ///
 /// Only the request sent last is answered: a newer request replaces the older
-/// one, and anything macOS still says about the older one is ignored. An
-/// activation answered after the uninstall started must not turn the filter
-/// on again, and its failure must not fail the uninstall.
+/// one, and anything macOS still says about the older one is ignored. A late
+/// answer to the launch activation, approved or failed, then no longer passes
+/// for the uninstall's: it can't fail the uninstall or show a wrong state.
 ///
 /// Holds the request object itself, so an answer is matched by identity and
 /// an old request's address can't be reused by a new one while it is kept.
