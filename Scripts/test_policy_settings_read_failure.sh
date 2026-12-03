@@ -94,7 +94,12 @@ struct Verify {
         let listB = try store.addLocalBlocklist(name: "Trackers", domains: ["t.example"], profileName: Profile.defaultName)
         try store.setProfileBlocklists(profileName: "Work", blocklistIDs: [listB.id])
         let healthy = try store.activePolicyState()
-        let activeBefore = store.activeProfileName()
+        // Read from a second connection, so a store answer that falls back to
+        // "default" on a failed read cannot pass these checks by itself.
+        func storedActiveProfile() -> String? {
+            value(path, "SELECT name FROM profiles WHERE is_active=1 ORDER BY name LIMIT 1;")
+        }
+        let activeBefore = storedActiveProfile()
         let selectedBefore = try store.selectedBlocklistIDs(profileName: Profile.defaultName)
         let enabledBefore = Set(store.allBlocklists().filter(\.enabled).map(\.id))
         check(healthy.generation >= 5, "the saved generation is past zero before anything breaks")
@@ -140,8 +145,35 @@ struct Verify {
         expectSettingsReadsFail("a settings step fails")
         check(epochBefore != nil && value(path, "SELECT value FROM settings_real WHERE key='policy_epoch';") == epochBefore,
               "a settings step fails: a session that cannot read the epoch does not write over it")
-        check(store.activeProfileName() == activeBefore, "the refused switch left the active profile as it was")
+        check(storedActiveProfile() == activeBefore, "the refused switch left the active profile as it was")
         sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
+
+        // 2b. Only the epoch row fails to read. The generation and everything
+        //     else read fine, so nothing but the epoch can refuse publication.
+        let storedEpoch = UInt64(value(path, "SELECT value FROM settings WHERE key='policy_epoch';") ?? "") ?? 0
+        sql(path, """
+            ALTER TABLE settings RENAME TO settings_real;
+            CREATE VIEW settings AS SELECT key,
+              CASE WHEN key = 'policy_epoch' THEN json('{') ELSE value END AS value FROM settings_real;
+            CREATE TRIGGER settings_write INSTEAD OF INSERT ON settings BEGIN
+              INSERT OR REPLACE INTO settings_real(key, value) VALUES (NEW.key, NEW.value);
+            END;
+            """)
+        let epochOnly = store.beginPolicySession()
+        check(!epochOnly.persisted, "epoch unreadable: the session reports it could not persist")
+        check(isReadFailure { _ = try store.activePolicyState() },
+              "epoch unreadable: the enforced policy is not handed out under a guessed epoch")
+        check(isReadFailure { _ = try store.policyState() },
+              "epoch unreadable: the raw policy is not handed out under a guessed epoch")
+        check(value(path, "SELECT value FROM settings_real WHERE key='policy_epoch';") == String(storedEpoch),
+              "epoch unreadable: the stored epoch was not written over")
+        sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
+        let afterEpoch = try store.activePolicyState()
+        check(afterEpoch.epoch > storedEpoch,
+              "epoch readable again: the policy goes out under an epoch past the stored one")
+        check(value(path, "SELECT value FROM settings WHERE key='policy_epoch';") == String(afterEpoch.epoch),
+              "epoch readable again: the new epoch is saved")
+        check(afterEpoch.generation == healthy.generation, "epoch readable again: the generation is unchanged")
 
         // 3. The blocklist-selection query cannot be prepared.
         func expectSelectionReadsFail(_ how: String) {
@@ -155,7 +187,7 @@ struct Verify {
                   "\(how): the per-profile list read throws")
             check(isReadFailure { _ = try store.setActiveProfile(name: "Work") },
                   "\(how): a profile switch whose selection cannot be read is refused")
-            check(store.activeProfileName() == activeBefore,
+            check(storedActiveProfile() == activeBefore,
                   "\(how): the refused switch left the active profile as it was")
             check(Set(store.allBlocklists().filter(\.enabled).map(\.id)) == enabledBefore,
                   "\(how): no list was turned off")
@@ -203,6 +235,15 @@ struct Verify {
         try store.setActiveProfile(name: "Work")
         check(store.activeProfileName() == "Work" && Set(store.allBlocklists().filter(\.enabled).map(\.id)) == [listB.id],
               "a working switch still syncs the lists of the new profile")
+
+
+        // 6. With Work active, a failed selection read must not make the store
+        //    answer "default" as the active name: that name is the undo target
+        //    of the next switch and the profile a list toggle is saved to.
+        sql(path, "ALTER TABLE profile_blocklists RENAME TO profile_blocklists_away;")
+        check(store.activeProfileName() == "Work",
+              "selection unreadable: the active name is still Work, not default")
+        sql(path, "ALTER TABLE profile_blocklists_away RENAME TO profile_blocklists;")
 
         if failures == 0 {
             print("settings read failure: PASS (all checks)")

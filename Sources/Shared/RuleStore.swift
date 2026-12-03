@@ -125,6 +125,10 @@ public final class RuleStore: @unchecked Sendable {
     /// every snapshot this session publishes carries the same epoch even if a
     /// later write to the settings table fails.
     private var sessionEpoch: UInt64 = PolicyEpoch.unknown
+    /// Set when `beginPolicySession()` could not read the stored epoch. The
+    /// in-memory epoch may then be lower than one an extension already holds,
+    /// so no policy is handed out until the stored epoch reads again (#522).
+    private var sessionEpochUnconfirmed = false
 
     private var db: OpaquePointer?
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.rulestore")
@@ -582,6 +586,24 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
+    /// The epoch every snapshot of this session carries. When the session
+    /// opened without reading the stored epoch, it is read again here: until
+    /// that works the policy read throws, and once it works the session moves
+    /// past the stored epoch, so nothing goes out under an epoch an extension
+    /// already outranks (#522).
+    private func publishableSessionEpochLocked() throws -> UInt64 {
+        guard sessionEpochUnconfirmed else { return sessionEpoch }
+        let stored = UInt64(try readSettingLocked(Self.policyEpochSettingKey) ?? "") ?? PolicyEpoch.unknown
+        if stored >= sessionEpoch {
+            sessionEpoch = PolicyEpoch.next(after: stored)
+        }
+        // A failed write degrades as in `beginPolicySession()`: the next helper
+        // may share this epoch and be compared by generation alone.
+        try? setSettingLocked(Self.policyEpochSettingKey, String(sessionEpoch))
+        sessionEpochUnconfirmed = false
+        return sessionEpoch
+    }
+
     private func storedPolicyGenerationLocked() throws -> UInt64 {
         UInt64(try readSettingLocked(Self.policyGenerationSettingKey) ?? "") ?? 0
     }
@@ -613,6 +635,7 @@ public final class RuleStore: @unchecked Sendable {
             }
             let epoch = PolicyEpoch.next(after: storedEpoch)
             sessionEpoch = epoch
+            sessionEpochUnconfirmed = !persisted
             if persisted {
                 do {
                     try setSettingLocked(Self.policyEpochSettingKey, String(epoch))
@@ -674,12 +697,12 @@ public final class RuleStore: @unchecked Sendable {
             return PolicyState(mode: try policyStateLocked().mode,
                                rules: try readRulesLocked(profile: Profile.alwaysName),
                                generation: generation,
-                               epoch: sessionEpoch)
+                               epoch: try publishableSessionEpochLocked())
         }
         return PolicyState(mode: profile.mode,
                            rules: try layeredRulesLocked(profileName: profile.name),
                            generation: generation,
-                           epoch: sessionEpoch)
+                           epoch: try publishableSessionEpochLocked())
     }
 
     public func profilePolicy(named name: String) throws -> ProfilePolicy {
@@ -807,7 +830,7 @@ public final class RuleStore: @unchecked Sendable {
         return PolicyState(mode: mode,
                            rules: try readRulesLocked(profile: nil),
                            generation: generation,
-                           epoch: sessionEpoch)
+                           epoch: try publishableSessionEpochLocked())
     }
 
     private func replaceRulesLocked(_ rules: [Rule]) throws {
@@ -993,8 +1016,11 @@ public final class RuleStore: @unchecked Sendable {
         queue.sync { activeProfileLocked() }
     }
 
+    /// The active profile's name. Reads the profiles table alone, so a failed
+    /// blocklist-selection read cannot turn Work into "default" here and send
+    /// an undo or a list toggle to the wrong profile (#522).
     public func activeProfileName() -> String {
-        queue.sync { activeProfileLocked()?.name ?? Profile.defaultName }
+        queue.sync { activeProfileNameLocked() ?? Profile.defaultName }
     }
 
     public func createProfile(
@@ -2137,7 +2163,16 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    /// For display only: nil when the active profile cannot be read.
+    private func activeProfileNameLocked() -> String? {
+        var stmt: OpaquePointer?
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        guard sqlite3_prepare_v2(db, "SELECT name FROM profiles WHERE is_active=1 ORDER BY name LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return text(stmt, 0)
+    }
+
+    /// Nil when the active profile or its blocklist selection cannot be read.
+    /// Callers that need only the name use `activeProfileNameLocked()`.
     private func activeProfileLocked() -> Profile? {
         (try? readActiveProfileLocked()) ?? nil
     }
