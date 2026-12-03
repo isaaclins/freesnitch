@@ -1083,7 +1083,7 @@ struct RulesManagerView: View {
                 if let p = r.processPath, !p.isEmpty { infoField("Path", p) }
                 if let b = r.processBundleId, !b.isEmpty { infoField("Bundle ID", b) }
                 if let b = r.processBundleId, !b.isEmpty, r.action != .deny {
-                    infoField("Signed by", RuleSigningTeam.label(r.processTeamId))
+                    SignedByField(team: r.processTeamId, bundleId: b, processPath: r.processPath)
                 }
                 // A path rule stays with the folder the app was in when the
                 // rule was made, so say so where the path is shown (#291).
