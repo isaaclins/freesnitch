@@ -597,10 +597,15 @@ public final class RuleStore: @unchecked Sendable {
         if stored >= sessionEpoch {
             sessionEpoch = PolicyEpoch.next(after: stored)
         }
-        // A failed write degrades as in `beginPolicySession()`: the next helper
-        // may share this epoch and be compared by generation alone.
-        try? setSettingLocked(Self.policyEpochSettingKey, String(sessionEpoch))
-        sessionEpochUnconfirmed = false
+        // Saved only outside a transaction: one that rolls back would undo the
+        // save, so inside one the epoch stays unconfirmed and the next read
+        // outside it saves it. A failed write degrades as in
+        // `beginPolicySession()`: the next helper may share this epoch and be
+        // compared by generation alone.
+        if sqlite3_get_autocommit(db) != 0 {
+            try? setSettingLocked(Self.policyEpochSettingKey, String(sessionEpoch))
+            sessionEpochUnconfirmed = false
+        }
         return sessionEpoch
     }
 
