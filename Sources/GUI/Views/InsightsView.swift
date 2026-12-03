@@ -40,6 +40,11 @@ struct InsightsView: View {
                 .onChange(of: model.reachingKey) { _ in selectedReachingAppID = nil }
         }
         .onAppear { model.attach(state) }
+        // The model attaches once, so a helper that comes back would leave the
+        // switch on whatever it showed before the drop (#285).
+        .onChange(of: state.helperConnected) { connected in
+            if connected { model.refreshRecordingSetting() }
+        }
         .sheet(item: $ruleEditorRequest) { request in
             RuleEditorView(initialApp: request.app,
                            existingRule: nil,
@@ -103,7 +108,7 @@ struct InsightsView: View {
                 // Unknown is not on: when the helper can't read the setting the
                 // switch can't claim either state, so it waits for a read that
                 // works (#267).
-                .disabled(model.recordingEnabled == nil)
+                .disabled(model.recordingEnabled == nil || model.recordingChangePending)
                 .help(model.recordingUnreadable
                       ? Text("FreeSnitch could not read whether history is being recorded.")
                       : Text("Record connection history. Rules and blocking are unaffected."))
@@ -1045,7 +1050,10 @@ final class InsightsViewModel: ObservableObject {
     @Published var sharedDestination: InsightsDestinationSummary?
     /// nil while the helper hasn't said, or when it could not read the
     /// setting (#267). Never assumed to be on.
-    @Published var recordingEnabled: Bool?
+    @Published private(set) var recordingEnabled: Bool?
+    /// A recording change is waiting for the helper's answer (#285).
+    @Published private(set) var recordingChangePending = false
+    private var recordingSwitch = InsightsRecordingSwitch()
     /// The helper answered, and the answer was that it couldn't read the
     /// setting. Separate from nil so first load isn't shown as a failure.
     @Published private(set) var recordingUnreadable = false
@@ -1149,7 +1157,8 @@ final class InsightsViewModel: ObservableObject {
     /// copy never sees it.
     private func loadDemoData() {
         isLoading = false
-        recordingEnabled = true
+        recordingSwitch.helperReported(true)
+        syncRecording()
         hasMoreApps = false
         hasMoreDestinations = false
         hasMoreUnresolved = false
@@ -1376,14 +1385,16 @@ final class InsightsViewModel: ObservableObject {
         helper.insightsReport(request) { [weak self] report, error in
             guard let self else { return }
             guard let report else {
-                self.recordingEnabled = nil
+                self.recordingSwitch.helperReported(nil)
+                self.syncRecording()
                 self.recordingUnreadable = true
                 if let error, self.errorMessage == nil { self.errorMessage = error }
                 return
             }
             self.overview = report.overview
             self.recordingUnreadable = false
-            self.recordingEnabled = report.recordingEnabled
+            self.recordingSwitch.helperReported(report.recordingEnabled)
+            self.syncRecording()
         }
     }
 
@@ -1462,18 +1473,38 @@ final class InsightsViewModel: ObservableObject {
 
     // MARK: Actions
 
+    /// The switch shows the asked-for value only while the change is out.
+    /// Every ending is visible: applied reloads, refused says why and goes
+    /// back, and a lost answer says so and asks the helper what it has now,
+    /// rather than leaving a guess on screen (#285).
     func setRecording(_ enabled: Bool) {
-        let previous = recordingEnabled
-        recordingEnabled = enabled
-        state?.helper.setInsightsRecordingEnabled(enabled) { [weak self] ok, message in
-            guard let self else { return }
-            guard ok else {
-                self.recordingEnabled = previous
-                self.errorMessage = message ?? String(localized: "The helper refused the recording change.")
-                return
+        guard let helper = state?.helper, let id = recordingSwitch.begin(enabled) else { return }
+        syncRecording()
+        helper.setInsightsRecordingEnabled(enabled) { [weak self] result in
+            guard let self, let followup = self.recordingSwitch.finish(id, result) else { return }
+            self.syncRecording()
+            switch followup {
+            case .reload:
+                self.reload()
+            case .notice(let message):
+                self.errorMessage = message
+            case .noticeAndReread(let message):
+                self.errorMessage = message
+                self.refreshRecordingSetting()
             }
-            self.reload()
         }
+    }
+
+    /// Asks the helper for the switch's value again, for a change whose
+    /// answer was lost and for a helper that just reconnected (#285).
+    func refreshRecordingSetting() {
+        guard !InsightsDemoData.isEnabled else { return }
+        loadOverview()
+    }
+
+    private func syncRecording() {
+        recordingEnabled = recordingSwitch.shown
+        recordingChangePending = recordingSwitch.isPending
     }
 
     func purge() {

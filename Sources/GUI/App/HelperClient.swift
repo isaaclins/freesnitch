@@ -806,15 +806,26 @@ final class HelperClient: NSObject, ObservableObject {
         }
     }
 
+    /// Always answers exactly once. `remote` swallows transport errors, so a
+    /// helper that went away mid-call used to leave this completion uncalled
+    /// and the switch showing a value nobody confirmed (#285). A dropped
+    /// connection or a helper silent for 10 seconds now ends it as unconfirmed.
     func setInsightsRecordingEnabled(_ enabled: Bool,
-                                     completion: @MainActor @escaping (Bool, String?) -> Void) {
-        guard let proxy = remote else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
-            return
-        }
-        proxy.setInsightsRecordingEnabled(enabled) { ok, message in
-            Task { @MainActor in completion(ok, message) }
-        }
+                                     completion: @MainActor @escaping (InsightsRecordingChangeResult) -> Void) {
+        let connection = self.connection
+        InsightsRecordingRequest.run(send: { transportFailed, reply in
+            guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
+                transportFailed(error.sentence)
+            }) as? HelperProtocol else { return false }
+            proxy.setInsightsRecordingEnabled(enabled, reply: reply)
+            return true
+        }, schedule: { seconds, fire in
+            let work = DispatchWorkItem(block: fire)
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: work)
+            return { work.cancel() }
+        }, completion: { result in
+            Task { @MainActor in completion(result) }
+        })
     }
 
     /// Bounded Insights read. The request is encoded through the shared wire
