@@ -340,8 +340,10 @@ struct InsightsView: View {
         HStack(spacing: 8) {
             if let icon = AppIcon.resolve(bundleId: app.processBundleId, path: app.processPath, name: app.displayName) {
                 Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: "app.dashed").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.displayName).font(.body).lineLimit(1)
@@ -711,8 +713,10 @@ struct InsightsView: View {
         HStack(alignment: .top, spacing: 8) {
             if let icon = AppIcon.resolve(bundleId: app.processBundleId, path: app.processPath, name: app.displayName) {
                 Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: "app.dashed").foregroundStyle(.secondary).frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
