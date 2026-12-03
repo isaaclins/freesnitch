@@ -1025,7 +1025,14 @@ public final class RuleStore: @unchecked Sendable {
     /// blocklist-selection read cannot turn Work into "default" here and send
     /// an undo or a list toggle to the wrong profile (#522).
     public func activeProfileName() -> String {
-        queue.sync { activeProfileNameLocked() ?? Profile.defaultName }
+        queue.sync { ((try? activeProfileNameLocked()) ?? nil) ?? Profile.defaultName }
+    }
+
+    /// The active profile's name for anything that saves to it or remembers
+    /// it (an undo target, a list toggle). No active row still means the
+    /// default profile; a failed read throws instead of naming it (#673).
+    public func readActiveProfileName() throws -> String {
+        try queue.sync { try activeProfileNameLocked() ?? Profile.defaultName }
     }
 
     public func createProfile(
@@ -2120,34 +2127,47 @@ public final class RuleStore: @unchecked Sendable {
         guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles ORDER BY name;", -1, &stmt, nil) == SQLITE_OK else {
             throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let id = UUID(uuidString: text(stmt, 0)) ?? UUID()
-            let name = text(stmt, 1)
-            let mode = AppMode(rawValue: text(stmt, 2)) ?? .alert
-            let icon = text(stmt, 3)
-            let active = sqlite3_column_int(stmt, 4) == 1
-            out.append(Profile(id: id, name: name, mode: mode, icon: icon, isActive: active,
-                              blocklistIDs: try profileBlocklistIDsLocked(profileName: name)))
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
+            out.append(try profileFromRow(stmt))
+            rc = sqlite3_step(stmt)
+        }
+        // A step that fails part way is not the end of the list: a partial
+        // list let a delete think it was not removing the last profile (#673).
+        guard rc == SQLITE_DONE else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
         return out
     }
 
-    private func profileLocked(named name: String) throws -> Profile? {
+    /// The first row of a profiles query, nil when it has no rows, or a thrown
+    /// error when the query fails. A failed lookup answered nil read as "no
+    /// such profile": the enforced policy fell back to the Always layer alone
+    /// and edits answered "profile not found" (#673).
+    private func singleProfileLocked(_ sql: String, bind: (OpaquePointer?) -> Void) throws -> Profile? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles WHERE lower(name)=lower(?) LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
-        sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return try profileFromRow(stmt)
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        bind(stmt)
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return try profileFromRow(stmt)
+        case SQLITE_DONE: return nil
+        default: throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    private func profileLocked(named name: String) throws -> Profile? {
+        try singleProfileLocked("SELECT id,name,mode,icon,is_active FROM profiles WHERE lower(name)=lower(?) LIMIT 1;") { stmt in
+            sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT)
+        }
     }
 
     private func profileLocked(id: UUID) throws -> Profile? {
-        var stmt: OpaquePointer?
-        defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,mode,icon,is_active FROM profiles WHERE id=? LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
-        sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return try profileFromRow(stmt)
+        try singleProfileLocked("SELECT id,name,mode,icon,is_active FROM profiles WHERE id=? LIMIT 1;") { stmt in
+            sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+        }
     }
 
     /// The active profile for building the enforced policy. Unlike
@@ -2168,12 +2188,19 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    private func activeProfileNameLocked() -> String? {
+    /// The active profile's name, nil when no row is marked active, or a
+    /// thrown error when the query fails. A failure is not "default" (#673).
+    private func activeProfileNameLocked() throws -> String? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT name FROM profiles WHERE is_active=1 ORDER BY name LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return text(stmt, 0)
+        guard sqlite3_prepare_v2(db, "SELECT name FROM profiles WHERE is_active=1 ORDER BY name LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return text(stmt, 0)
+        case SQLITE_DONE: return nil
+        default: throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
     }
 
     /// Nil when the active profile or its blocklist selection cannot be read.
