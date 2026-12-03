@@ -661,9 +661,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
-    /// The app log line for a refused lookup. A lookup refused for the CNAME
-    /// target its answer led to (#283) names that target, since the name
-    /// looked up is not the one any list or rule mentions.
+    /// The app log line for a refused lookup. A lookup refused for the name
+    /// its answer led to, by a CNAME (#283) or an HTTPS or SVCB target
+    /// (#549), names that target, since the name looked up is not the one
+    /// any list or rule mentions.
     static func blockLogMessage(domain: String, reason: String?) -> String {
         guard let reason, reason.hasPrefix("via ") else { return "blocked: \(domain)" }
         return "blocked: \(domain) (\(reason))"

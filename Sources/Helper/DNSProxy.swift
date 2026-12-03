@@ -131,9 +131,10 @@ struct DNSPolicy: Sendable {
                                          defaultMode: .silentDeny).matchedRuleID == nil
     }
 
-    /// The first CNAME target in `answer` this policy refuses, if any.
+    /// The first name `answer` points to (a CNAME target, or the target of
+    /// an HTTPS or SVCB record, #549) this policy refuses, if any.
     func refusedAliasTarget(in answer: Data, matcher: RuleMatcher = RuleMatcher()) -> String? {
-        DNSWire.cnameTargets(answer).first { refusesAliasTarget($0, matcher: matcher) }
+        DNSWire.aliasTargets(answer).first { refusesAliasTarget($0, matcher: matcher) }
     }
 
     // A rule that names an app speaks for that app only. DNS lookups reach
@@ -565,7 +566,8 @@ final class DNSProxy: @unchecked Sendable {
             switch Self.upstreamAnswer(data: data, response: response, error: error, query: payload) {
             case .answer(let answer):
                 // The name was allowed, but the answer may lead to a name
-                // that is not (#283). The same policy snapshot judges it.
+                // that is not, by a CNAME (#283) or an HTTPS or SVCB target
+                // (#549). The same policy snapshot judges it.
                 if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
                     self.stats.incrBlocked()
                     self.onBlock?(domain, "via \(target)")
@@ -885,12 +887,25 @@ enum DNSWire {
         return out
     }
 
-    /// The names the CNAME records in the answer section point to, lowercased
-    /// and without a trailing dot. Empty for an answer that does not parse.
-    static func cnameTargets(_ data: Data) -> [String] {
+    /// The names the answer section points to, lowercased and without a
+    /// trailing dot, in record order: each CNAME target (#283) and the
+    /// TargetName of each HTTPS or SVCB record (types 65 and 64, #549). A
+    /// client connects to an HTTPS or SVCB target the way it follows a CNAME,
+    /// so both are judged the same. The record's RDATA is its 2-byte
+    /// SvcPriority followed by the TargetName (RFC 9460 section 2.2). A
+    /// TargetName of "." means the record's own name (ServiceMode) or "no
+    /// service" (AliasMode), names nothing new and is left out. Empty for an
+    /// answer that does not parse.
+    static func aliasTargets(_ data: Data) -> [String] {
         (answerRecords(data) ?? []).compactMap { record in
-            guard record.type == 5, record.length > 0,
-                  let (name, end) = readName(data, from: record.start),
+            let nameStart: Int
+            switch record.type {
+            case 5: nameStart = record.start
+            case 64, 65: nameStart = record.start + 2
+            default: return nil
+            }
+            guard nameStart < record.start + record.length,
+                  let (name, end) = readName(data, from: nameStart),
                   end <= record.start + record.length, !name.isEmpty else { return nil }
             return name.lowercased()
         }
