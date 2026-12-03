@@ -109,6 +109,25 @@ struct Verify {
         check("a file without P after a UDP file falls back to tcp",
               noPAfterUDP.contains { $0.localPort == 6001 && $0.protocolName == "tcp" })
 
+        // TCP and UDP sockets of one process with identical endpoints are two
+        // connections, not one dropped as a duplicate.
+        let same = monitor.parseLsofOutput("""
+        p5
+        capp
+        f3
+        PTCP
+        n10.0.0.2:50000->1.2.3.4:443
+        TST=ESTABLISHED
+        f4
+        PUDP
+        n10.0.0.2:50000->1.2.3.4:443
+        f5
+        PUDP
+        n10.0.0.2:50000->1.2.3.4:443
+        """)
+        check("a TCP and a UDP socket with the same endpoints stay two connections",
+              same.count == 2 && Set(same.map(\.protocolName)) == ["tcp", "udp"])
+
         if failures > 0 {
             print("monitor protocol harness: \(failures) FAILURES")
             exit(1)

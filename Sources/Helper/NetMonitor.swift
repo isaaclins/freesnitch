@@ -217,7 +217,7 @@ final class NetMonitor: @unchecked Sendable {
                 if let (parsed, localIP) = parseN(line: rest, pid: pid, name: pname,
                                                   protocolName: protocolName) {
                     var c = parsed
-                    let key = SocketKey(pid: pid,
+                    let key = SocketKey(pid: pid, protocolName: c.protocolName,
                                         localAddress: NetMonitor.normalizedAddress(localIP), localPort: c.localPort,
                                         remoteAddress: NetMonitor.normalizedAddress(c.remoteIP),
                                         remotePort: c.remotePort)
@@ -394,13 +394,23 @@ final class NetMonitor: @unchecked Sendable {
 
     /// One open socket, as both nettop and lsof can name it, with both
     /// addresses in the form `normalizedAddress` gives: two connections of
-    /// one process can share both ports.
+    /// one process can share both ports, and a TCP and a UDP socket can share
+    /// every endpoint (TCP 443 next to QUIC 443 to one server), so the
+    /// protocol is part of the key: lowercase `tcp` or `udp`.
     struct SocketKey: Hashable {
         let pid: Int32
+        let protocolName: String
         let localAddress: String
         let localPort: Int
         let remoteAddress: String
         let remotePort: Int
+    }
+
+    /// The protocol of a nettop socket line, which starts `tcp4`, `tcp6`,
+    /// `udp4`, `udp6` or `quic4` (QUIC runs over UDP, and lsof lists it as
+    /// UDP). Spelled as lsof's protocol, lowercased, so the two sources agree.
+    static func protocolName(nettopPrefix prefix: Substring) -> String {
+        prefix.lowercased().hasPrefix("tcp") ? "tcp" : "udp"
     }
 
     /// One spelling per address. lsof writes a link-local IPv6 address with
@@ -464,7 +474,8 @@ final class NetMonitor: @unchecked Sendable {
                       let local = endpoint(identifier[identifier.index(after: space)..<arrow.lowerBound]),
                       let remote = endpoint(identifier[arrow.upperBound...]),
                       local.port > 0, remote.port > 0 else { continue }
-                let key = SocketKey(pid: pid, localAddress: normalizedAddress(local.host), localPort: local.port,
+                let key = SocketKey(pid: pid, protocolName: protocolName(nettopPrefix: identifier[..<space]),
+                                    localAddress: normalizedAddress(local.host), localPort: local.port,
                                     remoteAddress: normalizedAddress(remote.host), remotePort: remote.port)
                 var total = sockets[key] ?? SocketBytes(bytesIn: 0, bytesOut: 0)
                 total.bytesIn &+= bin
