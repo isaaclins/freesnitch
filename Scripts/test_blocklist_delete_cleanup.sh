@@ -71,11 +71,11 @@ struct Verify {
     }
 
     static func main() {
-        let path = (NSTemporaryDirectory() as NSString)
+        // HARNESS_DIR is the script's trapped directory, which removes the
+        // database and its -wal/-shm files however this process ends.
+        let dir = ProcessInfo.processInfo.environment["HARNESS_DIR"] ?? NSTemporaryDirectory()
+        let path = (dir as NSString)
             .appendingPathComponent("freesnitch-bldelete-\(UUID().uuidString).sqlite")
-        defer {
-            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
-        }
         guard let store = try? RuleStore(path: path) else {
             FileHandle.standardError.write(Data("blocklist delete harness: FAIL: could not open a RuleStore\n".utf8))
             exit(1)
@@ -192,4 +192,6 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   "$ROOT"/Sources/Shared/*.swift \
   "$TMP/verify.swift"
 
-"$TMP/run"
+# The harness puts its database in HARNESS_DIR, so the trap above removes it
+# even though finish() exits without running main's defer.
+HARNESS_DIR="$TMP" "$TMP/run"
