@@ -110,8 +110,9 @@ struct Verify {
         let (usages, sockets) = NetMonitor.parseFrame(frame)
         typealias K = NetMonitor.SocketKey
         typealias B = NetMonitor.SocketBytes
-        func key(_ pid: Int32, _ localAddress: String, _ local: Int, _ remote: String, _ port: Int) -> K {
-            K(pid: pid, localAddress: NetMonitor.normalizedAddress(localAddress), localPort: local,
+        func key(_ pid: Int32, _ localAddress: String, _ local: Int, _ remote: String, _ port: Int,
+                 _ proto: String = "tcp") -> K {
+            K(pid: pid, protocolName: proto, localAddress: NetMonitor.normalizedAddress(localAddress), localPort: local,
               remoteAddress: NetMonitor.normalizedAddress(remote), remotePort: port)
         }
         let me4 = "192.168.1.144"
@@ -124,7 +125,7 @@ struct Verify {
         check("an IPv4 connection gets its bytes under its own process",
               sockets[key(1905, me4, 50123, "178.248.48.9", 443)] == B(bytesIn: 113_000_000, bytesOut: 50_000))
         check("a QUIC connection gets its bytes",
-              sockets[key(1905, me4, 57686, "52.85.185.61", 443)] == B(bytesIn: 246_208, bytesOut: 5_296))
+              sockets[key(1905, me4, 57686, "52.85.185.61", 443, "udp")] == B(bytesIn: 246_208, bytesOut: 5_296))
         // lsof writes this socket's remote end with en1's interface number
         // inside the address, as in [fe80:f::18e0:1490:7045:7b9f].
         let en1 = String(if_nametoindex("en1"), radix: 16)
@@ -152,6 +153,22 @@ struct Verify {
         check("connections that differ only in their local address keep their own bytes",
               twoLocal[key(60, "10.0.0.2", 443, "10.0.0.7", 50000)] == B(bytesIn: 100, bytesOut: 10)
                 && twoLocal[key(60, "10.0.1.2", 443, "10.0.0.7", 50000)] == B(bytesIn: 200, bytesOut: 20))
+        // TCP 443 and QUIC 443 to one server from one port number: same
+        // endpoints, different protocol, so two sockets with their own bytes.
+        let sameEndpoints = NetMonitor.parseFrame([
+            "Radioplayer.1905,600,60,",
+            "tcp4 10.0.0.2:50000<->1.2.3.4:443,100,10,",
+            "udp4 10.0.0.2:50000<->1.2.3.4:443,500,50,",
+            "quic4 10.0.0.2:50001<->1.2.3.4:443,7,1,",
+            "tcp6 [::1]:50002<->[::1]:80,3,3,",
+            "udp6 [::1]:50002<->[::1]:80,4,4,",
+        ]).sockets
+        check("a TCP and a UDP socket with the same endpoints keep their own bytes",
+              sameEndpoints[key(1905, "10.0.0.2", 50000, "1.2.3.4", 443, "tcp")] == B(bytesIn: 100, bytesOut: 10)
+                && sameEndpoints[key(1905, "10.0.0.2", 50000, "1.2.3.4", 443, "udp")] == B(bytesIn: 500, bytesOut: 50))
+        check("nettop's quic and the tcp6/udp6 prefixes map to lsof's udp and tcp",
+              sameEndpoints[key(1905, "10.0.0.2", 50001, "1.2.3.4", 443, "udp")] == B(bytesIn: 7, bytesOut: 1)
+                && sameEndpoints.count == 5)
         check("IPv4 behind IPv6 is the same address",
               NetMonitor.normalizedAddress("[::ffff:178.248.48.9]") == "178.248.48.9")
         // lo0 is interface 1 on every Mac.
