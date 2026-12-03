@@ -217,6 +217,11 @@ struct Verify {
               "a selection step fails: turning a list on is refused when the sync cannot read the selection")
         check(isReadFailure { try store.setProfileBlocklists(profileName: "Travel", blocklistIDs: [listB.id]) },
               "a selection step fails: replacing a selection is refused when the sync cannot read it")
+        check(isReadFailure { _ = try store.addCustomBlocklist(name: "Extra", url: "https://lists.example/extra.txt",
+                                                               profileName: "Travel") },
+              "a selection step fails: adding a list for Travel is refused when the sync cannot read the selection")
+        check(value(path, "SELECT count(*) FROM blocklists WHERE name='Extra';") == "0",
+              "a selection step fails: the refused list was not left behind")
         check(value(path, "SELECT count(*) FROM profile_blocklists_real WHERE profile_name='Travel';") == "0",
               "a selection step fails: the refused changes were rolled back")
         sql(path, "DROP VIEW profile_blocklists; ALTER TABLE profile_blocklists_real RENAME TO profile_blocklists;")
@@ -236,7 +241,6 @@ struct Verify {
         check(store.activeProfileName() == "Work" && Set(store.allBlocklists().filter(\.enabled).map(\.id)) == [listB.id],
               "a working switch still syncs the lists of the new profile")
 
-
         // 6. With Work active, a failed selection read must not make the store
         //    answer "default" as the active name: that name is the undo target
         //    of the next switch and the profile a list toggle is saved to.
@@ -244,6 +248,35 @@ struct Verify {
         check(store.activeProfileName() == "Work",
               "selection unreadable: the active name is still Work, not default")
         sql(path, "ALTER TABLE profile_blocklists_away RENAME TO profile_blocklists;")
+
+        // 7. Reopening while a one-time migration's marker can't be read. Run
+        //    again, the rules migration would move the default profile's rules
+        //    into Always, and the seeding would give the default profile back
+        //    the lists it no longer selects. Opening must fail instead.
+        try store.setProfileBlocklists(profileName: Profile.defaultName, blocklistIDs: [])
+        let defaultRules = value(path, "SELECT count(*) FROM rules WHERE profile='\(Profile.defaultName)';")
+        check((Int(defaultRules ?? "") ?? 0) > 0, "the default profile has rules of its own before reopening")
+        for marker in ["profiles_rules_migrated", "profiles_blocklists_seeded"] {
+            sql(path, """
+                ALTER TABLE settings RENAME TO settings_real;
+                CREATE VIEW settings AS SELECT key,
+                  CASE WHEN key = '\(marker)' THEN json('{') ELSE value END AS value FROM settings_real;
+                CREATE TRIGGER settings_write INSTEAD OF INSERT ON settings BEGIN
+                  INSERT OR REPLACE INTO settings_real(key, value) VALUES (NEW.key, NEW.value);
+                END;
+                """)
+            var opened = true
+            do { _ = try RuleStore(path: path) } catch { opened = false }
+            check(!opened, "\(marker) unreadable: the store refuses to open instead of migrating again")
+            sql(path, "DROP VIEW settings; ALTER TABLE settings_real RENAME TO settings;")
+            check(value(path, "SELECT count(*) FROM rules WHERE profile='\(Profile.defaultName)';") == defaultRules,
+                  "\(marker) unreadable: the default profile's rules were not moved into Always")
+            check(value(path, "SELECT count(*) FROM profile_blocklists WHERE profile_name='\(Profile.defaultName)';") == "0",
+                  "\(marker) unreadable: the default profile was not given its lists back")
+        }
+        let reopened = try RuleStore(path: path)
+        check(try reopened.selectedBlocklistIDs(profileName: Profile.defaultName).isEmpty,
+              "once the markers read again the store opens and keeps the default profile's choice")
 
         if failures == 0 {
             print("settings read failure: PASS (all checks)")
