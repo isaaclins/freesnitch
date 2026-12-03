@@ -1099,8 +1099,7 @@ final class InsightsViewModel: ObservableObject {
     }
 
     var namingNote: String {
-        overview?.namingNote
-            ?? String(localized: "Names come from DNS answers seen on this Mac. Apps that resolve names themselves are shown as raw addresses.")
+        InsightsOverview.namingNote(for: overview)
     }
 
     // MARK: Loading
@@ -1385,6 +1384,10 @@ final class InsightsViewModel: ObservableObject {
         helper.insightsReport(request) { [weak self] report, error in
             guard let self else { return }
             guard let report else {
+                // The old overview no longer describes the history the other
+                // queries are showing: drop it so its DNS count can't say no
+                // names were recorded beside names that just resolved (#289).
+                self.overview = nil
                 self.recordingSwitch.helperReported(nil)
                 self.syncRecording()
                 self.recordingUnreadable = true

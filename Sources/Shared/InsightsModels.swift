@@ -1157,7 +1157,18 @@ public struct InsightsOverview: Codable, Sendable, Hashable {
     public var namingNote: String {
         dnsMappingCount == 0
             ? String(localized: "No DNS answers have been recorded, so destinations are shown as raw addresses. FreeSnitch only learns names from the DNS proxy, which runs when enforcement is on, and apps that resolve names themselves bypass it.")
-            : String(localized: "Names come from DNS answers seen on this Mac. Apps that resolve names themselves are shown as raw addresses.")
+            : InsightsOverview.generalNamingNote
+    }
+
+    /// What the page says about names when it has no current overview: the
+    /// first load, or a refresh whose overview failed. It makes no claim about
+    /// how many DNS answers exist, so it can't contradict names the other
+    /// queries just resolved (#289).
+    public static let generalNamingNote = String(localized: "Names come from DNS answers seen on this Mac. Apps that resolve names themselves are shown as raw addresses.")
+
+    /// The note for whatever overview the page holds right now.
+    public static func namingNote(for overview: InsightsOverview?) -> String {
+        overview?.namingNote ?? generalNamingNote
     }
 }
 
