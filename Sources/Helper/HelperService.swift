@@ -1172,7 +1172,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         do {
             try store.setBlocklistEnabled(id: id, profileName: store.readActiveProfileName(), enabled: enabled)
         } catch {
-            reply(false, "\(error)"); return
+            // The message the app shows, not the enum case (#673).
+            reply(false, error.localizedDescription); return
         }
         reply(true, nil)
         Task { await self.blocklists.refreshAll() }

@@ -151,6 +151,12 @@ struct Verify {
               "prepare fails: the profile list throws")
         check(isReadFailure { _ = try store.readActiveProfileName() },
               "prepare fails: the active name throws instead of answering default")
+        do {
+            _ = try store.readActiveProfileName()
+        } catch {
+            check(error.localizedDescription.hasPrefix("The saved rules could not be read"),
+                  "prepare fails: the error reads as \"The saved rules could not be read\", not an enum case")
+        }
         check(isReadFailure { _ = try store.activePolicyState() },
               "prepare fails: the enforced policy read throws")
         sql(path, "ALTER TABLE profiles_away RENAME TO profiles;")
