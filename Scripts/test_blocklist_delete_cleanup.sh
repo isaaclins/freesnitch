@@ -98,9 +98,9 @@ struct Verify {
             try store.deleteBlocklist(id: big.id)
             expect(entries(path, big.id) == 0, "a deleted list's names stayed in the database")
             expect(editRecords(path, big.id) == 0, "a deleted list's edit record stayed in the database")
-            expect(store.blocklistEdits(id: big.id) == BlocklistEdits(), "a deleted list still reads edits")
+            expect((try? store.blocklistEdits(id: big.id)) == BlocklistEdits(), "a deleted list still reads edits")
             expect(entries(path, keep.id) == keepEntries, "deleting one list touched another list's names")
-            expect(store.blocklistEdits(id: keep.id).added.contains("kept-extra.example"),
+            expect((try? store.blocklistEdits(id: keep.id))?.added.contains("kept-extra.example") == true,
                    "deleting one list touched another list's edits")
 
             // 2. Repeated create/delete cycles do not grow what is kept.
@@ -166,7 +166,7 @@ struct Verify {
                "the cleanup removed a setting that is not a blocklist's")
         if let keepID {
             expect(entries(path, keepID) == keepBefore, "the cleanup removed a real list's names")
-            expect(reopened.blocklistEdits(id: keepID).added.contains("kept-extra.example"),
+            expect((try? reopened.blocklistEdits(id: keepID))?.added.contains("kept-extra.example") == true,
                    "the cleanup removed a real list's edits")
         } else {
             failures.append("the kept list disappeared")
