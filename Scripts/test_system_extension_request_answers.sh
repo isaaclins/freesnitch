@@ -54,6 +54,22 @@ expect(requests.kind(answering: activation) == nil, "the activation's answer cam
 expect(requests.kind(answering: properties) == .properties, "the properties check's answer was lost")
 expect(requests.kind(answering: stranger) == nil, "an answer to a request never sent from here was read as one")
 print("system extension requests harness: only the request sent last is answered")
+
+// #684: the uninstall withdraws the launch activation before it removes the
+// filter settings, so an approval landing before the deactivation goes out
+// no longer counts.
+var uninstall = SystemExtensionRequests()
+let launch = Request()
+uninstall.submitted(launch, kind: .activation)
+expect(uninstall.withdraw() == .activation, "withdrawing did not say the launch activation was waiting")
+expect(uninstall.kind(answering: launch) == nil,
+       "an approval landing while the uninstall removes the filter settings was read as the activation's")
+expect(uninstall.withdraw() == nil, "a second withdraw found a request still waiting")
+let removal = Request()
+uninstall.submitted(removal, kind: .deactivation)
+expect(uninstall.kind(answering: removal) == .deactivation, "the deactivation after a withdraw was not answered")
+expect(uninstall.kind(answering: launch) == nil, "the withdrawn activation came back as current")
+print("system extension requests harness: the launch activation stops counting once the uninstall starts")
 SWIFT
 swiftc -O -o "$TMP/harness" "$ROOT/Sources/Shared/SystemExtensionRequests.swift" "$TMP/main.swift"
 "$TMP/harness"
@@ -114,6 +130,13 @@ check_wiring() {
     || { echo "found properties are not matched to the properties check"; return 1; }
   grep -Fq 'guard let kind = self.requests.kind(answering: request), kind != .properties else { return }' <<<"$approval" \
     || { echo "an approval prompt is not matched to the request it is for"; return 1; }
+  # #684: the uninstall stops waiting on the launch activation before it
+  # removes the filter settings, not only once the deactivation goes out.
+  local uninstall before
+  uninstall="$(function_body "$sem" 'func deactivateForUninstall(')"
+  before="$(awk '/removeFilterConfiguration/{exit} {print}' <<<"$uninstall")"
+  grep -Fq 'if requests.withdraw() == .activation' <<<"$before" \
+    || { echo "an approval landing while the uninstall removes the filter settings still counts"; return 1; }
   return 0
 }
 
@@ -167,5 +190,8 @@ mutate_and_expect_failure direct-submit \
   '        let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
         request.delegate = self
         OSSystemExtensionManager.shared.submitRequest(request)'
+mutate_and_expect_failure uninstall-keeps-activation \
+  '        if requests.withdraw() == .activation, status' \
+  '        if status == .needsApproval, status'
 
 echo "system extension requests: PASS"
