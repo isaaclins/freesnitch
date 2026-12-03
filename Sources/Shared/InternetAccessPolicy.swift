@@ -165,9 +165,27 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
         case json
     }
 
+    /// What a policy file looked like when it was read: a file that is
+    /// added, removed, edited in place, replaced or made readable reads
+    /// differently.
+    private struct FileStamp: Equatable {
+        let size: Int64
+        let modified: Date?
+        let fileNumber: Int64
+        let permissions: Int
+        let owner: Int
+        let group: Int
+    }
+
     private struct CacheEntry {
+        let stamps: [FileStamp?]
         let policy: InternetAccessPolicy?
     }
+
+    private static let files: [(String, FileFormat)] = [
+        ("InternetAccessPolicy.plist", .plist),
+        ("InternetAccessPolicy.json", .json)
+    ]
 
     private let lock = NSLock()
     private var cache: [String: CacheEntry] = [:]
@@ -177,15 +195,41 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
     public func policy(forProcessPath processPath: String?) -> InternetAccessPolicy? {
         guard let processPath, let bundlePath = Self.enclosingBundlePath(for: processPath) else { return nil }
 
+        let urls = Self.policyFileURLs(forBundlePath: bundlePath)
+        let stamps = urls.map(Self.stamp(of:))
+
         lock.lock()
         defer { lock.unlock() }
-        if let cached = cache[bundlePath] {
+        // A cached answer, a missing or broken file included, only stands while
+        // the policy files are unchanged. Correcting, adding or removing one
+        // reads it again on the next selection, without a restart (#281).
+        if let cached = cache[bundlePath], cached.stamps == stamps {
             return cached.policy
         }
 
-        let policy = Self.readPolicy(fromBundlePath: bundlePath)
-        cache[bundlePath] = CacheEntry(policy: policy)
+        let policy = Self.readPolicy(from: urls)
+        cache[bundlePath] = CacheEntry(stamps: stamps, policy: policy)
         return policy
+    }
+
+    private static func policyFileURLs(forBundlePath bundlePath: String) -> [(URL, FileFormat)] {
+        let resourcesURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
+            .appendingPathComponent("Contents/Resources", isDirectory: true)
+        return files.map { (resourcesURL.appendingPathComponent($0.0), $0.1) }
+    }
+
+    private static func stamp(of file: (URL, FileFormat)) -> FileStamp? {
+        // Follow a symlinked policy file to what Data(contentsOf:) will read.
+        let path = file.0.resolvingSymlinksInPath().path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        return FileStamp(
+            size: (attributes[.size] as? NSNumber)?.int64Value ?? -1,
+            modified: attributes[.modificationDate] as? Date,
+            fileNumber: (attributes[.systemFileNumber] as? NSNumber)?.int64Value ?? -1,
+            permissions: (attributes[.posixPermissions] as? NSNumber)?.intValue ?? -1,
+            owner: (attributes[.ownerAccountID] as? NSNumber)?.intValue ?? -1,
+            group: (attributes[.groupOwnerAccountID] as? NSNumber)?.intValue ?? -1
+        )
     }
 
     private static func enclosingBundlePath(for processPath: String) -> String? {
@@ -197,16 +241,8 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
         return URL(fileURLWithPath: String(path[..<range.upperBound]), isDirectory: true).standardizedFileURL.path
     }
 
-    private static func readPolicy(fromBundlePath bundlePath: String) -> InternetAccessPolicy? {
-        let resourcesURL = URL(fileURLWithPath: bundlePath, isDirectory: true)
-            .appendingPathComponent("Contents/Resources", isDirectory: true)
-        let files: [(String, FileFormat)] = [
-            ("InternetAccessPolicy.plist", .plist),
-            ("InternetAccessPolicy.json", .json)
-        ]
-
-        for (name, format) in files {
-            let url = resourcesURL.appendingPathComponent(name)
+    private static func readPolicy(from files: [(URL, FileFormat)]) -> InternetAccessPolicy? {
+        for (url, format) in files {
             guard let data = try? Data(contentsOf: url),
                   let policy = parse(data, format: format) else { continue }
             return policy
