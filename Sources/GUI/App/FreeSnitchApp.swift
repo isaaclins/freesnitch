@@ -334,6 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // with rules and blocklists in force.
         state.mode = .alert
         state.showDemoEnforcement()
+        if DemoMode.showsPFLeftover { state.showDemoPFLeftover() }
         state.currentIn = 332_000
         state.currentOut = 2_180_000
         state.deniedCount = 3

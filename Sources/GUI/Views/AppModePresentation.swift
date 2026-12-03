@@ -53,5 +53,9 @@ enum EnforcementControl {
 
     static let help = String(localized: "Loads the pf firewall anchor and runs the local DNS proxy, so rules and blocklists take effect.")
 
+    /// Shown while the toggle reads on only because a helper start could not
+    /// clear the rules a previous helper left in pf (#510).
+    static let leftoverWarning = String(localized: "Earlier FreeSnitch firewall rules may still be blocking, and your current rules aren't in force. Turn this off to clear them.")
+
     static let explanation = String(localized: "Off by default. Turning this on lets FreeSnitch load a pf firewall anchor and run a DNS proxy, which changes how this Mac resolves names and filters packets. With it off, blocklists and pf rules do nothing, though decisions you make in Alert mode still apply to new connections.")
 }

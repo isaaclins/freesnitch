@@ -7,7 +7,19 @@ final class PFManager: @unchecked Sendable {
     private let pfctl: String
     private let pfConfPath: String
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.pf")
+    /// Whether this helper loaded the anchor. Written under both `applyLock`
+    /// and `stateLock` (`setAnchorState`), so loading decisions read it under
+    /// `applyLock` and status reads it under `stateLock` without waiting on a
+    /// pfctl call (#646).
     private var loaded = false
+    /// True after a helper start could not confirm that the anchor a previous
+    /// helper left in the kernel is empty (#510). Those old rules may still
+    /// block, so status reports pf as active, but nothing new is loaded on
+    /// account of it: `loaded` stays false, so rule edits, feed refreshes and
+    /// expiry renders keep skipping the anchor. A later install or a turn-off
+    /// that empties the anchor clears it. Guarded like `loaded`, and always
+    /// changed together with it, so status reads both in one snapshot.
+    private var leftoverMayBeActive = false
 
     /// The pf table the address feeds are rendered into. It is a table rather
     /// than one rule per entry, so a feed of a hundred thousand networks stays
@@ -65,7 +77,7 @@ final class PFManager: @unchecked Sendable {
         // feed table is rejected, the user's anchor still gets loaded without
         // the feed rather than leaving enforcement in a half-applied state.
         try writeAndLoad(rules: rules)
-        loaded = true
+        setAnchorState(loaded: true, leftoverMayBeActive: false)
     }
 
     /// Turns enforcement off. Throws when FreeSnitch cannot confirm the kernel
@@ -87,11 +99,17 @@ final class PFManager: @unchecked Sendable {
     /// #189). Clearing them fails open: the app turns enforcement back on with
     /// the current rules as soon as it reconnects. Throws when the kernel
     /// anchor could not be confirmed empty: no client is connected yet to hear
-    /// a warning, so the helper reports it in its status instead.
+    /// a warning, so the helper reports it in its status instead, and pf keeps
+    /// reading as active until a turn-off or install settles the anchor
+    /// (issue #510). The anchor is not marked loaded, so no rules are loaded
+    /// just because the cleanup failed.
     func clearLeftoverAnchor() throws {
         applyLock.lock()
         defer { applyLock.unlock() }
-        if let error = unloadLocked() { throw error }
+        if let error = unloadLocked() {
+            setAnchorState(loaded: loaded, leftoverMayBeActive: true)
+            throw error
+        }
     }
 
     /// Empties the anchor in the kernel and in the file pf.conf loads it from.
@@ -129,14 +147,37 @@ final class PFManager: @unchecked Sendable {
         }
         expiryTimer?.cancel()
         expiryTimer = nil
-        loaded = false
+        setAnchorState(loaded: false, leftoverMayBeActive: false)
         return nil
     }
 
     /// What the anchor file holds while enforcement is off: no rules at all.
     static let emptyAnchor = "# FreeSnitch pf anchor - enforcement is off, so it holds no rules.\n"
 
-    var isLoaded: Bool { loaded }
+    var isLoaded: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return loaded
+    }
+
+    /// What status reports about pf, read in one snapshot so the two can never
+    /// disagree (#510). `active`: the anchor this helper loaded, or rules a
+    /// previous helper left that a start could not confirm gone. `onlyLeftover`:
+    /// active only because of those, so the GUI shows it without saving it as
+    /// the user's choice. Only for reporting; loading decisions use `loaded`.
+    var reportedState: (active: Bool, onlyLeftover: Bool) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return (loaded || leftoverMayBeActive, leftoverMayBeActive && !loaded)
+    }
+
+    /// Caller holds `applyLock`.
+    private func setAnchorState(loaded: Bool, leftoverMayBeActive: Bool) {
+        stateLock.lock()
+        self.loaded = loaded
+        self.leftoverMayBeActive = leftoverMayBeActive
+        stateLock.unlock()
+    }
 
     var isIPBlocklistRefused: Bool {
         stateLock.lock()
