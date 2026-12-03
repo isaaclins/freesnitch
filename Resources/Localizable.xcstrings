@@ -5117,12 +5117,62 @@
         }
       }
     },
+    "Covers only what is at this path. A copy at another path is not covered." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Охватывает только то, что находится по этому пути. Копия по другому пути не охватывается."
+          }
+        }
+      }
+    },
     "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Охватывает приложение и вспомогательные процессы внутри него. Веб-страницы, показанные во встроенных веб-представлениях Apple, например в Safari или Почте, загружаются через процесс macOS вне приложения."
+          }
+        }
+      }
+    },
+    "Covers the app in this folder and the helpers inside it. A copy of the app in another folder is not covered." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Охватывает приложение в этой папке и вспомогательные процессы внутри него. Копия приложения в другой папке не охватывается."
+          }
+        }
+      }
+    },
+    "Covers the app in this folder and the helpers inside it. A copy of the app in another folder is not covered. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Охватывает приложение в этой папке и вспомогательные процессы внутри него. Копия приложения в другой папке не охватывается. Веб-страницы, показанные во встроенных веб-представлениях Apple, например в Safari или Почте, загружаются через процесс macOS вне приложения."
+          }
+        }
+      }
+    },
+    "Covers the app with this bundle ID in any folder, when the same developer signed it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Охватывает приложение с этим bundle ID в любой папке, если его подписал тот же разработчик."
+          }
+        }
+      }
+    },
+    "Covers the app with this bundle ID in any folder." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Охватывает приложение с этим bundle ID в любой папке."
           }
         }
       }
@@ -8230,6 +8280,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Это всё ещё на вашем Mac. Покажите его в Finder и переместите в Корзину сами:"
+          }
+        }
+      }
+    },
+    "To block a copy in another folder too, add a second deny rule with only its bundle ID, %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы заблокировать и копию в другой папке, добавьте второе запрещающее правило только с его bundle ID: %@."
           }
         }
       }
