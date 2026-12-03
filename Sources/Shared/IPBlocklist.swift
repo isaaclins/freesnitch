@@ -39,6 +39,12 @@ public enum IPBlocklistLimits {
     public static let maxFeedBytes = 32 * 1024 * 1024
     /// Largest number of usable entries taken from one feed.
     public static let maxEntriesPerFeed = 500_000
+    /// Largest saved copy of one feed's last good download, in bytes of its
+    /// newline-separated entries (#650). A copy over it is not saved, so that
+    /// feed blocks nothing after a helper restart until it downloads again,
+    /// as before copies were saved. The catalog's feeds are a few thousand
+    /// entries, far below it.
+    public static let maxStoredCopyBytes = 8 * 1024 * 1024
     /// Largest number of merged ranges held in memory across all feeds.
     public static let maxRanges = 1_000_000
     /// Largest number of table entries rendered into the pf anchor. The table

@@ -19,13 +19,18 @@ final class BlocklistManager: @unchecked Sendable {
     static let ipFeedsSettingKey = "ip_blocklists"
     private var ipSet: IPBlocklistSet = .empty
     private var ipFeedsCache: [IPBlocklistFeed]?
-    /// What each enabled feed's last good download in this helper run
-    /// carried, and from which address. A later download that fails blocks
-    /// from this instead of from nothing, as a domain list blocks from its
-    /// saved copy (#525). A feed switched off loses its copy at once, and a
-    /// copy from another address is never used, so neither can bring back
+    /// What each enabled feed's last good download carried, and from which
+    /// address. A later download that fails blocks from this instead of from
+    /// nothing, as a domain list blocks from its saved copy (#525). It is
+    /// saved in the store and read back when the helper starts, so a first
+    /// download that fails after a restart keeps blocking too (#650). A feed
+    /// switched off loses its copy at once, in memory and on disk, and a copy
+    /// from another address is never used, so neither can bring back
     /// addresses the user no longer asks for.
     private var ipLastGoodDownload: [UUID: (url: String, entries: [String])] = [:]
+    /// Copies that could not be saved, tried again on the next publish even
+    /// when they did not change.
+    private var ipUnsavedCopies: Set<UUID> = []
     /// Bumped by every IP feed refresh and every toggle. A refresh whose
     /// number is no longer the latest drops its result instead of publishing
     /// it, so a slow download that started before the user flipped a feed can
@@ -96,6 +101,13 @@ final class BlocklistManager: @unchecked Sendable {
 
     init(store: RuleStore) {
         self.store = store
+        // Only copies of feeds that are on, at the address they came from:
+        // a copy whose removal at switch-off didn't reach the disk must not
+        // come back with the helper.
+        let feeds = ipFeeds()
+        self.ipLastGoodDownload = store.ipFeedCopies().filter { id, copy in
+            feeds.contains { $0.id == id && $0.enabled && $0.url == copy.url }
+        }
     }
 
     /// Downloads the domain lists and the address feeds side by side. This is
@@ -412,33 +424,68 @@ final class BlocklistManager: @unchecked Sendable {
         return feeds
     }
 
+    /// What a feed toggle came to.
+    enum IPFeedToggleResult: Equatable {
+        case changed
+        case unknownFeed
+        /// The change could not be saved, so nothing changed, in memory or
+        /// on disk. Carries the reason.
+        case notSaved(String)
+    }
+
     /// Enables or disables one address feed. Returns false when the id is
-    /// unknown, so a caller can answer honestly instead of silently doing
-    /// nothing.
+    /// unknown or the change could not be saved, so a caller can answer
+    /// honestly instead of silently doing nothing.
     @discardableResult
     func setIPFeedEnabled(idString: String, enabled: Bool) -> Bool {
+        toggleIPFeed(idString: idString, enabled: enabled) == .changed
+    }
+
+    /// The toggle itself. The new state is saved first, and only applied once
+    /// it is on disk: switching a feed off stores it as off and removes its
+    /// saved copy in one transaction (#650), so a restart can never bring
+    /// back a feed, or its addresses, the user switched off. When that fails
+    /// nothing changes and the caller is told, rather than a switch-off that
+    /// holds only until the next restart.
+    func toggleIPFeed(idString: String, enabled: Bool) -> IPFeedToggleResult {
         _ = ipFeeds()
         ipPublishLock.lock()
         defer { ipPublishLock.unlock() }
-        let changed: [IPBlocklistFeed]? = queue.sync {
+        // Nothing else changes the feeds while the publish lock is held.
+        let planned: (feeds: [IPBlocklistFeed], index: Int)? = queue.sync {
             guard var feeds = ipFeedsCache,
                   let index = feeds.firstIndex(where: {
                       $0.id.uuidString.caseInsensitiveCompare(idString) == .orderedSame
                   }) else { return nil }
             feeds[index].enabled = enabled
+            return (feeds, index)
+        }
+        guard let (feeds, index) = planned else { return .unknownFeed }
+        let id = feeds[index].id
+        do {
+            guard let text = Self.encodeIPFeeds(feeds) else {
+                return .notSaved("the address feeds could not be encoded")
+            }
+            try store.saveIPFeedToggle(settingKey: BlocklistManager.ipFeedsSettingKey, feeds: text,
+                                       removingCopyOf: enabled ? nil : id)
+        } catch {
+            PSLog.error(PSLog.pf, "IP blocklist \(feeds[index].name) could not be switched \(public: enabled ? "on" : "off"): \(error: error)")
+            return .notSaved(error.localizedDescription)
+        }
+        queue.sync {
             ipFeedsCache = feeds
-            if !enabled { ipLastGoodDownload[feeds[index].id] = nil }
+            if !enabled {
+                ipLastGoodDownload[id] = nil
+                ipUnsavedCopies.remove(id)
+            }
             // A feed just switched on starts with a fresh backoff: its first
             // failed download is retried after an hour, not after however
             // long the other feeds have been failing (#491).
             if enabled { feedSchedule.failuresInARow = 0 }
             // Whatever refresh is in flight was planned without this change.
             ipRefreshGeneration += 1
-            return feeds
         }
-        guard let changed else { return false }
-        storeIPFeeds(changed)
-        return true
+        return .changed
     }
 
     /// The feeds and what they block, for the app and the command-line tool.
@@ -455,8 +502,8 @@ final class BlocklistManager: @unchecked Sendable {
     ///
     /// Fail open, in both directions: a feed that cannot be fetched or is too
     /// large records why and adds nothing new. It keeps blocking what its last
-    /// good download in this helper run carried, if it had one at the same
-    /// address (#525); otherwise it contributes no entries, and a refresh
+    /// good download carried, in this helper run or saved before a restart,
+    /// if it had one at the same address (#525, #650); otherwise it contributes no entries, and a refresh
     /// where every such feed fails leaves an empty set that blocks nothing. An
     /// address feed must never be able to take the machine off the network,
     /// least of all by failing.
@@ -533,8 +580,8 @@ final class BlocklistManager: @unchecked Sendable {
         return (applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, allRead: allRead), allRead)
     }
 
-    /// A feed whose download failed. With a good download from this helper
-    /// run at the same address, it keeps blocking those addresses and says
+    /// A feed whose download failed. With a good download at the same
+    /// address, from this helper run or saved before a restart, it keeps blocking those addresses and says
     /// so; one that never downloaded, or whose address changed, blocks
     /// nothing (fail open). Either way the reason is recorded.
     private func keepLastDownload(of feed: IPBlocklistFeed, at index: Int, reason: String,
@@ -576,11 +623,16 @@ final class BlocklistManager: @unchecked Sendable {
     /// downloads. Every toggle is followed by a refresh, and the newest
     /// refresh always publishes, so the wait always ends.
     func setIPFeedEnabledAndRefresh(idString: String, enabled: Bool) async -> Bool {
-        guard setIPFeedEnabled(idString: idString, enabled: enabled) else { return false }
+        await toggleIPFeedAndRefresh(idString: idString, enabled: enabled) == .changed
+    }
+
+    func toggleIPFeedAndRefresh(idString: String, enabled: Bool) async -> IPFeedToggleResult {
+        let result = toggleIPFeed(idString: idString, enabled: enabled)
+        guard result == .changed else { return result }
         let toggleGeneration = queue.sync { ipRefreshGeneration }
-        if await refreshIPBlocklists() { return true }
+        if await refreshIPBlocklists() { return .changed }
         await waitForIPPublish(after: toggleGeneration)
-        return true
+        return .changed
     }
 
     private func waitForIPPublish(after generation: Int) async {
@@ -619,10 +671,16 @@ final class BlocklistManager: @unchecked Sendable {
         let finished = clock()
         ipPublishLock.lock()
         defer { ipPublishLock.unlock() }
-        let published: [IPBlocklistFeed]? = queue.sync {
+        let published: (feeds: [IPBlocklistFeed], copiesToSave: [UUID])? = queue.sync {
             // A newer refresh or a toggle happened while this one downloaded.
             // The newer refresh publishes; this result is already out of date.
             guard generation == ipRefreshGeneration else { return nil }
+            let previous = ipLastGoodDownload
+            let copiesToSave = lastGood.compactMap { id, copy -> UUID? in
+                guard let old = previous[id], old.url == copy.url, old.entries == copy.entries,
+                      !ipUnsavedCopies.contains(id) else { return id }
+                return nil
+            }
             ipSet = set
             ipFeedsCache = feeds
             ipLastGoodDownload = lastGood
@@ -632,11 +690,12 @@ final class BlocklistManager: @unchecked Sendable {
             // retry forward to an hour, and an older clean download dropped
             // here cannot push it back out to a day (#491).
             feedSchedule.record(at: finished, succeeded: allRead)
-            return feeds
+            return (feeds, copiesToSave)
         }
         guard let published else { return false }
-        storeIPFeeds(published)
-        onIPBlocklistUpdate?(set, published)
+        storeIPFeeds(published.feeds)
+        saveIPFeedCopies(published.copiesToSave, of: published.feeds, from: lastGood)
+        onIPBlocklistUpdate?(set, published.feeds)
         // Released once pf has the set, so a waiting toggle answers with what
         // is enforced.
         let ready: [CheckedContinuation<Void, Never>] = queue.sync {
@@ -648,10 +707,42 @@ final class BlocklistManager: @unchecked Sendable {
         return true
     }
 
+    /// Saves the copies that changed and drops those of feeds that no longer
+    /// have one, so the store always matches what a failed download would
+    /// block from. Called under `ipPublishLock`, in publish order.
+    private func saveIPFeedCopies(_ ids: [UUID], of feeds: [IPBlocklistFeed],
+                                  from lastGood: [UUID: (url: String, entries: [String])]) {
+        do {
+            try store.removeIPFeedCopies(notIn: Set(lastGood.keys))
+        } catch {
+            PSLog.error(PSLog.pf, "IP blocklist copies of feeds that are off could not be removed: \(error: error)")
+        }
+        var unsaved: Set<UUID> = []
+        for id in ids {
+            guard let copy = lastGood[id] else { continue }
+            let name = feeds.first(where: { $0.id == id })?.name ?? id.uuidString
+            switch store.setIPFeedCopy(id: id, url: copy.url, entries: copy.entries) {
+            case .saved:
+                break
+            case .tooLarge:
+                // Not retried: the same copy stays too large.
+                PSLog.error(PSLog.pf, "IP blocklist \(name): its last download is over the size bound and is not saved, so after a restart it blocks nothing until it downloads again")
+            case .failed:
+                unsaved.insert(id)
+                PSLog.error(PSLog.pf, "IP blocklist \(name): its last download could not be saved, so after a restart it blocks nothing until it downloads again")
+            }
+        }
+        queue.sync { ipUnsavedCopies = unsaved.intersection(ipLastGoodDownload.keys) }
+    }
+
     private func storeIPFeeds(_ feeds: [IPBlocklistFeed]) {
-        guard let data = try? JSONEncoder().encode(feeds),
-              let text = String(data: data, encoding: .utf8) else { return }
+        guard let text = Self.encodeIPFeeds(feeds) else { return }
         try? store.setSetting(BlocklistManager.ipFeedsSettingKey, text)
+    }
+
+    private static func encodeIPFeeds(_ feeds: [IPBlocklistFeed]) -> String? {
+        guard let data = try? JSONEncoder().encode(feeds) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private func fetchIPFeed(_ feed: IPBlocklistFeed) async -> IPFeedFetchResult {
