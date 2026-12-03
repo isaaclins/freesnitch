@@ -10,27 +10,43 @@ struct SignedByField: View {
     let bundleId: String
     let processPath: String?
 
-    @State private var developer: String?
+    /// The last name found, with the team it belongs to. It is only shown
+    /// while the row still shows that team, so a lookup that finishes after
+    /// the selection moved on can never put one developer's name on another
+    /// team's rule, and a rule of the same team shows its name at once.
+    @State private var found: (team: String, name: String)?
+
+    private var developer: String? { Self.shownName(found, for: team) }
+
+    /// The name to show for `team`: only one found for that same team.
+    static func shownName(_ found: (team: String, name: String)?, for team: String?) -> String? {
+        guard let found, let team, found.team == team else { return nil }
+        return found.name
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Signed by")
             Spacer(minLength: 8)
             if let developer, let team {
-                CopyableValue(value: developer, help: RuleSigningTeam.label(team))
-                    .contextMenu {
-                        Button("Copy Name") { copy(developer) }
-                        Button("Copy Team ID") { copy(team) }
-                    }
+                CopyableValue(
+                    value: developer,
+                    help: RuleSigningTeam.label(team) + "\n" + String(localized: "Copy \(developer)")
+                )
+                .contextMenu {
+                    Button("Copy Name") { copy(developer) }
+                    Button("Copy Team ID") { copy(team) }
+                }
             } else {
                 CopyableValue(value: RuleSigningTeam.label(team))
             }
         }
         .task(id: LookupKey(team: team, bundleId: bundleId, processPath: processPath)) {
-            developer = nil
             guard let team, DeveloperName.isTeamId(team) else { return }
             let candidates = Self.candidatePaths(bundleId: bundleId, processPath: processPath)
-            developer = await DeveloperNameCache.shared.name(team: team, candidates: candidates)
+            let name = await DeveloperNameCache.shared.name(team: team, candidates: candidates)
+            guard !Task.isCancelled, let name else { return }
+            found = (team, name)
         }
     }
 
@@ -40,14 +56,19 @@ struct SignedByField: View {
         let processPath: String?
     }
 
-    /// Where an app signed by the team may be: the rule's own path first, then
-    /// every copy of the bundle id Launch Services knows. Each one is only
-    /// believed if its signature is the team's (`DeveloperName`).
+    /// Where code signed by the team may be: the rule's own path first (a
+    /// helper tool may be signed by another team than the app around it), then
+    /// the app around it, then every copy of the bundle id Launch Services
+    /// knows. Each one is only believed if its signature is the team's
+    /// (`DeveloperName`).
     @MainActor
     static func candidatePaths(bundleId: String, processPath: String?) -> [String] {
         var paths: [String] = []
         if let path = processPath, !path.isEmpty {
-            paths.append(path.hasSuffix(".app") ? path : (CodeSigningIdentity.enclosingAppPath(forExecutablePath: path) ?? path))
+            paths.append(path)
+            if !path.hasSuffix(".app"), let app = CodeSigningIdentity.enclosingAppPath(forExecutablePath: path) {
+                paths.append(app)
+            }
         }
         if #available(macOS 12.0, *) {
             paths += NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleId).map(\.path)
@@ -75,7 +96,7 @@ actor DeveloperNameCache {
     private var names: [String: String] = [:]
     private let lookup: @Sendable (String, String) -> String?
 
-    init(lookup: @escaping @Sendable (String, String) -> String? = DeveloperName.name(team:codeAt:)) {
+    init(lookup: @escaping @Sendable (String, String) -> String? = { DeveloperName.name(team: $0, codeAt: $1) }) {
         self.lookup = lookup
     }
 
