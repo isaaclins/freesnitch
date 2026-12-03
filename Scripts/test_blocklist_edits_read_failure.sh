@@ -85,7 +85,9 @@ struct Verify {
         guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK,
               sqlite3_step(stmt) == SQLITE_ROW,
               let c = sqlite3_column_text(stmt, 0) else { return nil }
-        return String(cString: c)
+        // By byte length, so a value with a NUL in it is compared whole.
+        return String(decoding: UnsafeBufferPointer(start: c, count: Int(sqlite3_column_bytes(stmt, 0))),
+                      as: UTF8.self)
     }
 
     static func names(_ store: RuleStore, _ id: UUID) -> Set<String> {
@@ -181,8 +183,7 @@ struct Verify {
         await expectEditsReadFails("the stored edits do not decode")
         setRawEdits("not json")
         rawBefore = rawEdits()
-        check(isReadFailure { _ = try store.blocklistEdits(id: alpha.id) },
-              "edits that are not JSON at all are a failed read")
+        await expectEditsReadFails("the stored edits are not JSON at all")
         // A NUL in front of the saved edits must not cut the value down to
         // something that reads as empty.
         sql(path, "UPDATE settings SET value=char(0) || '\(goodRaw)' WHERE key='\(editsKey)';")
