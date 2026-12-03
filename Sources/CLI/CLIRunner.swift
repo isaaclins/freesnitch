@@ -532,7 +532,7 @@ final class CLIRunner {
     /// "yes", "no", or that the anchor only starts applying after a restart (#485).
     private func pfAnchorSummary(_ active: Bool, waitsForRestart: Bool) -> String {
         guard waitsForRestart else { return humanBool(active) }
-        return "loaded, but pf only applies it after you restart this Mac"
+        return "loaded, but pf only attaches it after you restart this Mac, so IP blocklists start blocking then"
     }
 
     private func pf(_ operation: PFCommand) async throws -> CommandResult {

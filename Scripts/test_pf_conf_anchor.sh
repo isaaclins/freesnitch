@@ -277,6 +277,57 @@ struct Verify {
                                    dnsProxyPort: 53, activeRules: 0, blockedToday: 0)
         checks.expect(!unknown.pfAnchorWaitsForRestart, "an older helper's status read as waiting for a restart")
 
+        // An unknown answer is read again a minute later.
+        var clock = Date()
+        detached.now = { clock }
+        try? FileManager.default.removeItem(atPath: rulesFail)
+        try stockRuleset.write(toFile: rulesFile, atomically: true, encoding: .utf8)
+        checks.expect(detached.isAnchorAttached == nil, "the ruleset was read again before a minute passed")
+        clock += 61
+        checks.expect(detached.isAnchorAttached == false, "an unknown answer was never read again")
+
+        // A failed refresh keeps the known detach instead of hiding the notice.
+        try "".write(toFile: rulesFail, atomically: true, encoding: .utf8)
+        clock += 61
+        checks.expect(detached.isAnchorAttached == false, "a failed refresh hid a known detach")
+
+        // A reload of pf.conf by macOS or a VPN clears it, without a rule change.
+        try? FileManager.default.removeItem(atPath: rulesFail)
+        try (stockRuleset + "anchor \"puresnitch\" all\n").write(toFile: rulesFile, atomically: true, encoding: .utf8)
+        checks.expect(detached.isAnchorAttached == false, "the ruleset was read again before a minute passed")
+        clock += 61
+        checks.expect(detached.isAnchorAttached == true, "a later attach was not picked up")
+
+        // A later reload without the attach shows the notice again.
+        try stockRuleset.write(toFile: rulesFile, atomically: true, encoding: .utf8)
+        clock += 61
+        checks.expect(detached.isAnchorAttached == false, "a later detach was not picked up")
+
+        // A main ruleset far larger than a pipe buffer is read whole, without
+        // pfctl blocking on a full pipe while enforcement is being turned on.
+        let filler = (0..<20_000).map { "pass out quick proto tcp to 198.51.100.\($0 % 250) port \($0 % 60000 + 1) label \"vpn-\($0)\"" }
+            .joined(separator: "\n")
+        let big = stockRuleset + filler + "\nanchor \"puresnitch\" all\n"
+        checks.expect(big.utf8.count > 1_000_000, "the large ruleset is not large")
+        let (large, _, _) = try enable(ruleset: stockRuleset)
+        try big.write(toFile: rulesFile, atomically: true, encoding: .utf8)
+        var largeClock = Date()
+        large.now = { largeClock }
+        largeClock += 61
+        let finished = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var bigAttached: Bool?
+        DispatchQueue.global().async {
+            bigAttached = large.isAnchorAttached
+            finished.signal()
+        }
+        if finished.wait(timeout: .now() + 30) == .timedOut {
+            // The reader is stuck on a full pipe; stop here instead of
+            // hanging the next pfctl call on the same ruleset.
+            FileHandle.standardError.write(Data("FAIL: reading a large ruleset hung\n".utf8))
+            exit(1)
+        }
+        checks.expect(bigAttached == true, "the attach at the end of a large ruleset was not seen")
+
         // A Mac without a readable pf.conf gets none created.
         let missing = (work as NSString).appendingPathComponent("missing.conf")
         try PFManager(anchorPath: anchor, pfctl: stub, pfConfPath: missing).install(rules: [])

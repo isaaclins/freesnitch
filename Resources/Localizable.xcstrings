@@ -15492,22 +15492,22 @@
         }
       }
     },
-    "Your address, port and IP blocklist rules start applying after you restart this Mac. FreeSnitch added itself to the Mac's firewall settings, which macOS reads when it starts. Reloading them now could remove rules a VPN or another app added. Rules for apps and hostnames already apply." : {
+    "IP blocklists start blocking after you restart this Mac. Your rules already apply to new connections." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правила для адресов, портов и IP-списков блокировки начнут действовать после перезагрузки этого Mac. FreeSnitch добавил себя в настройки брандмауэра Mac, которые macOS читает при запуске. Если перезагрузить их сейчас, могут пропасть правила, добавленные VPN или другим приложением. Правила для приложений и имён хостов уже действуют."
+            "value" : "IP-списки блокировки начнут блокировать после перезагрузки этого Mac. Ваши правила уже действуют для новых подключений."
           }
         }
       }
     },
-    "On. Address rules and IP blocklists start after you restart this Mac." : {
+    "On. IP blocklists start after you restart this Mac." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Включено. Правила для адресов и IP-списки блокировки начнут действовать после перезагрузки этого Mac."
+            "value" : "Включено. IP-списки блокировки начнут действовать после перезагрузки этого Mac."
           }
         }
       }

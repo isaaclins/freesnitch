@@ -96,22 +96,26 @@ final class PFManager: @unchecked Sendable {
     /// another firewall added since, so their protection could silently stop
     /// (#485). Waiting for the restart only delays FreeSnitch's own pf rules.
     static let anchorNotAttachedMessage =
-        "FreeSnitch's address, port and IP blocklist rules start applying after you restart this Mac. "
-        + "FreeSnitch added itself to /etc/pf.conf, which macOS reads when it starts. Reloading that "
-        + "file now could remove firewall rules a VPN or another app added. Rules for apps and "
-        + "hostnames already apply."
+        "FreeSnitch's IP blocklists start blocking after you restart this Mac: pf only attaches "
+        + "FreeSnitch's anchor when macOS reads /etc/pf.conf at startup. Your rules already apply "
+        + "to new connections."
+
+    /// The clock the re-read interval is measured with; tests move it.
+    var now: () -> Date = Date.init
 
     /// Whether the running ruleset attaches the anchor, nil while enforcement
-    /// is off or when that could not be read. A false answer is read again at
-    /// most once a minute, so a pf.conf reload by macOS, a VPN or another
-    /// tool clears the notice without a rule change.
+    /// is off or when it has never been read. While enforcement is on the
+    /// answer is read again at most once a minute, so a pf.conf reload by
+    /// macOS, a VPN or another tool updates it without a rule change. A read
+    /// that fails keeps the last answer instead of hiding a known detach.
     var isAnchorAttached: Bool? {
         stateLock.lock()
         let attached = anchorAttached
-        let stale = anchorAttachmentCheckedAt.map { Date().timeIntervalSince($0) >= 60 } ?? true
+        let checkedAt = anchorAttachmentCheckedAt
         let isLoaded = loaded
         stateLock.unlock()
-        guard attached == false, stale, isLoaded else { return attached }
+        let stale = checkedAt.map { now().timeIntervalSince($0) >= 60 } ?? true
+        guard isLoaded, stale else { return attached }
         return checkAnchorAttachment()
     }
 
@@ -119,12 +123,12 @@ final class PFManager: @unchecked Sendable {
     /// anchor. Only reads: nothing here changes pf.
     @discardableResult
     private func checkAnchorAttachment() -> Bool? {
-        let attached = (try? run(pfctl, ["-s", "rules"], quiet: true)).map(PFManager.rulesetAttachesAnchor)
+        let read = (try? run(pfctl, ["-s", "rules"], quiet: true)).map(PFManager.rulesetAttachesAnchor)
         stateLock.lock()
-        anchorAttached = attached
-        anchorAttachmentCheckedAt = Date()
-        stateLock.unlock()
-        return attached
+        defer { stateLock.unlock() }
+        if let read { anchorAttached = read }
+        anchorAttachmentCheckedAt = now()
+        return anchorAttached
     }
 
     /// Whether `pfctl -s rules` output has a top-level attach of the anchor
@@ -830,9 +834,19 @@ final class PFManager: @unchecked Sendable {
         p.standardOutput = pipeOut
         p.standardError = pipeErr
         try p.run()
-        p.waitUntilExit()
+        // Drain both pipes before waiting for exit: output larger than the
+        // pipe buffer (a long main ruleset from `pfctl -s rules`) would
+        // otherwise block pfctl forever while it holds applyLock (#485).
+        var errData = Data()
+        let errDrained = DispatchGroup()
+        errDrained.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errData = pipeErr.fileHandleForReading.readDataToEndOfFile()
+            errDrained.leave()
+        }
         let outData = pipeOut.fileHandleForReading.readDataToEndOfFile()
-        let errData = pipeErr.fileHandleForReading.readDataToEndOfFile()
+        errDrained.wait()
+        p.waitUntilExit()
         let out = String(data: outData, encoding: .utf8) ?? ""
         let err = String(data: errData, encoding: .utf8) ?? ""
         if p.terminationStatus != 0 {
