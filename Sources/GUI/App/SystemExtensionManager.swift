@@ -190,12 +190,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .saveCurrentRules:
             // Turned on outside the app: turn it on as activation at launch
             // does, so the current rules are saved again and the firewall
-            // shows as active once that save went through (#361). A build
-            // without the extension only saves the rules, as before, and so
-            // does any state but "not filtering": an activation waiting for
-            // approval or running turns the filter on and reports the state
-            // itself, and after a failed activation the status stays failed
-            // until the extension really connects (#383).
+            // shows as active once that save went through (#361). After a
+            // turn-on that failed with the extension running, it runs the
+            // turn-on again (#390). A build without the extension only saves
+            // the rules, as before, and so does any other state: an
+            // activation waiting for approval or running turns the filter on
+            // and reports the state itself, and after a failed activation the
+            // status stays failed until the extension really connects (#383).
             if hasEmbeddedExtension && settingsTurnOnMayRun {
                 enableFilter(fromSettings: true)
             } else {
@@ -1148,8 +1149,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         abandonedTurnOnShown = true
     }
 
-    /// Turning the filter on failed while the extension was running. It
-    /// counts as off, so turning it on in System Settings tries again (#390).
+    /// Turning the filter on failed while the extension was running. Turning
+    /// it on in System Settings afterwards tries again (#390).
     private func failTurnOn(_ message: String) {
         fail(message)
         turnOnFailureShown = true

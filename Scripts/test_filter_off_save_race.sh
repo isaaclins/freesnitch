@@ -317,9 +317,10 @@ do {
 // 6b. #390: the extension is running and the app turns the filter on, but
 //     the turn-on fails (the configuration can't be loaded or saved, or the
 //     helper gives no rules). The user then turns the filter on in System
-//     Settings. That must count as a turn-on from outside, so the app runs the
-//     turn-on again. Before the fix the off-state still counted the filter as
-//     on from the failed attempt, so the change notice asked for nothing.
+//     Settings (switching it off and on there when it was left on). That must
+//     count as a turn-on from outside, so the app runs the turn-on again.
+//     Before the fix the off-state still counted the filter as on from the
+//     failed attempt, so the change notice asked for nothing.
 do {
     func settingsTurnOnAfterFailure(offBefore: Bool, guarded: Bool) -> FilterOffState.Change {
         var off = FilterOffState()
@@ -331,7 +332,7 @@ do {
         off.turnedOn()
         // The turn-on fails.
         if guarded { off.turnOnFailed() }
-        expect(!guarded || !off.saveFailureShowsBanner, "a failed turn-on still counts the filter as on")
+        expect(!off.isOff || offBefore, "a failed turn-on changed whether the filter counts as off")
         // Turned on in System Settings.
         return off.observed(configured: true, enabled: true, fromOutside: true)
     }
@@ -343,12 +344,22 @@ do {
            "turning the filter on in System Settings after a failed turn-on did not run the turn-on again")
     expect(settingsTurnOnAfterFailure(offBefore: false, guarded: true) == .saveCurrentRules,
            "turning the filter on in System Settings after a failed first turn-on did not run the turn-on again")
-    // A read that finds the filter on corrects it: nothing is turned on twice.
+    // Left on in System Settings: the failed turn-on does not claim it is
+    // off, so a later failed save there still warns. The app's own reads ask
+    // for nothing; switching it off and on there retries once.
     var off = FilterOffState()
+    _ = off.observed(configured: true, enabled: true, fromOutside: true)
+    off.turnedOn()
     off.turnOnFailed()
+    expect(off.saveFailureShowsBanner, "a failed turn-on counted a filter that is on in System Settings as off")
     expect(off.observed(configured: true, enabled: true, fromOutside: false) == .none,
            "the app's own read after a failed turn-on asked for another turn-on")
-    expect(!off.isOff, "a read that found the filter on still counts it as off")
+    expect(off.observed(configured: true, enabled: false, fromOutside: true) == .clearBanner,
+           "switching it off in System Settings did not count as off")
+    expect(off.observed(configured: true, enabled: true, fromOutside: true) == .saveCurrentRules,
+           "switching it on again in System Settings did not run the turn-on again")
+    expect(off.observed(configured: true, enabled: true, fromOutside: true) == .none,
+           "one turn-on in System Settings asked for the turn-on twice")
     print("filter off harness: after a failed turn-on, turning the filter on in System Settings runs it again")
 }
 

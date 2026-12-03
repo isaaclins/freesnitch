@@ -20,6 +20,8 @@ public struct FilterOffState: Equatable, Sendable {
     }
 
     public private(set) var isOff = false
+    /// The last turn-on failed while the extension was running (#390).
+    public private(set) var turnOnFailedLast = false
 
     public init() {}
 
@@ -30,16 +32,17 @@ public struct FilterOffState: Equatable, Sendable {
     /// The app asked to turn the filter on, or a turn-on save succeeded.
     public mutating func turnedOn() {
         isOff = false
+        turnOnFailedLast = false
     }
 
     /// Turning the filter on failed while the extension was running: the
     /// filter configuration couldn't be loaded or saved, or the helper gave
-    /// no rules. Whatever the preferences hold, nothing filters with the
-    /// current rules, so the filter counts as off. Turning it on in System
-    /// Settings afterwards is then a turn-on from outside and runs the turn-on
-    /// again (#390). The next read of the preferences corrects this.
+    /// no rules. Whether the filter is off stays as last read (it may still
+    /// be on with older rules), but turning it on in System Settings
+    /// afterwards counts as a turn-on from outside and runs the turn-on again,
+    /// even when the failed attempt had already counted the filter as on (#390).
     public mutating func turnOnFailed() {
-        isOff = true
+        turnOnFailedLast = true
     }
 
     /// The app turned the filter off or removed its configuration. A turn-on
@@ -79,6 +82,8 @@ public struct FilterOffState: Equatable, Sendable {
         let wasOff = isOff
         isOff = !configured || !enabled
         if isOff { return .clearBanner }
-        return wasOff && fromOutside ? .saveCurrentRules : .none
+        guard fromOutside, wasOff || turnOnFailedLast else { return .none }
+        turnOnFailedLast = false
+        return .saveCurrentRules
     }
 }
