@@ -362,7 +362,28 @@ public final class RuleStore: @unchecked Sendable {
         try seedBlocklists()
         try migrateLegacyRuleProfiles()
         try seedDefaultProfileBlocklists()
+        try removeOrphanedBlocklistDataOnce()
         try normalizeActiveProfile()
+    }
+
+    /// Deleting a list used to leave its names and hand edits behind (#204).
+    /// Clear what earlier versions left, once: `deleteBlocklist` removes both
+    /// itself now, so later opens have nothing to sweep.
+    private func removeOrphanedBlocklistDataOnce() throws {
+        guard getSettingLocked("blocklist_orphans_removed") == nil else { return }
+        try exec("BEGIN IMMEDIATE;")
+        do {
+            try exec("DELETE FROM blocklist_entries WHERE upper(blocklist_id) NOT IN (SELECT upper(id) FROM blocklists);")
+            try exec("""
+            DELETE FROM settings WHERE substr(key, 1, 16)='blocklist_edits_'
+                AND upper(substr(key, 17)) NOT IN (SELECT upper(id) FROM blocklists);
+            """)
+            try setSettingLocked("blocklist_orphans_removed", "1")
+            try exec("COMMIT;")
+        } catch {
+            try? exec("ROLLBACK;")
+            throw error
+        }
     }
 
     private func seedProfiles() throws {
@@ -1131,6 +1152,8 @@ public final class RuleStore: @unchecked Sendable {
         try queue.sync {
             try execLocked("BEGIN IMMEDIATE;")
             do {
+                // Names for a list that is gone would never be read or removed (#204).
+                guard blocklistExistsLocked(id: blocklistID) else { throw StoreError.blocklistNotFound(blocklistID) }
                 try replaceBlocklistEntriesLocked(blocklistID: blocklistID, domains: domains)
                 try execLocked("COMMIT;")
             } catch {
@@ -1586,6 +1609,14 @@ public final class RuleStore: @unchecked Sendable {
                 }
                 try executeLocked("DELETE FROM blocklists WHERE id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+                }
+                // The list's names and hand edits go with it. Nothing else
+                // reads them, and left behind they only grow the database (#204).
+                try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
+                    sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+                }
+                try executeLocked("DELETE FROM settings WHERE key=?;") { stmt in
+                    sqlite3_bind_text(stmt, 1, Self.blocklistEditsKey(id), -1, SQLITE_TRANSIENT)
                 }
                 try syncGlobalBlocklistEnabledLocked()
                 try execLocked("COMMIT;")
