@@ -9,7 +9,7 @@ import Foundation
 /// never reaches it.
 enum InsightsDemoData {
     static var isEnabled: Bool {
-        ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
+        DemoMode.isOn
     }
 
     private static let now = Date()
