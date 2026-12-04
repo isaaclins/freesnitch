@@ -49,8 +49,9 @@ final class UninstallFlowModel: ObservableObject {
         case filterKept(String)
         /// The person cancelled the password prompt.
         case passwordCancelled
-        /// The privileged step failed.
-        case helperKept(String)
+        /// The privileged step failed. `step` says which one, so the headline
+        /// can name what is left; nil when the exit code was not a known step.
+        case helperKept(String, step: PrivilegedUninstall.Step?)
         /// Everything is removed except the app bundle itself.
         case appKept(String)
     }
@@ -195,9 +196,9 @@ final class UninstallFlowModel: ObservableObject {
                     self.moveToTrash()
                 case .failure(.cancelled):
                     self.phase = .failed(.passwordCancelled)
-                case .failure(.failed(let reason)):
+                case .failure(.failed(let reason, let step)):
                     self.state.appendLog(level: "error", message: String(localized: "Uninstall could not remove the helper and data: \(reason)"))
-                    self.phase = .failed(.helperKept(reason))
+                    self.phase = .failed(.helperKept(reason, step: step))
                 }
             }
         }
@@ -271,7 +272,7 @@ final class UninstallFlowModel: ObservableObject {
                 if ending == "rules" {
                     self.phase = .failed(.helperKept(PrivilegedUninstall.failureReason(
                         code: PrivilegedUninstall.Step.flushAnchor.rawValue,
-                        message: "")))
+                        message: ""), step: .flushAnchor))
                     return
                 }
                 if ending == "helper" || ending == "both" {
@@ -459,10 +460,16 @@ struct UninstallFlowSheet: View {
             failureHeadline(String(localized: "The password prompt was cancelled"))
             Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                 .fixedSize(horizontal: false, vertical: true)
-        case .helperKept(let reason):
-            failureHeadline(String(localized: "FreeSnitch couldn’t remove its helper and firewall rules"))
-            Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
-                .fixedSize(horizontal: false, vertical: true)
+        case .helperKept(let reason, let step):
+            if let step {
+                failureHeadline(step.failureHeadline)
+                Text(step.failureBody)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                failureHeadline(String(localized: "FreeSnitch couldn’t remove its helper and firewall rules"))
+                Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             reasonText(reason)
         case .appKept(let reason):
             failureHeadline(String(localized: "FreeSnitch couldn’t move itself to the Trash"))
