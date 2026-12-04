@@ -1271,6 +1271,36 @@ struct IPBlocklistHarness {
             checks.expect(false, "the harness must be able to lock the store to refuse a removal")
         }
         sqlite3_close(cleanupLocker)
+
+        // Feed settings that cannot be saved are reported, not dropped
+        // silently (#628): a refresh whose feed state did not reach the disk
+        // says so, and is not counted as a clean one. What is enforced is
+        // still the new download.
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n") }
+        let cleanRefresh = await fresh.refreshIPBlocklistsReportingSave()
+        checks.expect(cleanRefresh.published && cleanRefresh.saved,
+                      "a refresh whose feed settings are saved must report them as saved")
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        var settingsLocker: OpaquePointer?
+        if sqlite3_open(freshPath, &settingsLocker) == SQLITE_OK,
+           sqlite3_exec(settingsLocker, "BEGIN EXCLUSIVE;", nil, nil, nil) == SQLITE_OK {
+            let lockedRefresh = await fresh.refreshIPBlocklistsReportingSave()
+            sqlite3_exec(settingsLocker, "ROLLBACK;", nil, nil, nil)
+            checks.expect(lockedRefresh.published, "a refresh with the store locked must still publish what it downloaded")
+            checks.expect(!lockedRefresh.saved,
+                          "a refresh whose feed settings could not be saved must not be reported as saved")
+            checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9"),
+                          "feed settings that could not be saved must not stop the download from being enforced")
+        } else {
+            checks.expect(false, "the harness must be able to lock the store to refuse the feed settings")
+        }
+        sqlite3_close(settingsLocker)
+        var unsavedFeeds = BlocklistManager.DomainRefreshResult(failedLists: [])
+        checks.expect(unsavedFeeds.isComplete && unsavedFeeds.failureMessage == nil,
+                      "a refresh with nothing wrong must be complete")
+        unsavedFeeds.feedsNotSaved = true
+        checks.expect(!unsavedFeeds.isComplete && unsavedFeeds.failureMessage?.contains("address feed settings could not be saved") == true,
+                      "unsaved feed settings must make the refresh incomplete and say why")
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
