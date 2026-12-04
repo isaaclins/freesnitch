@@ -91,6 +91,7 @@ while IFS= read -r -d '' source_file; do
 done < <(cd "$ROOT" && find Sources -type f -print0)
 
 FILTER="$CODE_ROOT/Sources/NetExt/FilterDataProvider.swift"
+IP_BLOCKLIST="$CODE_ROOT/Sources/Shared/IPBlocklist.swift"
 BRIDGE="$CODE_ROOT/Sources/Shared/SharedRuleBridge.swift"
 SAVE_CYCLE="$CODE_ROOT/Sources/Shared/BootPolicySaveCycle.swift"
 RULE_STORE="$CODE_ROOT/Sources/Shared/RuleStore.swift"
@@ -1149,12 +1150,16 @@ require_text "$FILTER" "AppConstants.bundleIdHelper" \
   "the helper bundle identifier is missing from the own-code requirement"
 require_text "$FILTER" "AppConstants.bundleIdNetExt" \
   "the system extension bundle identifier is missing from the own-code requirement"
-require_text "$FILTER" 'ip.hasPrefix("127.")' \
-  "IPv4 loopback is no longer exempted"
-require_text "$FILTER" 'ip == "::1"' \
+require_text "$FILTER" 'IPBlocklistPolicy.isLoopback(ip)' \
+  "the extension's loopback check no longer reuses IPBlocklistPolicy.isLoopback"
+require_text "$IP_BLOCKLIST" 'if ipv6.lower == 1 { return true }' \
   "IPv6 loopback is no longer exempted"
-require_text "$FILTER" 'ip == "localhost"' \
+require_text "$IP_BLOCKLIST" 'return ipv6.lower >> 32 == 0x0000_ffff && (ipv6.lower >> 24) & 0xff == 0x7f' \
+  "IPv4-mapped loopback is no longer exempted"
+require_text "$IP_BLOCKLIST" 'return ip == "localhost"' \
   "localhost is no longer exempted"
+require_text "$IP_BLOCKLIST" '(0x7F00_0000...0x7FFF_FFFF).contains(ipv4)' \
+  "IPv4 loopback is no longer exempted"
 
 # A path prefix of / is an exemption for every process. Reject the known bad
 # shape even if a future refactor moves it into a helper in this source file.
