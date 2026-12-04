@@ -19,13 +19,13 @@ public enum ProfileValidationError: Error, LocalizedError, Equatable, Sendable {
         case .nameContainsControlCharacter:
             return String(localized: "The profile name contains a control character.")
         case .reservedName(let name):
-            return String(localized: "The profile name `\(name)` is reserved.")
+            return String(localized: "The profile name \"\(name)\" is reserved.")
         case .duplicateName(let name):
-            return String(localized: "A profile named `\(name)` already exists.")
+            return String(localized: "A profile named \"\(name)\" already exists.")
         case .missingProfile(let name):
-            return String(localized: "The profile `\(name)` does not exist.")
+            return String(localized: "The profile \"\(name)\" does not exist.")
         case .missingBlocklist(let id):
-            return String(localized: "The blocklist `\(id.uuidString)` does not exist.")
+            return String(localized: "The blocklist \"\(id.uuidString)\" does not exist.")
         case .invalidGatewayMAC(let detail):
             return String(localized: "Invalid gateway MAC address: \(detail).")
         }

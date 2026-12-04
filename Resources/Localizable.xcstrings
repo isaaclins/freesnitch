@@ -2677,12 +2677,12 @@
         }
       }
     },
-    "A profile named `%@` already exists." : {
+    "A profile named \"%@\" already exists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` уже существует."
+            "value" : "Профиль «%@» уже существует."
           }
         }
       }
@@ -4275,22 +4275,22 @@
         }
       }
     },
-    "Blocklist `%@` already exists." : {
+    "Blocklist \"%@\" already exists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Список блокировки `%@` уже существует."
+            "value" : "Список блокировки «%@» уже существует."
           }
         }
       }
     },
-    "Blocklist `%@` was not found." : {
+    "Blocklist \"%@\" was not found." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Список блокировки `%@` не найден."
+            "value" : "Список блокировки «%@» не найден."
           }
         }
       }
@@ -9424,22 +9424,22 @@
         }
       }
     },
-    "Profile `%@` already exists." : {
+    "Profile \"%@\" already exists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` уже существует."
+            "value" : "Профиль «%@» уже существует."
           }
         }
       }
     },
-    "Profile `%@` was not found." : {
+    "Profile \"%@\" was not found." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` не найден."
+            "value" : "Профиль «%@» не найден."
           }
         }
       }
@@ -11389,12 +11389,12 @@
         }
       }
     },
-    "The blocklist `%@` does not exist." : {
+    "The blocklist \"%@\" does not exist." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Список блокировки `%@` не существует."
+            "value" : "Список блокировки «%@» не существует."
           }
         }
       }
@@ -12649,22 +12649,22 @@
         }
       }
     },
-    "The profile `%@` does not exist." : {
+    "The profile \"%@\" does not exist." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` не существует."
+            "value" : "Профиль «%@» не существует."
           }
         }
       }
     },
-    "The profile name `%@` is reserved." : {
+    "The profile name \"%@\" is reserved." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Имя профиля `%@` зарезервировано."
+            "value" : "Имя профиля «%@» зарезервировано."
           }
         }
       }

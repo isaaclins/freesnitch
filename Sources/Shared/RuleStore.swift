@@ -101,12 +101,12 @@ public final class RuleStore: @unchecked Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .profileNotFound(let name): return String(localized: "Profile `\(name)` was not found.")
-            case .profileAlreadyExists(let name): return String(localized: "Profile `\(name)` already exists.")
+            case .profileNotFound(let name): return String(localized: "Profile \"\(name)\" was not found.")
+            case .profileAlreadyExists(let name): return String(localized: "Profile \"\(name)\" already exists.")
             case .cannotDeleteDefaultProfile: return String(localized: "The default profile cannot be deleted.")
             case .cannotDeleteLastProfile: return String(localized: "At least one profile must remain.")
-            case .blocklistNotFound(let id): return String(localized: "Blocklist `\(id.uuidString)` was not found.")
-            case .blocklistAlreadyExists(let name): return String(localized: "Blocklist `\(name)` already exists.")
+            case .blocklistNotFound(let id): return String(localized: "Blocklist \"\(id.uuidString)\" was not found.")
+            case .blocklistAlreadyExists(let name): return String(localized: "Blocklist \"\(name)\" already exists.")
             case .invalidBlocklistName: return String(localized: "The blocklist name cannot be empty.")
             case .invalidBlocklistURL(let reason): return String(localized: "Invalid blocklist URL: \(reason).")
             case .noValidBlocklistEntries: return String(localized: "None of those lines is a domain name.")

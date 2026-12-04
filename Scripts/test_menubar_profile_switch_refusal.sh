@@ -67,6 +67,10 @@ struct Verify {
         let (ok, message) = await activate(client, "Cafe")
         expect(!ok, "a switch to a profile that is gone was reported as done")
         expect(message?.contains("Cafe") == true, "the refusal did not carry the helper's reason: \(message ?? "nil")")
+        // The GUI shows this with Text(String), which does not render Markdown:
+        // backticks around the name would appear literally (#633).
+        expect(message == "Profile \"Cafe\" was not found.",
+               "the refusal is not plain text with the quoted name: \(message ?? "nil")")
         expect(client.errorMessage == nil,
                "the refusal also landed in errorMessage, which only the Profiles page shows")
         expect(store.activeProfileName() == before, "a refused switch changed the active profile")
@@ -110,6 +114,22 @@ struct Verify {
                "the refusal published to errorMessage was not the helper's reason: \(published ?? "nil")")
         expect(client.errorMessage?.contains("Nowhere") == true,
                "a refusal without a completion no longer reaches the Profiles page")
+
+        // Every store and validation refusal that names something is plain text.
+        let named: [String?] = [
+            RuleStore.StoreError.profileNotFound("Cafe").errorDescription,
+            RuleStore.StoreError.profileAlreadyExists("Cafe").errorDescription,
+            RuleStore.StoreError.blocklistNotFound(UUID()).errorDescription,
+            RuleStore.StoreError.blocklistAlreadyExists("Ads").errorDescription,
+            ProfileValidationError.reservedName("always").errorDescription,
+            ProfileValidationError.duplicateName("Cafe").errorDescription,
+            ProfileValidationError.missingProfile("Cafe").errorDescription,
+            ProfileValidationError.missingBlocklist(UUID()).errorDescription
+        ]
+        for text in named {
+            expect(text?.contains("`") == false, "a refusal still wraps a name in backticks: \(text ?? "nil")")
+            expect(text?.contains("\"") == true, "a refusal does not quote the name: \(text ?? "nil")")
+        }
 
         if failures.isEmpty {
             print("menu bar switch refusal: PASS")
