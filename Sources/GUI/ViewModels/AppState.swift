@@ -16,13 +16,12 @@ final class AppState: ObservableObject {
     /// is what the extension enforces and what the Network Monitor judges by.
     @Published var rules: [Rule] = []
     /// Every profile's rules, read from the helper for the Rules window and
-    /// the Profiles counts. Display only: nothing is enforced from it. Nil
-    /// until it has been read, or when the last read failed.
-    @Published private(set) var rulesInEveryProfile: [Rule]?
+    /// the Profiles counts. Display only: nothing is enforced from it.
+    @Published private(set) var rulesInEveryProfile = RulesInEveryProfile()
     /// What the Rules window lists. Rules of a profile that isn't active are
     /// shown as not in force; showing only `rules` left every other profile
     /// looking empty.
-    var displayedRules: [Rule] { rulesInEveryProfile ?? rules }
+    var displayedRules: [Rule] { rulesInEveryProfile.displayed(inForce: rules) }
     @Published var profiles: [Profile] = []
     /// The profile the helper says is active, mirrored here so the views that
     /// already observe AppState redraw when it changes.
@@ -191,7 +190,6 @@ final class AppState: ObservableObject {
     /// The last snapshot failure written to the log. The ping retries every
     /// few seconds, and the same failure is logged once, not on every retry.
     private var lastSnapshotFailure: String?
-    private var everyProfileRequestSequence = 0
     private var lastEveryProfileFailure: String?
     /// Prepared by the helper from retained Insights history. This cache is
     /// memory-only on the alert path; an unavailable or stale classifier asks.
@@ -507,18 +505,8 @@ final class AppState: ObservableObject {
                 changed = true
             }
             if changed { self.rules = updated }
-            if var every = self.rulesInEveryProfile {
-                var everyChanged = false
-                for index in every.indices {
-                    guard let latest = stored[every[index].id],
-                          latest.hitCount != every[index].hitCount || latest.lastUsedAt != every[index].lastUsedAt
-                    else { continue }
-                    every[index].hitCount = latest.hitCount
-                    every[index].lastUsedAt = latest.lastUsedAt
-                    everyChanged = true
-                }
-                if everyChanged { self.rulesInEveryProfile = every }
-            }
+            var every = self.rulesInEveryProfile
+            if every.applyUsage(stored) { self.rulesInEveryProfile = every }
         }
     }
 
@@ -571,12 +559,13 @@ final class AppState: ObservableObject {
     /// the policy in force rather than keeping a list that may be stale; only
     /// the newest request may publish.
     private func refreshRulesInEveryProfile() {
-        everyProfileRequestSequence &+= 1
-        let request = everyProfileRequestSequence
+        let request = rulesInEveryProfile.beginRead()
         helper.allRulesInEveryProfile { [weak self] every, error in
-            guard let self, request == self.everyProfileRequestSequence else { return }
-            guard let every else {
-                self.rulesInEveryProfile = nil
+            guard let self else { return }
+            var reads = self.rulesInEveryProfile
+            guard reads.finishRead(request, with: every) else { return }
+            self.rulesInEveryProfile = reads
+            guard every != nil else {
                 if let error, error != self.lastEveryProfileFailure {
                     self.lastEveryProfileFailure = error
                     self.appendLog(level: "error", message: error)
@@ -584,8 +573,14 @@ final class AppState: ObservableObject {
                 return
             }
             self.lastEveryProfileFailure = nil
-            self.rulesInEveryProfile = every
         }
+    }
+
+    /// Demo mode has no helper to read every profile's rules from.
+    func adoptDemoRulesInEveryProfile(_ every: [Rule]) {
+        var reads = rulesInEveryProfile
+        reads.finishRead(reads.beginRead(), with: every)
+        rulesInEveryProfile = reads
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {

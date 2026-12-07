@@ -1533,7 +1533,7 @@ struct RulesManagerView: View {
             }
             // The helper answers an unreadable rule table with no rules. Never
             // write that as a backup while the window shows rules.
-            guard !rules.isEmpty || state.displayedRules.isEmpty else {
+            guard !rules.isEmpty || (state.rules.isEmpty && state.displayedRules.isEmpty) else {
                 showError(String(localized: "Could not export the rules"),
                           String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
                 return
