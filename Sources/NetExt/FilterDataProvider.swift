@@ -370,8 +370,9 @@ final class FilterDataProvider: NEFilterDataProvider {
         // path read above, without another one.
         let senderToken = socketFlow.sourceProcessAuditToken ?? socketFlow.sourceAppAuditToken
         let sentByOtherProcess = senderToken != socketFlow.sourceAppAuditToken
-        let sentByResolver = conn.direction == .outgoing
-            && (sentByOtherProcess || conn.processPath == RuleMatcher.systemResolverPath)
+        // An incoming flow (a Bonjour answer on 5353, #431) is checked the
+        // same way: its token names the process it arrived for.
+        let sentByResolver = (sentByOtherProcess || conn.processPath == RuleMatcher.systemResolverPath)
             && systemResolverIdentity.isSystemResolver(processAuditToken: senderToken)
         let context = VerdictContext(flow: socketFlow, prepared: policy.prepared, mode: snapshot.mode,
                                      sentByResolver: sentByResolver, destinationKnown: destinationKnown,

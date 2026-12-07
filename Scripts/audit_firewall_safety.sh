@@ -245,7 +245,7 @@ verdict_body="$(swift_function_body "$RULE_MATCHER" 'func explainedDecision(for 
 # the whole Mac until someone answers (#422).
 # Only Apple's resolver at its system path gets that default, never any other
 # port-53 flow (#30): the path and the signature check must both hold.
-grep -Fq 'if sentBySystemResolver, c.direction == .outgoing { return (askFloor ? .ask : .allow, skipped, nil) }' <<<"$verdict_body" \
+grep -Fq 'if sentBySystemResolver { return (askFloor ? .ask : .allow, skipped, nil) }' <<<"$verdict_body" \
   || fail "the system resolver's default allow is missing or no longer needs both its path and its signature"
 require_text "$RULE_MATCHER" 'public static let systemResolverPath = "/usr/sbin/mDNSResponder"' \
   "the system resolver is no longer identified by its protected system path"
