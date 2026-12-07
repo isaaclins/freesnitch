@@ -1149,16 +1149,27 @@ final class FilterDataProvider: NEFilterDataProvider {
                 // live XPC update changes only this in-memory policy and never
                 // waits on disk, XPC, or another transport.
                 return status
-            case .rejectedOlder(let currentGeneration), .rejectedConflict(let currentGeneration):
+            case .rejectedOlder(let currentGeneration):
                 let status = SharedRuleBridge.SnapshotStatus.invalid(
-                    "Network extension rejected an invalid live snapshot at generation \(received.generation); current generation is \(currentGeneration). \(SharedRuleBridge.snapshotRejectionRemediation)",
+                    "Network extension rejected an older live rule snapshot (generation \(received.generation); current generation \(currentGeneration)). \(SharedRuleBridge.snapshotRejectionRemediation)",
                     generation: currentGeneration,
                     epoch: current?.epoch,
                     rejection: .olderGeneration
                 )
                 snapshotStatus = status
                 snapshotLock.unlock()
-                PSLog.error(PSLog.netext, "\(public: status.message ?? "Network extension rejected an invalid live snapshot.")")
+                PSLog.error(PSLog.netext, "\(public: status.message ?? "Network extension rejected an older live rule snapshot.")")
+                return status
+            case .rejectedConflict(let currentGeneration):
+                let status = SharedRuleBridge.SnapshotStatus.invalid(
+                    "Network extension rejected an invalid split-brain snapshot: generation \(received.generation) has different policy content than current generation \(currentGeneration). \(SharedRuleBridge.snapshotRejectionRemediation)",
+                    generation: currentGeneration,
+                    epoch: current?.epoch,
+                    rejection: .conflictingContent
+                )
+                snapshotStatus = status
+                snapshotLock.unlock()
+                PSLog.error(PSLog.netext, "\(public: status.message ?? "Network extension rejected an invalid split-brain snapshot.")")
                 return status
             case .rejectedOlderSession(let currentEpoch):
                 let status = SharedRuleBridge.SnapshotStatus.invalid(

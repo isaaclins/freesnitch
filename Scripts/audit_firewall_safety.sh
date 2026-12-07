@@ -1630,6 +1630,17 @@ grep -Fq 'authority == .sameSession' <<<"$lower_generation_block" \
   || fail "the extension's lower-generation rejection is not scoped to one helper session, so a restarted helper is locked out until a reboot"
 grep -Fq 'rejection: .conflictingContent' <<<"$filter_body" \
   || fail "the extension no longer reports the equal-generation split-brain rejection"
+gate_case() {
+  awk -v start="$1" 'index($0, start) { on = 1 } on { print } on && /return status/ { exit }' <<<"$filter_body"
+}
+gate_conflict_case="$(gate_case 'case .rejectedConflict(')"
+gate_older_case="$(gate_case 'case .rejectedOlder(')"
+[[ -n "$gate_conflict_case" && -n "$gate_older_case" ]] \
+  || fail "the extension does not handle the live snapshot gate's older and conflict rejections separately"
+grep -Fq 'rejection: .conflictingContent' <<<"$gate_conflict_case" \
+  || fail "the live snapshot gate's same-generation conflict is not reported as conflicting content"
+grep -Fq 'rejection: .olderGeneration' <<<"$gate_older_case" \
+  || fail "the live snapshot gate's older-generation rejection is not reported as an older generation"
 
 # No rejection may be a state that only a reboot clears. Every ordering refusal
 # carries the remediation, and the app acts on it by restarting the filter
