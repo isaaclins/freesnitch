@@ -85,12 +85,14 @@ struct InsightsView: View {
 
             // Both words stay whole: a squeezed bar broke "Record history"
             // into "Rec / ord his- / tory" and cut "Delete History…" short.
-            // Where the labels don't fit, the switch and the button fall back
-            // to no label and an icon, with their names kept for VoiceOver
-            // and the tooltip, instead of pushing the window wider (#443).
+            // Where the labels don't fit, Delete History falls back to an
+            // icon first and the switch drops its label only after that, with
+            // their names kept for VoiceOver and the tooltip, instead of
+            // pushing the window wider (#443).
             ViewThatFits(in: .horizontal) {
-                trailingControls(compact: false)
-                trailingControls(compact: true)
+                trailingControls(iconDelete: false, labelledSwitch: true)
+                trailingControls(iconDelete: true, labelledSwitch: true)
+                trailingControls(iconDelete: true, labelledSwitch: false)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -114,9 +116,9 @@ struct InsightsView: View {
                   : Text("Record connection history. Rules and blocking are unaffected."))
     }
 
-    /// The controls that scope what the section shows. `compact` drops the
-    /// switch's label and turns Delete History into an icon.
-    private func trailingControls(compact: Bool) -> some View {
+    /// The controls that scope what the section shows, with Delete History as
+    /// a button or an icon and the switch with or without its label.
+    private func trailingControls(iconDelete: Bool, labelledSwitch: Bool) -> some View {
         HStack(spacing: 10) {
             Picker("Range", selection: $model.range) {
                 ForEach(InsightsRange.allCases) { range in
@@ -128,10 +130,10 @@ struct InsightsView: View {
             .fixedSize()
             .onChange(of: model.range) { _ in model.reload() }
 
-            if compact {
-                recordToggle.labelsHidden()
-            } else {
+            if labelledSwitch {
                 recordToggle.fixedSize()
+            } else {
+                recordToggle.labelsHidden()
             }
 
             // The domains each app reached in this range, for an inventory or a
@@ -148,12 +150,17 @@ struct InsightsView: View {
             .help("Export the domains each app reached in this range")
             .accessibilityLabel("Export domains")
             // Every app is one more helper query, so a long range can take a
-            // moment: say it is working instead of only greying out. Beside
-            // the menu, not in its label, which macOS draws as a static image.
-            if model.isExporting {
-                ProgressView()
-                    .controlSize(.small)
-                    .help("Collecting the domains for the export")
+            // moment: say it is working instead of only greying out. Over the
+            // menu, not in its label, which macOS draws as a static image, and
+            // not beside it, where it would widen the bar mid-export and could
+            // tip it into its icon-only form and back (#443).
+            .opacity(model.isExporting ? 0 : 1)
+            .overlay {
+                if model.isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .help("Collecting the domains for the export")
+                }
             }
 
             Button {
@@ -186,14 +193,14 @@ struct InsightsView: View {
                 .padding(14)
             }
 
-            if compact {
+            if iconDelete {
                 Button(role: .destructive) {
                     model.confirmingPurge = true
                 } label: {
                     Image(systemName: "trash")
                 }
                 .help("Delete History…")
-                .accessibilityLabel("Delete History…")
+                .accessibilityLabel("Delete History")
             } else {
                 Button("Delete History…", role: .destructive) {
                     model.confirmingPurge = true
