@@ -220,10 +220,8 @@ struct ConnectionAlertView: View {
         }
         .padding(20)
         .frame(width: 440)
-        .onChange(of: alert.id) { _ in
-            holdAnswersBriefly()
-            announce()
-        }
+        .onChange(of: alert.id) { _ in holdAnswersBriefly() }
+        .onChange(of: alert.id) { _ in announce() }
         .onAppear { announce() }
     }
 
