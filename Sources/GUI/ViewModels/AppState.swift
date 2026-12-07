@@ -17,11 +17,15 @@ final class AppState: ObservableObject {
     @Published var rules: [Rule] = []
     /// Every profile's rules, read from the helper for the Rules window and
     /// the Profiles counts. Display only: nothing is enforced from it.
-    @Published private(set) var rulesInEveryProfile = RulesInEveryProfile()
+    /// Nil until a read has succeeded, or when the newest read failed.
+    @Published private(set) var rulesInEveryProfile: [Rule]?
+    /// The reads behind `rulesInEveryProfile`. Not published, so starting a
+    /// read on every policy sync redraws nothing.
+    private var everyProfileReads = RulesInEveryProfile()
     /// What the Rules window lists. Rules of a profile that isn't active are
     /// shown as not in force; showing only `rules` left every other profile
     /// looking empty.
-    var displayedRules: [Rule] { rulesInEveryProfile.displayed(inForce: rules) }
+    var displayedRules: [Rule] { everyProfileReads.displayed(inForce: rules) }
     @Published var profiles: [Profile] = []
     /// The profile the helper says is active, mirrored here so the views that
     /// already observe AppState redraw when it changes.
@@ -505,8 +509,9 @@ final class AppState: ObservableObject {
                 changed = true
             }
             if changed { self.rules = updated }
-            var every = self.rulesInEveryProfile
-            if every.applyUsage(stored) { self.rulesInEveryProfile = every }
+            if self.everyProfileReads.applyUsage(stored) {
+                self.rulesInEveryProfile = self.everyProfileReads.rules
+            }
         }
     }
 
@@ -559,12 +564,10 @@ final class AppState: ObservableObject {
     /// the policy in force rather than keeping a list that may be stale; only
     /// the newest request may publish.
     private func refreshRulesInEveryProfile() {
-        let request = rulesInEveryProfile.beginRead()
+        let request = everyProfileReads.beginRead()
         helper.allRulesInEveryProfile { [weak self] every, error in
-            guard let self else { return }
-            var reads = self.rulesInEveryProfile
-            guard reads.finishRead(request, with: every) else { return }
-            self.rulesInEveryProfile = reads
+            guard let self, self.everyProfileReads.finishRead(request, with: every) else { return }
+            self.rulesInEveryProfile = self.everyProfileReads.rules
             guard every != nil else {
                 if let error, error != self.lastEveryProfileFailure {
                     self.lastEveryProfileFailure = error
@@ -578,9 +581,8 @@ final class AppState: ObservableObject {
 
     /// Demo mode has no helper to read every profile's rules from.
     func adoptDemoRulesInEveryProfile(_ every: [Rule]) {
-        var reads = rulesInEveryProfile
-        reads.finishRead(reads.beginRead(), with: every)
-        rulesInEveryProfile = reads
+        everyProfileReads.finishRead(everyProfileReads.beginRead(), with: every)
+        rulesInEveryProfile = everyProfileReads.rules
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {

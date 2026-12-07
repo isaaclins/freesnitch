@@ -99,7 +99,7 @@ grep -v '^\s*///' "$RULES_MANAGER" | grep -Fv 'state.rules.isEmpty && state.disp
 grep -q 'state\.rules\.filter' "$PROFILES" && fail "ProfilesSettings counts rules from state.rules"
 grep -Fq 'var rules = state.displayedRules' "$RULES_MANAGER" || fail "the Rules window does not list displayedRules"
 grep -Fq 'state.displayedRules.filter { $0.profile == profile.name' "$PROFILES" || fail "ProfilesSettings does not count displayedRules"
-grep -Fq 'rulesInEveryProfile.displayed(inForce: rules)' "$APP_STATE" || fail "displayedRules does not fall back to the policy in force"
+grep -Fq 'everyProfileReads.displayed(inForce: rules)' "$APP_STATE" || fail "displayedRules does not fall back to the policy in force"
 # Every authoritative snapshot also refreshes the display list.
 awk '/func syncSharedRules/{f=1} f&&/self\.rules = snapshot\.rules/{r=1} f&&r&&/self\.refreshRulesInEveryProfile\(\)/{ok=1; exit} f&&/^    }$/{exit} END{exit !ok}' "$APP_STATE" \
   || fail "the every-profile list is not refreshed with the policy"
