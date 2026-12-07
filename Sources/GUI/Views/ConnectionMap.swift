@@ -76,6 +76,12 @@ struct ConnectionMapPane: View {
                 Annotation(node.title, coordinate: node.point.coordinate) {
                     NodePin(node: node, isSelected: selectedNode?.id == node.id)
                         .help("\(node.title): \(node.connectionCount) connections")
+                        // One spoken name per pin, the same words as the
+                        // Locations menu. Some pins exposed only a tooltip.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(node.title): \(node.connectionCount) connections")
+                        // The pin's second line ("3 locations", a country) too.
+                        .accessibilityValue(node.detail ?? "")
                 }
                 // The pin draws its own label, with the connection count and a
                 // material behind it. MapKit draws the title underneath as
@@ -147,7 +153,9 @@ struct ConnectionMapPane: View {
             // choosing a place rings its pin and opens its card (#138).
             if !model.result.nodes.isEmpty {
                 Menu("Locations") {
-                    ForEach(model.result.nodes.prefix(15)) { node in
+                    // Every place that has a pin, so the list says the same as
+                    // the map to someone who cannot see it (#394).
+                    ForEach(model.result.nodes) { node in
                         Button {
                             selectedNode = node
                         } label: {
@@ -178,7 +186,10 @@ struct ConnectionMapPane: View {
                  ? "Location Services is on, in Settings under Map."
                  : "Location Services is off. Turn it on in Settings under Map.")
         } label: {
-            Image(systemName: "house.circle.fill")
+            // A named label shown as its icon only: the symbol's own name
+            // ("House In A Filled Circle") said nothing about the menu (#638).
+            Label("Locations and your Mac", systemImage: "house.circle.fill")
+                .labelStyle(.iconOnly)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
         }

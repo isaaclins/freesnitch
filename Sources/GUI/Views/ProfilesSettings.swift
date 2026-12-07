@@ -351,6 +351,7 @@ struct ProfilesSettingsView: View {
                         .toggleStyle(.checkbox)
                         .labelsHidden()
                         .disabled(!profileClient.isAvailable)
+                        .accessibilityLabel(Text(verbatim: blocklist.name))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(blocklist.name).lineLimit(1)
                             Text(blocklist.url.isEmpty ? String(localized: "Typed by you") : blocklist.url)

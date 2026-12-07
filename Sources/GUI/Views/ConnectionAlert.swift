@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct ConnectionAlertView: View {
     @EnvironmentObject var state: AppState
@@ -120,6 +121,9 @@ struct ConnectionAlertView: View {
                 // sitting next to the text as a thumbnail.
                 appIcon
                     .frame(width: 128, height: 128)
+                    // The app's name is the next thing read; the picture adds
+                    // nothing spoken but a symbol name.
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(processName)
                         .font(.title.weight(.semibold))
@@ -217,6 +221,20 @@ struct ConnectionAlertView: View {
         .padding(20)
         .frame(width: 440)
         .onChange(of: alert.id) { _ in holdAnswersBriefly() }
+        // On appear and on every new question, with that question's words:
+        // an onChange action here still saw the previous alert, so the next
+        // question was announced with the last one's host.
+        .task(id: alert.id) { announce() }
+    }
+
+    /// Says the question out loud when it appears or is replaced by the next
+    /// one. The panel takes focus, but macOS may keep another app in front,
+    /// and then VoiceOver would not notice a new window at all.
+    private func announce() {
+        let text = String(localized: "\(processName) wants to connect to \(destination)")
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// Only the latest change turns the buttons back on.
