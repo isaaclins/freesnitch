@@ -98,12 +98,45 @@ struct Verify {
         check("a DNS server typed in System Settings wins over the network's", underTS == ["127.0.0.1"])
         check("Tailscale over 127.0.0.1 passes lookups on to FreeSnitch",
               VPNStatus.forwardsToProxy(VPNStatus.connectedVPNs(in: onProxy), networkResolvers: underTS))
-        let viaTS = VPNStatus.dnsSummary(VPNStatus.connectedVPNs(in: onProxy), routesThroughProxy: false, networkResolvers: underTS) ?? ""
-        check("the DNS line says only tailnet names bypass FreeSnitch",
+        let tsOnProxy = VPNStatus.connectedVPNs(in: onProxy)
+        let viaTS = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: true) ?? ""
+        check("with lookups arriving, the DNS line says only tailnet names bypass FreeSnitch",
               viaTS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53). It answers names in your tailnet itself")
-                && viaTS.contains("Only tailnet names bypass FreeSnitch."))
+                && viaTS.contains("which is receiving them") && viaTS.contains("Only tailnet names bypass FreeSnitch."))
         check("and no longer says blocking doesn't apply at all", !viaTS.contains("don't apply while it is connected"))
-        check("it names the one tailnet setting that still sends everything elsewhere", viaTS.contains("override local DNS"))
+        let notArriving = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: false) ?? ""
+        check("with no lookups arriving, nothing is claimed as protected",
+              !notArriving.contains("Only tailnet names") && notArriving.contains("no lookups have reached it")
+                && notArriving.contains("doesn't apply"))
+        check("and it names what sends them elsewhere", notArriving.contains("exit node") && notArriving.contains("Override DNS servers"))
+        check("a second, outside resolver next to FreeSnitch is not passing lookups to it",
+              !VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "1.1.1.1"]))
+        check("so the old line stays for it",
+              VPNStatus.dnsSummary(ts, routesThroughProxy: false, networkResolvers: ["127.0.0.1", "1.1.1.1"], lookupsArrive: true) == tsDNS)
+        check("127.0.0.1 and ::1 together are both FreeSnitch",
+              VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "::1"]))
+        check("no network DNS servers claim nothing", !VPNStatus.forwardsToProxy(ts, networkResolvers: []))
+
+        // 2d. Arrivals come from the proxy's running lookup count.
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        var arrivals = DNSLookupArrivals()
+        check("nothing seen before the first count", !arrivals.arrivedRecently(at: t0))
+        arrivals.record(count: 40, at: t0)
+        check("a first count is only a baseline", !arrivals.arrivedRecently(at: t0))
+        arrivals.record(count: 40, at: t0 + 3)
+        check("the same count is no arrival", !arrivals.arrivedRecently(at: t0 + 3))
+        arrivals.record(count: 41, at: t0 + 6)
+        check("a higher count is an arrival", arrivals.arrivedRecently(at: t0 + 6))
+        check("which still counts two minutes later", arrivals.arrivedRecently(at: t0 + 6 + DNSLookupArrivals.window))
+        check("but not after that", !arrivals.arrivedRecently(at: t0 + 7 + DNSLookupArrivals.window))
+        arrivals.record(count: 2, at: t0 + 400)
+        check("a restarted proxy's lower count is no arrival", !arrivals.arrivedRecently(at: t0 + 400))
+        arrivals.record(count: 3, at: t0 + 403)
+        check("counting from the new baseline", arrivals.arrivedRecently(at: t0 + 403))
+        arrivals.record(count: nil, at: t0 + 406)
+        check("an older helper without a count forgets the arrivals", !arrivals.arrivedRecently(at: t0 + 406))
+        arrivals.record(count: 5, at: t0 + 409)
+        check("and starts again from a baseline", !arrivals.arrivedRecently(at: t0 + 409))
         check("::1 reaches the proxy too",
               VPNStatus.forwardsToProxy(ts, networkResolvers: ["::1"]))
         check("127.0.0.2 does not: the proxy answers on 127.0.0.1 and ::1 only",

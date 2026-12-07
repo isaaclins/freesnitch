@@ -279,10 +279,17 @@ struct SettingsView: View {
         systemResolvers.contains(where: DNSProxyAddress.reachesProxy)
     }
 
-    /// Tailscale takes every lookup but passes the ones outside the tailnet
-    /// on to the network's DNS server, which is the proxy (#437).
+    /// Tailscale takes every lookup and its settings say it passes the ones
+    /// outside the tailnet on to the network's DNS server, the proxy (#437).
     private var reachesProxyThroughVPN: Bool {
         VPNStatus.forwardsToProxy(network.vpns, networkResolvers: network.networkResolvers)
+    }
+
+    /// Lookups have reached the proxy lately: the proof the setting above
+    /// works, which no setting can give (an exit node or the tailnet's own
+    /// DNS servers send them elsewhere).
+    private var lookupsArrive: Bool {
+        DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: Date())
     }
 
     /// A DNS server set to one of this Mac's own network addresses. Before
@@ -309,7 +316,9 @@ struct SettingsView: View {
         return result
     }
 
-    /// Lookups reach the proxy, directly or passed on by Tailscale.
+    /// Lookups reach the proxy, directly or passed on by Tailscale. For the
+    /// Network Settings button only: pointed at this Mac with the proxy off,
+    /// Tailscale's lookups outside the tailnet fail too.
     private var usesProxy: Bool { routesThroughProxy || reachesProxyThroughVPN }
 
     private var dnsUsage: (status: String, detail: String) {
@@ -347,12 +356,13 @@ struct SettingsView: View {
         // so the general advice below would send the user to a setting that
         // changes nothing while it is connected (#424).
         let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy,
-                                          networkResolvers: network.networkResolvers)
+                                          networkResolvers: network.networkResolvers,
+                                          lookupsArrive: lookupsArrive)
         if routesThroughProxy {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
-        if let vpnDNS, reachesProxyThroughVPN {
+        if let vpnDNS, reachesProxyThroughVPN, lookupsArrive {
             return (String(localized: "Yes, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A

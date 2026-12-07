@@ -858,6 +858,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         let dnsState = dns.listenerState
         // One snapshot, so "active" and "only leftover" can't disagree (#510).
         let pfState = pf.reportedState
+        let dnsStats = dns.statistics
         let s = HelperStatus(
             version: Self.runningVersion,
             running: netmon.isRunning,
@@ -866,7 +867,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dnsProxyActive: dnsState.running,
             dnsProxyPort: Int(dns.port),
             activeRules: policy.ruleCount,
-            blockedToday: dns.statistics.blocked,
+            blockedToday: dnsStats.blocked,
             mode: policy.mode,
             policyGeneration: policy.generation,
             installedVersion: Self.installedVersion,
@@ -876,7 +877,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             monitorSourceFailures: netmon.sourceFailures,
             pfctlLeftover: pfState.onlyLeftover ? true : nil,
             pfAnchorAttached: pf.isAnchorAttached,
-            answersRefreshOutcome: true
+            answersRefreshOutcome: true,
+            dnsQueries: dnsStats.queries
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }

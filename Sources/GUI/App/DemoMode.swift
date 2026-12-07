@@ -53,6 +53,13 @@ enum DemoMode {
         return servers.isEmpty ? nil : servers
     }
 
+    /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
+    /// arriving, for reviewing what Settings says when Tailscale should pass
+    /// lookups on to FreeSnitch but doesn't (#437). Without it they arrive.
+    static var lookupsArrive: Bool {
+        isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_NO_LOOKUPS"] != "1"
+    }
+
     /// `FREESNITCH_DEMO_REFUSE_LIST_EDITS=1`: taking a name off a list is
     /// refused the way the helper refuses it once the list holds as many hand
     /// edits as it can keep, for reviewing what the Rules page says (#221).

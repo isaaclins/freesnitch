@@ -207,19 +207,34 @@ public enum VPNStatus {
     /// DNS server (`networkResolvers`) is the proxy (#437). Tailscale's
     /// resolver forwards to the DNS servers the Mac had before it, loopback
     /// included, unless the tailnet's admin console overrides local DNS.
+    ///
+    /// Every one of the network's servers must be the proxy: Tailscale asks
+    /// all of them and takes the first answer, so a second, outside resolver
+    /// would answer names FreeSnitch blocks.
+    ///
+    /// This is only what the settings say. Whether lookups really arrive is
+    /// told by `DNSLookupArrivals`: a tailnet whose admin console overrides
+    /// local DNS, or an exit node, sends them elsewhere with the same
+    /// settings.
     public static func forwardsToProxy(_ vpns: [ActiveVPN], networkResolvers: [String]) -> Bool {
-        guard let owner = dnsOwner(vpns), isTailscale(owner) else { return false }
-        return networkResolvers.contains(where: DNSProxyAddress.reachesProxy)
+        guard let owner = dnsOwner(vpns), isTailscale(owner), !networkResolvers.isEmpty else { return false }
+        return networkResolvers.allSatisfy(DNSProxyAddress.reachesProxy)
     }
 
     /// What the connected VPNs mean for FreeSnitch's DNS protection, or nil
     /// when no VPN handles any lookups. `routesThroughProxy` is whether the
     /// Mac's lookups reach FreeSnitch's DNS proxy right now; `networkResolvers`
     /// are the DNS servers of the network underneath the VPN.
-    public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool, networkResolvers: [String] = []) -> String? {
+    /// `lookupsArrive` is whether the proxy has received lookups lately, the
+    /// proof that Tailscale really passes them on.
+    public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool, networkResolvers: [String] = [],
+                                  lookupsArrive: Bool = false) -> String? {
         if let owner = dnsOwner(vpns), !routesThroughProxy, forwardsToProxy(vpns, networkResolvers: networkResolvers) {
             let servers = owner.dnsServers.joined(separator: ", ")
-            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and passes every other lookup on to this Mac's DNS server, FreeSnitch, so blocking and the upstream still apply to those. Only tailnet names bypass FreeSnitch. If your tailnet's DNS settings override local DNS, Tailscale sends lookups to those servers instead and FreeSnitch's DNS doesn't apply.")
+            if lookupsArrive {
+                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and passes every other lookup on to this Mac's DNS server, FreeSnitch, which is receiving them, so blocking and the upstream still apply. Only tailnet names bypass FreeSnitch.")
+            }
+            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. In the Tailscale admin console, Override DNS servers decides this.")
         }
         if let owner = dnsOwner(vpns), !routesThroughProxy {
             let servers = owner.dnsServers.joined(separator: ", ")
@@ -247,5 +262,32 @@ public enum VPNStatus {
     /// 100.100.100.100.
     public static func isTailscale(_ vpn: ActiveVPN) -> Bool {
         vpn.name?.lowercased().contains("tailscale") == true || vpn.dnsServers.contains("100.100.100.100")
+    }
+}
+
+/// Whether lookups have reached the DNS proxy lately, from the running count
+/// the helper reports with every status (#437). The settings only say where
+/// Tailscale should send lookups; this is the proof that it does.
+public struct DNSLookupArrivals: Equatable, Sendable {
+    /// How long one arrival counts as "lately".
+    public static let window: TimeInterval = 120
+
+    private var lastCount: Int?
+    public private(set) var lastArrival: Date?
+
+    public init() {}
+
+    /// Takes the count from one status. A count that went up means lookups
+    /// arrived since the previous status. A lower count is a restarted proxy
+    /// and only becomes the new baseline; nil (an older helper) forgets it.
+    public mutating func record(count: Int?, at now: Date) {
+        guard let count else { lastCount = nil; lastArrival = nil; return }
+        if let lastCount, count > lastCount { lastArrival = now }
+        lastCount = count
+    }
+
+    public func arrivedRecently(at now: Date) -> Bool {
+        guard let lastArrival else { return false }
+        return now.timeIntervalSince(lastArrival) <= Self.window
     }
 }
