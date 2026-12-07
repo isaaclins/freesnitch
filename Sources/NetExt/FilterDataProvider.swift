@@ -821,7 +821,9 @@ final class FilterDataProvider: NEFilterDataProvider {
     }
 
     private func isLoopback(_ ip: String) -> Bool {
-        ip.hasPrefix("127.") || ip == "::1" || ip == "localhost"
+        // The same check the address feeds use, so ::ffff:127.0.0.1 is
+        // loopback here too (#636).
+        IPBlocklistPolicy.isLoopback(ip)
     }
 
     /// DHCP and DHCPv6 remain exempt for every policy state, as they are in

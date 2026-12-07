@@ -266,6 +266,19 @@ struct IPBlocklistHarness {
                       "IPv6 loopback must never be blocked by a feed")
         checks.expect(policy.verdict(remoteIP: "0:0:0:0:0:0:0:1", remotePort: 443, isOwnTraffic: false) == .exemptLoopback,
                       "expanded IPv6 loopback must never be blocked by a feed")
+        // An IPv4-mapped loopback address is loopback in every spelling, and
+        // only 127.0.0.0/8 maps to it (#636).
+        for mapped in ["::ffff:127.0.0.1", "::ffff:127.255.255.254", "::ffff:7f00:1", "0:0:0:0:0:ffff:127.0.0.1",
+                       "::FFFF:127.1.2.3", "::ffff:127.0.0.1%lo0"] {
+            checks.expect(IPBlocklistPolicy.isLoopback(mapped), "\(mapped) must be loopback")
+            checks.expect(policy.verdict(remoteIP: mapped, remotePort: 443, isOwnTraffic: false) == .exemptLoopback,
+                          "\(mapped) must never be blocked by a feed")
+        }
+        for notLoopback in ["::ffff:128.0.0.1", "::ffff:126.255.255.255", "::ffff:203.0.113.9", "::127.0.0.1",
+                            "::2", "::ffff:0:127.0.0.1", "1::ffff:127.0.0.1", "localhost.example", "127.0.0.1.example"] {
+            checks.expect(!IPBlocklistPolicy.isLoopback(notLoopback), "\(notLoopback) must not be loopback")
+        }
+        checks.expect(IPBlocklistPolicy.isLoopback("localhost"), "localhost must stay loopback")
         for dnsOrDHCPPort in [53, 67, 68, 546, 547] {
             checks.expect(policy.verdict(remoteIP: "203.0.113.9", remotePort: dnsOrDHCPPort, isOwnTraffic: false) == .exemptInfrastructurePort,
                           "port \(dnsOrDHCPPort) carries DNS or DHCP and must never be blocked by a feed")
