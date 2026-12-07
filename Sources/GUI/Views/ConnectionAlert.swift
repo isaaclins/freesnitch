@@ -221,8 +221,10 @@ struct ConnectionAlertView: View {
         .padding(20)
         .frame(width: 440)
         .onChange(of: alert.id) { _ in holdAnswersBriefly() }
-        .onChange(of: alert.id) { _ in announce() }
-        .onAppear { announce() }
+        // On appear and on every new question, with that question's words:
+        // an onChange action here still saw the previous alert, so the next
+        // question was announced with the last one's host.
+        .task(id: alert.id) { announce() }
     }
 
     /// Says the question out loud when it appears or is replaced by the next

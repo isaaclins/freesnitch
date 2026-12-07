@@ -268,6 +268,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let alert = self.state.pendingAlerts.first {
                         self.state.resolveAlert(alert, allow: false, remember: true)
                     }
+                // Two questions in a row: answering the first brings up the
+                // next, the case VoiceOver has to hear again (#394).
+                case "alert-queue":
+                    self.seedDemoAlert()
+                    if var next = self.state.pendingAlerts.first?.connection {
+                        next.remoteHost = "cdn.discordapp.com"
+                        self.state.pendingAlerts.append(AppState.PendingAlert(connection: next) { _, _ in })
+                    }
                 case "alert-unsaved-next":
                     self.seedDemoUnsavedAnswer()
                     self.seedDemoAlert()

@@ -3,6 +3,10 @@
 //   FREESNITCH_DEMO=1 FREESNITCH_DEMO_WINDOW=rules <path to FreeSnitch.app>/Contents/MacOS/FreeSnitch &
 //   swift Scripts/accessibility_tree.swift <pid>          # every window's tree
 //   swift Scripts/accessibility_tree.swift <pid> tab 20   # press Tab 20 times
+//   swift Scripts/accessibility_tree.swift <pid> listen 15  # print announcements for 15 s
+//
+// FREESNITCH_DEMO_WINDOW=alert-queue shows two questions in a row: listen,
+// then press Return in the alert, and both should be announced.
 //
 // Each line is one element: role, name (title or description), value, help,
 // and the custom actions VoiceOver offers. A control VoiceOver would read
@@ -67,13 +71,29 @@ func dump(_ e: AXUIElement, depth: Int) {
 
 let args = CommandLine.arguments
 guard args.count > 1, let pid = pid_t(args[1]) else {
-    print("usage: accessibility_tree.swift <pid> [tab <count>]"); exit(2)
+    print("usage: accessibility_tree.swift <pid> [tab <count> | listen <seconds>]"); exit(2)
 }
 guard AXIsProcessTrusted() else {
     print("This terminal needs Accessibility access to read another app."); exit(1)
 }
 let app = AXUIElementCreateApplication(pid)
-if args.count > 3, args[2] == "tab", let count = Int(args[3]) {
+if args.count > 3, args[2] == "listen", let seconds = Double(args[3]) {
+    var observer: AXObserver?
+    AXObserverCreateWithInfoCallback(pid, { _, _, _, info, _ in
+        let announcement = (info as NSDictionary)[NSAccessibility.NotificationUserInfoKey.announcement.rawValue] ?? "?"
+        print(Date(), "announced:", announcement)
+        fflush(stdout)
+    }, &observer)
+    guard let observer else { print("Could not observe \(pid)."); exit(1) }
+    var result = AXError.cannotComplete
+    for _ in 0..<500 where result != .success {
+        result = AXObserverAddNotification(observer, app, NSAccessibility.Notification.announcementRequested.rawValue as CFString, nil)
+        if result != .success { usleep(10_000) }
+    }
+    guard result == .success else { print("Could not listen to \(pid): \(result.rawValue)"); exit(1) }
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
+    CFRunLoopRunInMode(.defaultMode, seconds, false)
+} else if args.count > 3, args[2] == "tab", let count = Int(args[3]) {
     NSRunningApplication(processIdentifier: pid)?.activate()
     usleep(500_000)
     for step in 0..<count {

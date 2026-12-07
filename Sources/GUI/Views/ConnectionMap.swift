@@ -80,6 +80,8 @@ struct ConnectionMapPane: View {
                         // Locations menu. Some pins exposed only a tooltip.
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(node.title): \(node.connectionCount) connections")
+                        // The pin's second line ("3 locations", a country) too.
+                        .accessibilityValue(node.detail ?? "")
                 }
                 // The pin draws its own label, with the connection count and a
                 // material behind it. MapKit draws the title underneath as

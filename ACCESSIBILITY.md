@@ -45,12 +45,12 @@ FreeSnitch uses system colours and fonts, so it follows Light and Dark appearanc
 
 ## How this was checked
 
-On 3 December 2026, on macOS 27.0.1, I went through every page (Network Monitor, Rules, Insights, Profiles, Settings), the menu bar popover, a connection alert, the uninstall sheet and the blocklist editor in demo mode (`FREESNITCH_DEMO=1`, see CONTRIBUTING.md). For each screen I read the accessibility tree VoiceOver reads (every element's name, role, value and actions, printed by `Scripts/accessibility_tree.swift`) and drove it with the keyboard only: Tab and Shift-Tab, Command-1 to Command-5, Command-F, Return and Escape. The barriers found were fixed in [#394](https://github.com/isaaclins/freesnitch/issues/394):
+On 3 December 2026, on macOS 27.0.1, I went through every page (Network Monitor, Rules, Insights, Profiles, Settings), the menu bar popover, a connection alert, the uninstall sheet and the blocklist editor in demo mode (`FREESNITCH_DEMO=1`, see CONTRIBUTING.md). For each screen I read the accessibility tree VoiceOver reads (every element's name, role, value and actions, printed by `Scripts/accessibility_tree.swift`) and drove it with the keyboard only: Tab and Shift-Tab, Command-1 to Command-5, Command-F, Return and Escape. The barriers found during [#394](https://github.com/isaaclins/freesnitch/issues/394) were fixed in [#682](https://github.com/isaaclins/freesnitch/pull/682):
 
 - On the Rules page, the add, import and export buttons were all read as "Rules", and the add-list and refresh buttons as "Categories".
 - Blocklist checkboxes on Rules and Profiles had no name.
 - The map's house button was read as "House In A Filled Circle" ([#638](https://github.com/isaaclins/freesnitch/issues/638)), and its Locations list stopped at 15 places while the map can show more.
-- A connection alert had no window name and was not announced when it appeared.
+- A connection alert had no window name and was not announced when it appeared. Now both the first question and the next one after it are announced, checked by listening for the app's announcements with Finder in front (`Scripts/accessibility_tree.swift <pid> listen`, `FREESNITCH_DEMO_WINDOW=alert-queue`).
 - The blocklist editor's URL field was named by its example address.
 - Decorative icons were read by their symbol names.
 
