@@ -113,7 +113,8 @@ final class BlocklistManager: @unchecked Sendable {
     /// Downloads the domain lists and the address feeds side by side. This is
     /// what "Refresh Lists", `freesnitch blocklists refresh` and a profile's
     /// blocklist change all mean: both kinds of list (#491). The answer is the
-    /// domain lists' result; a feed's failure is shown on the feed itself.
+    /// domain lists' result plus whether the feed settings were saved (#628);
+    /// a feed's download failure is shown on the feed itself.
     @discardableResult
     func refreshAll() async -> DomainRefreshResult {
         let done = await refresh(domains: true, feeds: true)
@@ -188,14 +189,8 @@ final class BlocklistManager: @unchecked Sendable {
         var failureMessage: String? {
             guard !isComplete else { return nil }
             var parts: [String] = []
-            if failedLists.isEmpty && unsavedLists.isEmpty {
-                return "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved."
-            }
             if !failedLists.isEmpty {
                 parts.append("Could not download \(failedLists.sorted().joined(separator: ", ")).")
-            }
-            if feedsNotSaved {
-                parts.append("The address feed settings could not be saved.")
             }
             if !unsavedLists.isEmpty {
                 let names = unsavedLists.sorted().joined(separator: ", ")
@@ -204,9 +199,14 @@ final class BlocklistManager: @unchecked Sendable {
                     : "Downloaded \(names) but could not save them.")
             }
             let count = failedLists.count + unsavedLists.count
-            parts.append(count == 1
-                ? "Its last saved entries are still blocked."
-                : "Their last saved entries are still blocked.")
+            if count > 0 {
+                parts.append(count == 1
+                    ? "Its last saved entries are still blocked."
+                    : "Their last saved entries are still blocked.")
+            }
+            if feedsNotSaved {
+                parts.append("The address feed settings could not be saved, so after a restart the feeds come back as they were last saved.")
+            }
             return parts.joined(separator: " ")
         }
     }
@@ -544,13 +544,6 @@ final class BlocklistManager: @unchecked Sendable {
         await downloadIPFeeds().published
     }
 
-    /// Like `refreshIPBlocklists`, and also says whether the feed settings
-    /// were saved, so a caller does not report an unsaved refresh as clean (#628).
-    func refreshIPBlocklistsReportingSave() async -> (published: Bool, saved: Bool) {
-        let done = await downloadIPFeeds()
-        return (done.published, done.saved)
-    }
-
     /// The feed download itself. Besides whether its result was published, it
     /// says whether every enabled feed could be read, which the download
     /// schedule backs off on (#491) even when a toggle overtook it.
@@ -723,16 +716,16 @@ final class BlocklistManager: @unchecked Sendable {
             ipFeedsCache = feeds
             ipLastGoodDownload = lastGood
             ipPublishedGeneration = generation
-            // The schedule follows the result that is enforced, whichever
-            // path downloaded it: a toggle's download that failed brings the
-            // retry forward to an hour, and an older clean download dropped
-            // here cannot push it back out to a day (#491).
             return (feeds, copiesToSave)
         }
         guard let published else { return (false, true) }
         let saved = storeIPFeeds(published.feeds)
-        // Recorded once the save is known: feed settings that could not be
-        // saved are retried after an hour, like a failed download (#628).
+        // The schedule follows the result that is enforced, whichever path
+        // downloaded it: a toggle's download that failed brings the retry
+        // forward to an hour, and an older clean download dropped above
+        // cannot push it back out to a day (#491). It is recorded once the
+        // save is known, so feed settings that could not be saved are retried
+        // after an hour like a failed download (#628).
         queue.sync { feedSchedule.record(at: finished, succeeded: allRead && saved) }
         saveIPFeedCopies(published.copiesToSave, of: published.feeds, from: lastGood)
         onIPBlocklistUpdate?(set, published.feeds)
