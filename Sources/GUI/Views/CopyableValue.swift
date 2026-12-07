@@ -17,6 +17,9 @@ struct CopyableValue: View {
     /// Copied instead of the displayed text when the two differ, for a field
     /// that is shown short but is worth copying in full.
     var copyValue: String?
+    /// Shown as the tooltip in place of "Copy <value>", for a value that
+    /// stands for something else worth seeing (a developer's team id, #406).
+    var help: String?
 
     @State private var copied = false
     @State private var hovering = false
@@ -39,7 +42,7 @@ struct CopyableValue: View {
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
-            .help(copied ? String(localized: "Copied") : String(localized: "Copy \(value)"))
+            .help(copied ? String(localized: "Copied") : help ?? String(localized: "Copy \(value)"))
             .accessibilityLabel(value)
             .accessibilityHint("Copies this value")
         }

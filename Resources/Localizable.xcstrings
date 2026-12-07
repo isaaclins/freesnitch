@@ -4827,6 +4827,16 @@
         }
       }
     },
+    "Copy Team ID" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировать ID команды"
+          }
+        }
+      }
+    },
     "Copy to Applications" : {
       "localizations" : {
         "ru" : {
