@@ -178,6 +178,11 @@ struct Verify {
         var plainInterface = base()
         plainInterface["State:/Network/Service/ABCD/IPv4"] = ["Addresses": ["10.0.0.5"], "InterfaceName": "en5"]
         check("a service on an ordinary interface is not a VPN", VPNStatus.connectedVPNs(in: plainInterface).isEmpty)
+        var uuidNamed = base()
+        uuidNamed["State:/Network/Service/4DAA5319-454E-423E-92BE-08397A803896/IPv4"] = ["Addresses": ["10.64.0.2"], "InterfaceName": "utun3"]
+        let uuidVPNs = VPNStatus.connectedVPNs(in: uuidNamed)
+        check("a nameless tunnel service with a UUID id is listed but not named by the UUID",
+              uuidVPNs.count == 1 && uuidVPNs.first?.name == nil)
         var disconnected = base()
         disconnected["State:/Network/Service/CloudflareWARP/DNS"] = ["ServerAddresses": ["127.0.2.2"]]
         check("a service with no address entry (disconnected) is not listed", VPNStatus.connectedVPNs(in: disconnected).isEmpty)

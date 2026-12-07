@@ -5,11 +5,15 @@ import Foundation
 /// Read from the system's network state rather than guessed from interface
 /// names alone: a VPN set up through macOS (Tailscale, WireGuard and the VPN
 /// apps built on Network Extension) is a network
-/// service with a `VPN` entry and, once connected, an interface. An `utun`
+/// service with a `VPN` entry and, once connected, an interface. A client
+/// that manages its own service (Cloudflare WARP) publishes no `VPN` entry
+/// and is found by a routable address on a tunnel interface. An `utun`
 /// interface on its own is not a VPN: macOS opens several for iCloud Private
 /// Relay, Back to My Mac leftovers and Continuity.
 public struct ActiveVPN: Equatable, Sendable {
-    /// The name the VPN gave its service ("Tailscale"), or nil when it set none.
+    /// The name the VPN gave its service ("Tailscale"), or, for a service
+    /// with no `VPN` entry and no name, its readable service id
+    /// ("CloudflareWARP"). Nil when neither names it.
     public let name: String?
     /// The tunnel interface, for example `utun4`.
     public let interface: String
@@ -63,9 +67,9 @@ public enum VPNStatus {
     /// Extension apps that manage their own service) publish no `VPN` entry;
     /// a service whose address entry names a tunnel interface (`utun`,
     /// `ipsec`, `ppp`) with a routable address counts too. Link-local-only
-    /// tunnels that macOS keeps for its own services do not. The VPN takes all lookups when the
-    /// global DNS configuration came from it, or when its servers are the
-    /// global servers.
+    /// tunnels that macOS keeps for its own services do not. The VPN takes
+    /// all lookups when the global DNS configuration came from it, or when
+    /// its servers are the global servers.
     public static func connectedVPNs(in store: [String: Any]) -> [ActiveVPN] {
         let globalDNS = store[globalDNSKey] as? [String: Any]
         let globalServers = Set((globalDNS?["ServerAddresses"] as? [String]) ?? [])
@@ -99,8 +103,10 @@ public enum VPNStatus {
             let sameServers = (match.isEmpty || claimsDefault) && !servers.isEmpty && !globalServers.isEmpty
                 && globalServers.isSubset(of: Set(servers))
             // A client that manages its own service often sets no name; its
-            // service id is chosen to be readable, so it names it.
-            let name = (setup?["UserDefinedName"] as? String) ?? (store["\(base)/VPN"] == nil ? serviceID : nil)
+            // service id is chosen to be readable, so it names it. A UUID id
+            // means nothing to the user, so that one stays unnamed.
+            let readableID = UUID(uuidString: serviceID) == nil ? serviceID : nil
+            let name = (setup?["UserDefinedName"] as? String) ?? (store["\(base)/VPN"] == nil ? readableID : nil)
             result.append(ActiveVPN(name: name,
                                     interface: interface,
                                     dnsServers: servers,
