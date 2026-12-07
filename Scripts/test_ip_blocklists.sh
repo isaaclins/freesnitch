@@ -1284,6 +1284,55 @@ struct IPBlocklistHarness {
             checks.expect(false, "the harness must be able to lock the store to refuse a removal")
         }
         sqlite3_close(cleanupLocker)
+
+        // Feed settings that cannot be saved are reported, not dropped
+        // silently (#628): Refresh Lists and `freesnitch blocklists refresh`
+        // (both refreshAll) say so, the feed schedule retries after an hour
+        // like a failed download, and what is enforced is still the new
+        // download. Domain lists are off here so only the feeds can fail.
+        for list in freshStore.allBlocklists() {
+            var off = list
+            off.enabled = false
+            try? freshStore.updateBlocklist(off)
+        }
+        fresh.domainListFetcher = { _ in [] }
+        let freshClock = TestClock()
+        fresh.clock = { freshClock.now }
+        let feedDownloads = DownloadCounter()
+        fresh.ipFeedFetcher = { _ in feedDownloads.bump(); return .body("198.51.100.0/24\n") }
+        let cleanRefresh = await fresh.refreshAll()
+        checks.expect(cleanRefresh.isComplete && cleanRefresh.failureMessage == nil,
+                      "a refresh whose feed settings are saved must be reported as clean")
+        fresh.ipFeedFetcher = { _ in feedDownloads.bump(); return .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        var settingsLocker: OpaquePointer?
+        if sqlite3_open(freshPath, &settingsLocker) == SQLITE_OK,
+           sqlite3_exec(settingsLocker, "BEGIN EXCLUSIVE;", nil, nil, nil) == SQLITE_OK {
+            let lockedRefresh = await fresh.refreshAll()
+            sqlite3_exec(settingsLocker, "ROLLBACK;", nil, nil, nil)
+            checks.expect(!lockedRefresh.isComplete,
+                          "a refresh whose feed settings could not be saved must not be reported as clean")
+            checks.expect(lockedRefresh.failureMessage?.contains("address feed settings could not be saved") == true,
+                          "a refresh whose feed settings could not be saved must say so: \(lockedRefresh.failureMessage ?? "nil")")
+            checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9"),
+                          "feed settings that could not be saved must not stop the download from being enforced")
+            let downloadsBefore = feedDownloads.count
+            freshClock.advance(BlocklistManager.failedRefreshRetryInterval - 60)
+            await fresh.refreshIfDue()
+            checks.expect(feedDownloads.count == downloadsBefore,
+                          "feed settings that could not be saved must not be retried in a tight loop")
+            freshClock.advance(120)
+            await fresh.refreshIfDue()
+            checks.expect(feedDownloads.count == downloadsBefore + 1,
+                          "feed settings that could not be saved must be retried after an hour, not a day")
+        } else {
+            checks.expect(false, "the harness must be able to lock the store to refuse the feed settings")
+        }
+        sqlite3_close(settingsLocker)
+        var bothFailed = BlocklistManager.DomainRefreshResult(failedLists: ["Example List"])
+        bothFailed.feedsNotSaved = true
+        checks.expect(bothFailed.failureMessage == "Could not download Example List. Its last saved entries are still blocked. "
+                        + "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved.",
+                      "a failed list and unsaved feed settings must each get their own sentence: \(bothFailed.failureMessage ?? "nil")")
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
