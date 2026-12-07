@@ -234,7 +234,7 @@ public enum VPNStatus {
             if lookupsArrive {
                 return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and passes every other lookup on to this Mac's DNS server, FreeSnitch, which is receiving them, so blocking and the upstream still apply. Only tailnet names bypass FreeSnitch.")
             }
-            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. In the Tailscale admin console, Override DNS servers decides this.")
+            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console.")
         }
         if let owner = dnsOwner(vpns), !routesThroughProxy {
             let servers = owner.dnsServers.joined(separator: ", ")

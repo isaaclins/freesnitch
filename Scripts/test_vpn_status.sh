@@ -108,7 +108,7 @@ struct Verify {
         check("with no lookups arriving, nothing is claimed as protected",
               !notArriving.contains("Only tailnet names") && notArriving.contains("no lookups have reached it")
                 && notArriving.contains("doesn't apply"))
-        check("and it names what sends them elsewhere", notArriving.contains("exit node") && notArriving.contains("Override DNS servers"))
+        check("and it names what sends them elsewhere", notArriving.contains("exit node in the Tailscale menu") && notArriving.contains("Override DNS servers in the Tailscale admin console"))
         check("a second, outside resolver next to FreeSnitch is not passing lookups to it",
               !VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "1.1.1.1"]))
         check("so the old line stays for it",
