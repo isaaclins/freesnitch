@@ -235,7 +235,7 @@ public final class ProfileCommandService: @unchecked Sendable {
         let notice = lastNotice
         lock.unlock()
         return ProfileSnapshot(
-            profiles: store.allProfiles(),
+            profiles: try store.profiles(),
             activeProfile: policy.profile.name,
             alwaysRuleCount: policy.alwaysRules.filter(\.enabled).count,
             activeProfileRuleCount: policy.activeProfileRuleCount,
