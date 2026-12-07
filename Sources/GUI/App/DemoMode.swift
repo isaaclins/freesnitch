@@ -43,6 +43,16 @@ enum DemoMode {
         return servers.isEmpty ? nil : servers
     }
 
+    /// `FREESNITCH_DEMO_NETWORK_DNS=127.0.0.1`: the DNS servers a demo reports
+    /// for the network underneath a VPN, for reviewing what Settings says when
+    /// Tailscale passes lookups on to FreeSnitch (#437). Without it a demo
+    /// shows 192.168.1.1.
+    static var sampleNetworkResolvers: [String]? {
+        guard isOn, let list = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_NETWORK_DNS"] else { return nil }
+        let servers = list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return servers.isEmpty ? nil : servers
+    }
+
     /// `FREESNITCH_DEMO_REFUSE_LIST_EDITS=1`: taking a name off a list is
     /// refused the way the helper refuses it once the list holds as many hand
     /// edits as it can keep, for reviewing what the Rules page says (#221).

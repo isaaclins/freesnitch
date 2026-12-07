@@ -279,6 +279,12 @@ struct SettingsView: View {
         systemResolvers.contains(where: DNSProxyAddress.reachesProxy)
     }
 
+    /// Tailscale takes every lookup but passes the ones outside the tailnet
+    /// on to the network's DNS server, which is the proxy (#437).
+    private var reachesProxyThroughVPN: Bool {
+        VPNStatus.forwardsToProxy(network.vpns, networkResolvers: network.networkResolvers)
+    }
+
     /// A DNS server set to one of this Mac's own network addresses. Before
     /// #205 that reached the proxy; it no longer does, so it is named here
     /// rather than reported as working.
@@ -303,6 +309,9 @@ struct SettingsView: View {
         return result
     }
 
+    /// Lookups reach the proxy, directly or passed on by Tailscale.
+    private var usesProxy: Bool { routesThroughProxy || reachesProxyThroughVPN }
+
     private var dnsUsage: (status: String, detail: String) {
         guard state.helperConnected else {
             return (String(localized: "Unknown", comment: "Whether this Mac uses the DNS proxy"), String(localized: "The helper is not connected."))
@@ -315,7 +324,7 @@ struct SettingsView: View {
         }
         // Pointed at this Mac with nothing listening, every lookup fails. That
         // is the one state here that breaks the network, so it comes first.
-        if !state.dnsProxyEnabled, routesThroughProxy {
+        if !state.dnsProxyEnabled, routesThroughProxy || reachesProxyThroughVPN {
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement on, or set the DNS server back in System Settings > Network."))
         }
@@ -337,10 +346,14 @@ struct SettingsView: View {
         // A VPN that brings its own DNS outranks the network's DNS server,
         // so the general advice below would send the user to a setting that
         // changes nothing while it is connected (#424).
-        let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy)
+        let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy,
+                                          networkResolvers: network.networkResolvers)
         if routesThroughProxy {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+        }
+        if let vpnDNS, reachesProxyThroughVPN {
+            return (String(localized: "Yes, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A
         // split-DNS one takes just its domains, so the rest still bypass
@@ -496,8 +509,8 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 // Network Settings can't take DNS back from a VPN that
                 // brings its own, so the button would lead nowhere (#424).
-                if state.dnsProxyEnabled != routesThroughProxy || (!routesThroughProxy && !ownNetworkResolvers.isEmpty),
-                   routesThroughProxy || VPNStatus.dnsOwner(network.vpns) == nil {
+                if state.dnsProxyEnabled != usesProxy || (!routesThroughProxy && !ownNetworkResolvers.isEmpty),
+                   usesProxy || VPNStatus.dnsOwner(network.vpns) == nil {
                     Button("Open Network Settings…") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension") {
                             NSWorkspace.shared.open(url)
