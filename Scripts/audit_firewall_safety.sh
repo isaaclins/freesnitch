@@ -778,6 +778,10 @@ demo_guard Sources/GUI/Views/UninstallView.swift 'func finish()' 'guard !DemoMod
   "start removing the helper, the data and the app"
 demo_guard Sources/GUI/Views/SettingsView.swift 'private func setLaunchAtLogin(' 'guard !DemoMode.isOn else' \
   "change the real app's login item"
+# #428: a demo never asks the helper for its rules, so a reviewer's real
+# rules can't replace the sample ones and no helper error is logged.
+demo_guard Sources/GUI/ViewModels/AppState.swift 'func syncSharedRules()' 'guard !DemoMode.isOn else' \
+  "ask the real helper for its rules"
 for runner in 'runPersistenceCycle()' 'runFilterRestart(done:'; do
   [[ "$(grep -cF "$runner" "$SYSTEM_EXTENSION_MANAGER")" -eq 2 ]] \
     || fail "${runner%%(*} is called from somewhere other than its turn on the preferences line"

@@ -108,5 +108,8 @@ mutate_and_expect_failure uninstall-finish-acts "$UNINSTALL" \
 mutate_and_expect_failure changes-login-item Sources/GUI/Views/SettingsView.swift \
   $'        guard !DemoMode.isOn else { return }\n        do {' \
   $'        do {'
+mutate_and_expect_failure asks-helper-for-rules Sources/GUI/ViewModels/AppState.swift \
+  $'    func syncSharedRules() {\n        guard !DemoMode.isOn else { return }' \
+  $'    func syncSharedRules() {'
 
 printf 'demo mode isolation: PASS\n'

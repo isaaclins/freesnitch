@@ -500,8 +500,10 @@ final class AppState: ObservableObject {
 
     /// Ask the helper for its authoritative mode, rules, and generation before
     /// either live delivery or boot persistence. No caller supplies policy
-    /// content to this method.
+    /// content to this method. A demo never talks to the helper, so it
+    /// shows its sample rules instead of a failed fetch (#428).
     func syncSharedRules() {
+        guard !DemoMode.isOn else { return }
         snapshotRequestSequence &+= 1
         let request = snapshotRequestSequence
         snapshotFetchInFlight = true
