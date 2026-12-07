@@ -659,7 +659,12 @@ public struct IPBlocklistPolicy: Sendable {
         if let ipv4 = address.ipv4 {
             return (0x7F00_0000...0x7FFF_FFFF).contains(ipv4)
         }
-        return address.ipv6?.upper == 0 && address.ipv6?.lower == 1
+        guard let ipv6 = address.ipv6, ipv6.upper == 0 else { return false }
+        if ipv6.lower == 1 { return true }
+        // An IPv4-mapped address (::ffff:a.b.c.d) is the IPv4 address wearing
+        // IPv6 syntax, so ::ffff:127.0.0.0/104 is loopback like 127.0.0.0/8
+        // (#636).
+        return ipv6.lower >> 32 == 0x0000_ffff && (ipv6.lower >> 24) & 0xff == 0x7f
     }
 
     /// What the UI is allowed to claim. With enforcement off the answer is
