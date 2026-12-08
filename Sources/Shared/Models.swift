@@ -488,6 +488,17 @@ public struct HelperStatus: Codable, Sendable {
     /// The GUI shows that, but must not save it as the user's choice: the next
     /// reconnect would then turn enforcement on for real (#510).
     public var enforcementIsOnlyLeftover: Bool { pfctlActive && pfctlLeftover == true && !dnsProxyActive }
+    /// The 127.0.0.1 listeners that failed while pf still holds this
+    /// helper's rules, so enforcement reads as on but the DNS proxy is not
+    /// fully running (#500). A failed `127.0.0.1` listener is the only thing
+    /// that leaves the proxy not running with failures listed: a proxy that
+    /// was stopped on purpose starts a new generation with none. Empty when
+    /// pf is not loaded, when it only holds rules left over from an earlier
+    /// helper (#510), or from helpers that predate the list.
+    public var dnsProxyLostListeners: [DNSListenerFailure] {
+        guard pfctlActive, pfctlLeftover != true, !dnsProxyActive else { return [] }
+        return dnsProxyFailedListeners ?? []
+    }
     /// Whether the running pf ruleset sends packets through FreeSnitch's
     /// anchor. False when the anchor holds the rules but pf only attaches it
     /// after the next restart (#485). Nil while enforcement is off, when it

@@ -63,5 +63,27 @@ enum EnforcementControl {
 
     static let restartCaption = String(localized: "On. IP blocklists start after you restart this Mac.")
 
+    /// Shown while pf holds the rules but the DNS proxy lost a 127.0.0.1
+    /// listener (#500). "Not fully": the listeners that still work keep
+    /// answering and filtering.
+    static let dnsProxyLostWarning = String(localized: "The DNS proxy is not fully running, so some lookups aren't filtered. Turn this off and on again to restart it.")
+
+    static let dnsProxyLostCaption = String(localized: "On, but the DNS proxy is not fully running. Turn this off and on again to restart it.")
+
+    /// Which listeners failed and why, one per line, under the warning.
+    static func dnsProxyLostDetail(_ failures: [DNSListenerFailure]) -> String {
+        failures.map { failure in
+            String(localized: "\(failure.transport.uppercased()) on \(failure.address) failed: \(failure.reason)",
+                   comment: "A DNS proxy listener that failed: transport (UDP or TCP), loopback address, the system's reason")
+        }.joined(separator: "\n")
+    }
+
+    /// Whether the warning applies: enforcement reads as on, no change is in
+    /// flight, the helper is connected and reports a lost listener.
+    @MainActor static func showsDNSProxyLost(_ state: AppState) -> Bool {
+        state.helperConnected && state.enforcementEnabled && !state.enforcementChangePending
+            && !state.enforcementOnlyLeftover && !state.dnsProxyLostListeners.isEmpty
+    }
+
     static let explanation = String(localized: "Off by default. Turning this on lets FreeSnitch load a pf firewall anchor and run a DNS proxy, which changes how this Mac resolves names and filters packets. With it off, blocklists and pf rules do nothing, though decisions you make in Alert mode still apply to new connections.")
 }

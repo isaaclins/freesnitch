@@ -214,6 +214,15 @@ struct SettingsView: View {
                                 .textSelection(.enabled)
                         }
                     }
+                    if state.enforcementFailure == nil, EnforcementControl.showsDNSProxyLost(state) {
+                        Label(EnforcementControl.dnsProxyLostWarning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(EnforcementControl.dnsProxyLostDetail(state.dnsProxyLostListeners))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                     if state.enforcementEnabled, !state.enforcementChangePending, state.pfAnchorWaitsForRestart {
                         Label(EnforcementControl.restartNotice, systemImage: "arrow.clockwise.circle")
                             .font(.caption).foregroundStyle(.orange)
@@ -255,6 +264,7 @@ struct SettingsView: View {
     private var dnsProxyStatus: String {
         guard state.helperConnected else { return String(localized: "Unavailable while the helper is not connected") }
         if state.dnsProxyEnabled { return String(localized: "Running on port \(String(state.dnsProxyPort))") }
+        if EnforcementControl.showsDNSProxyLost(state) { return String(localized: "Not fully running") }
         return state.enforcementEnabled ? String(localized: "Not running") : String(localized: "Off, because enforcement is off")
     }
 
@@ -313,6 +323,10 @@ struct SettingsView: View {
                     String(localized: "The upstream applies only while enforcement is on. Turn it on in General."))
         }
         guard state.dnsProxyEnabled else {
+            if EnforcementControl.showsDNSProxyLost(state) {
+                return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
+                        String(localized: "The DNS proxy is not fully running, so some lookups aren't filtered. Turn enforcement off and on again in General to restart it."))
+            }
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"), String(localized: "Enforcement is on, but the DNS proxy is not running."))
         }
         // A VPN that brings its own DNS outranks the network's DNS server,

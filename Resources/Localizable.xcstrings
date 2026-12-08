@@ -15621,6 +15621,57 @@
           }
         }
       }
+    },
+    "The DNS proxy is not fully running, so some lookups aren't filtered. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси работает не полностью, поэтому часть запросов не фильтруется. Выключите и снова включите этот переключатель, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "On, but the DNS proxy is not fully running. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено, но DNS-прокси работает не полностью. Выключите и снова включите, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "%@ on %@ failed: %@" : {
+      "comment" : "A DNS proxy listener that failed: transport (UDP or TCP), loopback address, the system's reason",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ на %@ не работает: %@"
+          }
+        }
+      }
+    },
+    "Not fully running" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работает не полностью"
+          }
+        }
+      }
+    },
+    "The DNS proxy is not fully running, so some lookups aren't filtered. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси работает не полностью, поэтому часть запросов не фильтруется. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

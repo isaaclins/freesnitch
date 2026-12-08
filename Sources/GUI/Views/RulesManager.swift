@@ -350,6 +350,8 @@ struct RulesManagerView: View {
             enforcementCaptionText(String(localized: "Approve the FreeSnitch helper to change this."), tint: .secondary)
         } else if state.enforcementOnlyLeftover {
             enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
+        } else if EnforcementControl.showsDNSProxyLost(state) {
+            enforcementCaptionText(EnforcementControl.dnsProxyLostCaption, tint: .orange)
         } else if state.enforcementEnabled, state.pfAnchorWaitsForRestart {
             enforcementCaptionText(EnforcementControl.restartCaption, tint: .orange)
         } else if state.enforcementEnabled {
@@ -370,7 +372,7 @@ struct RulesManagerView: View {
 
     private var enforcementTint: Color {
         if state.enforcementChangePending { return .secondary }
-        if state.enforcementOnlyLeftover { return .orange }
+        if state.enforcementOnlyLeftover || EnforcementControl.showsDNSProxyLost(state) { return .orange }
         return state.enforcementEnabled ? .accentColor : .orange
     }
 
