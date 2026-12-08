@@ -1453,13 +1453,19 @@ extension InsightsStore {
         }
 
         // Returns false once nothing more is needed.
-        func consume(app rowApp: String, name: String, version: String?,
-                     destination: String, first: Date, count: Int) -> Bool {
+        // Every row read counts against the bound, even one skipped below,
+        // so a read the SQL limit ended is always marked incomplete.
+        func admit() -> Bool {
             scanned += 1
             if scanned > maxFindingsScanRows {
                 incomplete = true
                 return false
             }
+            return true
+        }
+
+        func consume(app rowApp: String, name: String, version: String?,
+                     destination: String, first: Date, count: Int) -> Bool {
             if rowApp != app {
                 app = rowApp
                 baseline = []
@@ -1521,6 +1527,7 @@ extension InsightsStore {
                 try self.bindRawRange(statement, query: query)
                 try self.bindInt(statement, index: 3, value: scanLimit)
             }, whileRow: { statement in
+                guard admit() else { return false }
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let name = self.columnText(statement, index: 1),
                       let destination = self.columnText(statement, index: 3),
@@ -1543,6 +1550,7 @@ extension InsightsStore {
                 try self.bindDayRange(statement, query: query)
                 try self.bindInt(statement, index: 3, value: scanLimit)
             }, whileRow: { statement in
+                guard admit() else { return false }
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let version = self.columnText(statement, index: 1), !version.isEmpty,
                       let destination = self.columnText(statement, index: 2),
