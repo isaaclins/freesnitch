@@ -796,7 +796,7 @@ final class InsightsStore: @unchecked Sendable {
     private func secureDirectory(_ directory: String) throws {
         var info = stat()
         if lstat(directory, &info) == 0 {
-            try verifyPath(directory, info: info, kind: S_IFDIR, mode: 0o700)
+            try securePath(directory, info: info, kind: S_IFDIR, mode: 0o700)
             return
         }
         guard errno == ENOENT else { throw storeError("cannot inspect Insights directory") }
@@ -805,13 +805,17 @@ final class InsightsStore: @unchecked Sendable {
         try secureNewPath(directory, mode: 0o700, kind: S_IFDIR)
     }
 
+    /// The database and every sidecar SQLite may leave next to it; a
+    /// rollback journal left by a crash holds the same rows (#533).
+    private static let databaseSuffixes = ["", "-wal", "-shm", "-journal"]
+
     private func inspectExistingDatabaseFiles() throws -> Set<String> {
         var existing = Set<String>()
-        for suffix in ["", "-wal", "-shm"] {
+        for suffix in Self.databaseSuffixes {
             let file = path + suffix
             var info = stat()
             if lstat(file, &info) == 0 {
-                try verifyPath(file, info: info, kind: S_IFREG, mode: 0o600)
+                try securePath(file, info: info, kind: S_IFREG, mode: 0o600)
                 existing.insert(file)
             } else if errno != ENOENT {
                 throw storeError("cannot inspect store file: \(file)")
@@ -825,12 +829,12 @@ final class InsightsStore: @unchecked Sendable {
         guard chmod(file, mode_t(mode)) == 0 else { throw storeError("cannot set mode: \(file)") }
         var info = stat()
         guard lstat(file, &info) == 0 else { throw storeError("cannot verify path: \(file)") }
-        try verifyPath(file, info: info, kind: kind ?? S_IFREG, mode: mode)
+        try securePath(file, info: info, kind: kind ?? S_IFREG, mode: mode)
     }
 
     /// Checks `file` is a `kind` owned by the store with exactly `mode`, and
-    /// removes any extended ACL entry from it, or throws.
-    private func verifyPath(_ file: String, info: stat, kind: mode_t, mode: Int16) throws {
+    /// removes any extended ACL entry from it (#533), or throws.
+    private func securePath(_ file: String, info: stat, kind: mode_t, mode: Int16) throws {
         guard (info.st_mode & S_IFMT) == kind,
               info.st_uid == expectedUID,
               (info.st_mode & 0o7777) == mode_t(mode) else {
@@ -842,11 +846,11 @@ final class InsightsStore: @unchecked Sendable {
     }
 
     private func verifyDatabaseFilesLocked() throws {
-        for suffix in ["", "-wal", "-shm"] {
+        for suffix in Self.databaseSuffixes {
             let file = path + suffix
             var info = stat()
             if lstat(file, &info) == 0 {
-                try verifyPath(file, info: info, kind: S_IFREG, mode: 0o600)
+                try securePath(file, info: info, kind: S_IFREG, mode: 0o600)
             } else if errno != ENOENT {
                 throw storeError("cannot inspect database companion: \(file)")
             }

@@ -7,8 +7,8 @@
 # the connection history.
 #
 # This checks, against real files with real ACL entries:
-#   - an existing rules folder and database carrying allow-read entries are
-#     cleared on the next open, with the rules kept
+#   - an existing rules folder, database and leftover -journal carrying
+#     allow-read entries are cleared on the next open, with the rules kept
 #   - a new rules store made under a folder whose entries are inherited comes
 #     out with none, the -wal and -shm files included
 #   - the same two cases for the Insights store
@@ -100,14 +100,18 @@ struct Verify {
             let store = try RuleStore(path: oldDB)
             try store.mutatePolicy { $0.appendToActiveProfile(rule("kept.example")) }
         }
+        // An empty rollback journal, as a crash can leave behind.
+        FileManager.default.createFile(atPath: oldDB + "-journal", contents: nil,
+                                       attributes: [.posixPermissions: 0o600])
         addEntry(read, oldDir)
-        for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: oldDB + suffix) {
+        for suffix in ["", "-wal", "-shm", "-journal"] where FileManager.default.fileExists(atPath: oldDB + suffix) {
             addEntry(read, oldDB + suffix)
         }
         check(entries(oldDir) > 0 && entries(oldDB) > 0, "the older rules install carries ACL entries before the open")
         do {
             let store = try RuleStore(path: oldDB)
             check(entries(oldDir) == 0, "the rules folder's ACL entry is removed")
+            check(entries(oldDB + "-journal") == 0, "a leftover freesnitch.sqlite-journal's ACL entry is removed")
             for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: oldDB + suffix) {
                 check(entries(oldDB + suffix) == 0, "freesnitch.sqlite\(suffix)'s ACL entry is removed")
             }
@@ -135,14 +139,18 @@ struct Verify {
             let store = try InsightsStore(path: insOldDB, expectedUID: uid)
             try store.record([observation()])
         }
+        // An empty rollback journal, as a crash can leave behind.
+        FileManager.default.createFile(atPath: insOldDB + "-journal", contents: nil,
+                                       attributes: [.posixPermissions: 0o600])
         addEntry(read, insOldDir)
-        for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: insOldDB + suffix) {
+        for suffix in ["", "-wal", "-shm", "-journal"] where FileManager.default.fileExists(atPath: insOldDB + suffix) {
             addEntry(read, insOldDB + suffix)
         }
         check(entries(insOldDir) > 0 && entries(insOldDB) > 0, "the older Insights install carries ACL entries before the open")
         do {
             let store = try InsightsStore(path: insOldDB, expectedUID: uid)
             check(entries(insOldDir) == 0, "the Insights folder's ACL entry is removed")
+            check(entries(insOldDB + "-journal") == 0, "a leftover insights.sqlite-journal's ACL entry is removed")
             for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: insOldDB + suffix) {
                 check(entries(insOldDB + suffix) == 0, "insights.sqlite\(suffix)'s ACL entry is removed")
             }
