@@ -72,7 +72,7 @@ struct InsightsHarness {
         try! FileManager.default.createDirectory(at: support, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o755])
         let path = support.appendingPathComponent("Insights/insights.sqlite").path
-        let store: InsightsStore
+        var store: InsightsStore
         do {
             store = try InsightsStore(path: path, expectedUID: getuid())
         } catch {
@@ -351,6 +351,9 @@ struct InsightsHarness {
                   let size = attributes[.size] as? UInt64 else { return nil }
             return (inode, size)
         }
+        // Stamped before the delete but still on the helper's recording queue (#569).
+        let queuedBeforeDelete = observation(app: "Beeper", bundle: "com.beeper.app", path: "/Applications/Beeper.app",
+                                             host: "", ip: segmentIP, at: Date())
         let walBefore = fileIdentity(path + "-wal")
         let shmBefore = fileIdentity(path + "-shm")
         let databaseBefore = fileIdentity(path)
@@ -375,9 +378,16 @@ struct InsightsHarness {
         equal(purged.dnsMappingCount, 0, "the purge removes every DNS answer")
         equal(purged.rollupRowCount, 0, "the purge removes every rollup")
         check(purged.recordingEnabled, "recording returns to its default after a purge")
+        try! store.record([queuedBeforeDelete])
+        equal(overview().rawObservationCount, 0, "an event from before the purge that is written after it is dropped")
+        equal(overview().rollupRowCount, 0, "an event from before the purge adds no rollup after it")
         try! store.record([observation(app: "Beeper", bundle: "com.beeper.app", path: "/Applications/Beeper.app",
                                        host: "", ip: segmentIP, at: Date())])
         equal(overview().rawObservationCount, 1, "recording works again after a purge")
+        // The sections below record fixtures stamped before that purge. A
+        // restarted helper keeps no purge moment, so reopen the store as one.
+        store = try! InsightsStore(path: path, expectedUID: getuid())
+        equal(overview().rawObservationCount, 1, "the reopened store keeps what was recorded after the purge")
 
         // MARK: the off switch
         try! store.setRecordingEnabled(false)

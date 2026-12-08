@@ -33,6 +33,13 @@ final class InsightsStore: @unchecked Sendable {
     /// How often maintenance put off compacting because a call was waiting.
     /// Read by tests only.
     private(set) var deferredCompactionCount = 0
+    /// When the history was last deleted (#569). Observations and DNS
+    /// mappings are recorded on their own queue, so one stamped before the
+    /// delete can reach the store after it. Anything stamped at or before this
+    /// moment is dropped, so it cannot make its destination known again.
+    /// Touched on `queue`; kept in memory, because after a restart nothing
+    /// from before the delete is still waiting to be written.
+    private var deletedThrough: Date?
 
     init(path: String = InsightsStore.defaultPath, expectedUID: uid_t = 0,
          maxDatabaseBytes: Int64 = InsightsLimits.maxDatabaseBytes) throws {
@@ -111,6 +118,8 @@ final class InsightsStore: @unchecked Sendable {
         guard !observations.isEmpty else { return }
         try onQueue {
             guard try recordingEnabledLocked() else { return }
+            let observations = observations.filter { !self.predatesDeleteLocked($0.observedAt) }
+            guard !observations.isEmpty else { return }
             for observation in observations { try observation.validate() }
             try writeWithinBudgetLocked {
                 for observation in observations {
@@ -142,6 +151,8 @@ final class InsightsStore: @unchecked Sendable {
         guard !mappings.isEmpty else { return }
         try onQueue {
             guard try recordingEnabledLocked() else { return }
+            let mappings = mappings.filter { !self.predatesDeleteLocked($0.observedAt) }
+            guard !mappings.isEmpty else { return }
             for mapping in mappings { try mapping.validate() }
             try writeWithinBudgetLocked {
                 for mapping in mappings { try self.upsertDNSMappingLocked(mapping) }
@@ -474,8 +485,16 @@ final class InsightsStore: @unchecked Sendable {
 
     /// Close first so SQLite releases WAL/SHM handles, remove all three files,
     /// and reopen a clean schema.
+    private func predatesDeleteLocked(_ observedAt: Date) -> Bool {
+        guard let deletedThrough else { return false }
+        return observedAt <= deletedThrough
+    }
+
     func purge() throws {
         try onQueue {
+            // Taken before the files go, so it is never earlier than the
+            // moment the user pressed Delete History.
+            deletedThrough = Date()
             guard let current = db else { throw storeError("database is closed") }
             let result = sqlite3_close(current)
             guard result == SQLITE_OK else { throw storeError("database close failed: \(result)") }
