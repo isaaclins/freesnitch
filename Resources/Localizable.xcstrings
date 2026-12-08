@@ -7358,6 +7358,16 @@
         }
       }
     },
+    "Restarting…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перезапуск…"
+          }
+        }
+      }
+    },
     "Restart Monitor" : {
       "localizations" : {
         "ru" : {

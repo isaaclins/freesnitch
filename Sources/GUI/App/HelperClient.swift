@@ -105,7 +105,10 @@ final class HelperClient: NSObject, ObservableObject {
     private var connection: NSXPCConnection?
     private var pollTimer: Timer?
     private var repairGate = HelperRepairGate() {
-        didSet { state?.helperRepairRunning = repairGate.isHeld }
+        didSet {
+            state?.helperRepairRunning = repairGate.isHeld
+            state?.helperUpdateRestartRunning = repairGate.isAutomaticRestartRunning
+        }
     }
     private var repairConfirmationID = UUID()
     private var enabledButSilentSince: Date?
@@ -269,17 +272,33 @@ final class HelperClient: NSObject, ObservableObject {
     /// is shown instead.
     private func requestUpdateRestart(helper: String, installed: String) {
         guard !didRequestUpdateRestart else { return }
+        // A Repair Helper attempt is restarting the helper already; a second
+        // kickstart on top would overlap it and both would report into the
+        // banner (#547). Skipping doesn't use up the one automatic attempt.
+        guard let restart = repairGate.beginAutomaticRestart(state: repairState) else { return }
         didRequestUpdateRestart = true
         guard let proxy = remote, proxy.restartForUpdate != nil else {
+            _ = repairGate.endAutomaticRestart(restart)
             repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
             return
         }
         repairState = .manualRequired(HelperRecovery.restartingMessage(helper: helper, app: installed))
         state?.appendLog(level: "info", message: String(localized: "Helper is running v\(helper) but v\(installed) is installed; asking it to restart with launchctl kickstart -k."))
+        // A reply that never arrives (the connection dropped) must not keep
+        // Repair Helper waiting for good.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.repairGate.endAutomaticRestart(restart) else { return }
+                if self.hasVersionMismatch {
+                    self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
+                }
+            }
+        }
         proxy.restartForUpdate? { [weak self] ok, message in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.repairGate.ownsAutomaticRestart(restart) else { return }
                 guard ok else {
+                    _ = self.repairGate.endAutomaticRestart(restart)
                     self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
                     self.state?.appendLog(level: "error", message: String(localized: "The helper refused the update restart: \(message ?? String(localized: "no reason given"))."))
                     return
@@ -288,6 +307,7 @@ final class HelperClient: NSObject, ObservableObject {
                 // re-check. Still stale means the manual command is required.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                     Task { @MainActor in
+                        guard self.repairGate.endAutomaticRestart(restart) else { return }
                         self.reconnectAndPing(force: true)
                         if self.hasVersionMismatch {
                             self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
@@ -631,6 +651,9 @@ final class HelperClient: NSObject, ObservableObject {
                     return
                 }
                 self.versionState = .matching(version)
+                // The installed build answered, so an automatic restart still
+                // waiting to re-check is over and has nothing left to report.
+                self.repairGate.endAnyAutomaticRestart()
                 self.repairConfirmationID = UUID()
                 self.repairState = .idle
                 self.needsRepair = false
