@@ -1035,9 +1035,21 @@ extension InsightsStore {
     private static let destinationSQL =
         "CASE WHEN remote_port <> 53 AND remote_host <> '' AND remote_host <> remote_ip THEN remote_host ELSE remote_ip END"
 
-    func report(for query: InsightsQuery, now: Date = Date()) throws -> InsightsReport {
-        try query.validate(now: now)
+    func report(for request: InsightsQuery, now: Date = Date()) throws -> InsightsReport {
+        try request.validate(now: now)
         return try onQueue {
+            // A first page reads everything recorded so far and says how far
+            // that was; the pages after it read no further (#576).
+            let recordedThrough = try request.recordedThrough ?? lastRecordedRowLocked()
+            let query = InsightsQuery(kind: request.kind,
+                                      appIdentity: request.appIdentity,
+                                      destinationKey: request.destinationKey,
+                                      excludesLookups: request.excludesLookups,
+                                      since: request.since,
+                                      until: request.until,
+                                      limit: request.limit,
+                                      offset: request.offset,
+                                      recordedThrough: recordedThrough)
             let source = Self.source(for: query, now: now)
             let recording = try recordingEnabledLocked()
             let page: (apps: [InsightsAppSummary],
@@ -1084,8 +1096,21 @@ extension InsightsStore {
                                   findings: page.findings,
                                   overview: page.overview,
                                   destinationKey: query.destinationKey,
-                                  incomplete: incomplete)
+                                  incomplete: incomplete,
+                                  recordedThrough: recordedThrough)
         }
+    }
+
+    /// SQLite gives each new row a rowid past the highest one in the table,
+    /// so a row recorded after this is past it, however late it arrived or
+    /// whatever time it carries. Trimming drops the oldest rows, never the
+    /// newest, so the line doesn't move back under a list being paged.
+    private func lastRecordedRowLocked() throws -> Int64 {
+        var last: Int64 = 0
+        try queryLocked("SELECT COALESCE(MAX(rowid),0) FROM flow_observations;") { statement in
+            last = self.columnInt64(statement, index: 0)
+        }
+        return last
     }
 
     // MARK: Apps
@@ -1109,7 +1134,7 @@ extension InsightsStore {
                        COUNT(*), COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(observed_at),
                        \(Self.rawDecisionSQL)
                 FROM flow_observations
-                WHERE observed_at >= ? AND observed_at <= ?
+                WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ?
                   \(destination == nil ? "" : "AND \(Self.destinationSQL) = ?")
                   \(destination != nil && query.excludesLookups == true ? "AND (remote_host = '' OR remote_host = remote_ip)" : "")
                 GROUP BY app
@@ -1118,8 +1143,8 @@ extension InsightsStore {
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                if let destination { try self.bindText(statement, index: 3, value: destination) }
-                try self.bindPage(statement, query: query, firstIndex: destination == nil ? 3 : 4)
+                if let destination { try self.bindText(statement, index: 4, value: destination) }
+                try self.bindPage(statement, query: query, firstIndex: destination == nil ? 4 : 5)
             }) { statement in
                 guard let identity = self.columnText(statement, index: 0), !identity.isEmpty else { return }
                 rows.append(InsightsAppSummary(
@@ -1186,15 +1211,15 @@ extension InsightsStore {
                        COUNT(*), COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(observed_at),
                        \(Self.rawDecisionSQL)
                 FROM flow_observations
-                WHERE observed_at >= ? AND observed_at <= ? AND \(Self.appIdentitySQL) = ?
+                WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ? AND \(Self.appIdentitySQL) = ?
                 GROUP BY dest
                 ORDER BY COUNT(*) DESC, dest ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                try self.bindText(statement, index: 3, value: app)
-                try self.bindPage(statement, query: query, firstIndex: 4)
+                try self.bindText(statement, index: 4, value: app)
+                try self.bindPage(statement, query: query, firstIndex: 5)
             }) { statement in
                 guard let key = self.columnText(statement, index: 0), !key.isEmpty else { return }
                 raw.append((key,
@@ -1262,13 +1287,13 @@ extension InsightsStore {
             let sql = """
                 SELECT COUNT(DISTINCT \(Self.appIdentitySQL))
                 FROM flow_observations
-                WHERE observed_at >= ? AND observed_at <= ?
+                WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ?
                   AND \(Self.destinationSQL) = ? AND \(Self.appIdentitySQL) <> ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                try self.bindText(statement, index: 3, value: destination)
-                try self.bindText(statement, index: 4, value: app)
+                try self.bindText(statement, index: 4, value: destination)
+                try self.bindText(statement, index: 5, value: app)
             }) { statement in
                 count = Int(self.columnInt64(statement, index: 0))
             }
@@ -1301,7 +1326,7 @@ extension InsightsStore {
                 SELECT remote_ip, COUNT(*), COUNT(DISTINCT \(Self.appIdentitySQL)),
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(observed_at)
                 FROM flow_observations
-                WHERE observed_at >= ? AND observed_at <= ?
+                WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ?
                   AND remote_ip <> ''
                   AND (remote_host = '' OR remote_host = remote_ip)
                   AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = flow_observations.remote_ip)
@@ -1312,7 +1337,7 @@ extension InsightsStore {
             var pending: [(ip: String, count: Int, apps: Int, bytesIn: Int64, bytesOut: Int64, lastSeen: Date?)] = []
             try queryLocked(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                try self.bindPage(statement, query: query, firstIndex: 3)
+                try self.bindPage(statement, query: query, firstIndex: 4)
             }) { statement in
                 guard let ip = self.columnText(statement, index: 0), !ip.isEmpty else { return }
                 pending.append((ip,
@@ -1368,13 +1393,13 @@ extension InsightsStore {
         var names: [String] = []
         let sql = """
             SELECT DISTINCT process_name FROM flow_observations
-            WHERE observed_at >= ? AND observed_at <= ? AND remote_ip = ?
+            WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ? AND remote_ip = ?
             ORDER BY process_name ASC LIMIT ?;
             """
         try queryLocked(sql, bind: { statement in
             try self.bindRawRange(statement, query: query)
-            try self.bindText(statement, index: 3, value: ip)
-            try self.bindInt(statement, index: 4, value: Int32(InsightsLimits.maxUnresolvedAppNames))
+            try self.bindText(statement, index: 4, value: ip)
+            try self.bindInt(statement, index: 5, value: Int32(InsightsLimits.maxUnresolvedAppNames))
         }) { statement in
             if let name = self.columnText(statement, index: 0), !name.isEmpty { names.append(name) }
         }
@@ -1395,14 +1420,14 @@ extension InsightsStore {
                 FROM flow_observations
                 -- A proposal is a block suggestion, and one against the DNS
                 -- server an app uses would cut its lookups (#167).
-                WHERE observed_at >= ? AND observed_at <= ? AND remote_port <> 53
+                WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ? AND remote_port <> 53
                 GROUP BY app, dest
                 ORDER BY COUNT(*) DESC, app ASC, dest ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                try self.bindPage(statement, query: query, firstIndex: 3)
+                try self.bindPage(statement, query: query, firstIndex: 4)
             }) { statement in
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let key = self.columnText(statement, index: 4), !key.isEmpty else { return }
@@ -1663,14 +1688,14 @@ extension InsightsStore {
                 SELECT \(Self.appIdentitySQL) AS app, MAX(process_name), process_version,
                        \(Self.destinationSQL) AS destination, MIN(observed_at), COUNT(*)
                 FROM flow_observations
-                WHERE observed_at >= ? AND observed_at <= ?
+                WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ?
                 GROUP BY app, process_version, destination
                 ORDER BY app ASC, MIN(observed_at) ASC, destination ASC
                 LIMIT ?;
                 """
             try queryLockedWhile(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                try self.bindInt(statement, index: 3, value: scanLimit)
+                try self.bindInt(statement, index: 4, value: scanLimit)
             }, whileRow: { statement in
                 guard admit() else { return false }
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
@@ -1797,9 +1822,12 @@ extension InsightsStore {
         identity.hasPrefix("/") ? (identity as NSString).lastPathComponent : identity
     }
 
+    /// The range and, as the third parameter, the last row the list's first
+    /// page could see (#576).
     private func bindRawRange(_ statement: OpaquePointer?, query: InsightsQuery) throws {
         try bindDouble(statement, index: 1, value: query.since.timeIntervalSince1970)
         try bindDouble(statement, index: 2, value: query.until.timeIntervalSince1970)
+        try bindInt64(statement, index: 3, value: query.recordedThrough ?? Int64.max)
     }
 
     private func bindDayRange(_ statement: OpaquePointer?, query: InsightsQuery) throws {

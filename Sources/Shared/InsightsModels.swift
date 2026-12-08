@@ -820,6 +820,14 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
     public let until: Date
     public let limit: Int
     public let offset: Int
+    /// The history the first page of a list was read from, as the report for
+    /// that page gave it back. The pages after it pass it on with the same
+    /// range, so a connection recorded in between, even one that happened
+    /// before `until` and arrived late, can't push rows past the offset and
+    /// out of sight (#576). Nil asks for everything recorded so far. Only
+    /// the 14 days of raw events honour it; the daily rollups keep growing
+    /// for today. Optional so a query without it still decodes.
+    public let recordedThrough: Int64?
 
     public init(kind: InsightsQueryKind,
                 appIdentity: String? = nil,
@@ -828,7 +836,8 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
                 since: Date,
                 until: Date = Date(),
                 limit: Int = 50,
-                offset: Int = 0) {
+                offset: Int = 0,
+                recordedThrough: Int64? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
         self.kind = kind
         self.appIdentity = appIdentity
@@ -838,6 +847,7 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
         self.until = until
         self.limit = limit
         self.offset = offset
+        self.recordedThrough = recordedThrough
     }
 
     public func validate(payloadBytes: Int = 0, now: Date = Date()) throws {
@@ -863,6 +873,9 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
         }
         guard offset >= 0 && offset <= InsightsLimits.maxQueryOffset else {
             throw InsightsValidationError.invalidField("offset")
+        }
+        if let recordedThrough, recordedThrough < 0 {
+            throw InsightsValidationError.invalidField("recordedThrough")
         }
         if let appIdentity {
             guard !appIdentity.isEmpty, appIdentity.utf8.count <= InsightsLimits.maxPathLength else {
@@ -1203,11 +1216,16 @@ public struct InsightsReport: Codable, Sendable {
     /// the rows may not be all there are (#574). A helper from before that
     /// never sends it.
     public let incomplete: Bool
+    /// The history this page was read from: the query's own when it sent
+    /// one, otherwise everything recorded when the page was read. The app
+    /// passes it back with the next page of the same list (#576). A helper
+    /// from before that never sets it.
+    public let recordedThrough: Int64?
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, generatedAt, rangeStart, rangeEnd, source, recordingEnabled,
              limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview,
-             destinationKey, incomplete
+             destinationKey, incomplete, recordedThrough
     }
 
     public init(from decoder: Decoder) throws {
@@ -1230,6 +1248,7 @@ public struct InsightsReport: Codable, Sendable {
         overview = try c.decodeIfPresent(InsightsOverview.self, forKey: .overview)
         destinationKey = try c.decodeIfPresent(String.self, forKey: .destinationKey)
         incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
+        recordedThrough = try c.decodeIfPresent(Int64.self, forKey: .recordedThrough)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1252,6 +1271,7 @@ public struct InsightsReport: Codable, Sendable {
         try c.encodeIfPresent(overview, forKey: .overview)
         try c.encodeIfPresent(destinationKey, forKey: .destinationKey)
         try c.encode(incomplete, forKey: .incomplete)
+        try c.encodeIfPresent(recordedThrough, forKey: .recordedThrough)
     }
 
     public init(kind: InsightsQueryKind,
@@ -1270,10 +1290,12 @@ public struct InsightsReport: Codable, Sendable {
                 findings: [InsightsBehaviourFinding] = [],
                 overview: InsightsOverview? = nil,
                 destinationKey: String? = nil,
-                incomplete: Bool = false) {
+                incomplete: Bool = false,
+                recordedThrough: Int64? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
         self.incomplete = incomplete
         self.destinationKey = destinationKey
+        self.recordedThrough = recordedThrough
         self.kind = kind
         self.generatedAt = generatedAt
         self.rangeStart = rangeStart

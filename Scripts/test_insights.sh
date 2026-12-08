@@ -1274,6 +1274,111 @@ struct InsightsHarness {
             check(false, "a pre-#739 store opens and orders same-day versions: \(error)")
         }
 
+        // MARK: Next pages read the history the first page read (#576)
+        let pinnedSupport = root.appendingPathComponent("Pinned Support")
+        try! FileManager.default.createDirectory(at: pinnedSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        do {
+            let pinned = try InsightsStore(path: pinnedSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                           expectedUID: getuid())
+            let pinnedNow = Date()
+            var seeded: [FlowObservation] = []
+            for (app, count) in [("Alpha", 4), ("Bravo", 3), ("Charlie", 2), ("Delta", 1)] {
+                for index in 0..<count {
+                    seeded.append(observation(app: app, bundle: "com.example.\(app.lowercased())",
+                                              path: "/Applications/\(app).app",
+                                              host: "\(app.lowercased()).example.com", ip: "192.0.2.\(index + 1)",
+                                              at: pinnedNow.addingTimeInterval(-600 + Double(index))))
+                }
+            }
+            try pinned.record(seeded)
+            let since = pinnedNow.addingTimeInterval(-day)
+            let first = try pinned.report(for: InsightsQuery(kind: .apps, since: since, until: pinnedNow, limit: 2))
+            equal(first.apps.map(\.displayName), ["Alpha", "Bravo"], "the first page holds the two busiest apps")
+            check(first.recordedThrough != nil, "the first page says how far the history went")
+
+            // Connections that happened before the first page was read but
+            // arrive after it: a new app and more for the quietest one, both
+            // now busier than everything on the first page.
+            var late: [FlowObservation] = []
+            for index in 0..<6 {
+                late.append(observation(app: "Echo", bundle: "com.example.echo", path: "/Applications/Echo.app",
+                                        host: "echo.example.com", ip: "198.51.100.\(index + 1)",
+                                        at: pinnedNow.addingTimeInterval(-60 + Double(index))))
+                late.append(observation(app: "Delta", bundle: "com.example.delta", path: "/Applications/Delta.app",
+                                        host: "delta.example.com", ip: "198.51.100.\(index + 1)",
+                                        at: pinnedNow.addingTimeInterval(-50 + Double(index))))
+            }
+            try pinned.record(late)
+
+            let unpinned = try pinned.report(for: InsightsQuery(kind: .apps, since: since, until: pinnedNow,
+                                                                limit: 2, offset: 2))
+            check(unpinned.apps.map(\.displayName) != ["Charlie", "Delta"],
+                  "without the first page's history the next page shifts (the #576 failure)")
+
+            let second = try pinned.report(for: InsightsQuery(kind: .apps, since: since, until: pinnedNow,
+                                                              limit: 2, offset: 2,
+                                                              recordedThrough: first.recordedThrough))
+            equal(second.apps.map(\.displayName), ["Charlie", "Delta"],
+                  "the next page continues exactly where the first one ended")
+            check(!second.hasMore, "the next page is the last one, as it was when the first was read")
+            equal(second.apps.last?.connectionCount, 1, "the next page counts what the first page could see")
+            equal(second.recordedThrough, first.recordedThrough, "the next page echoes the history it read")
+            let seen = first.apps.map(\.appIdentity) + second.apps.map(\.appIdentity)
+            equal(Set(seen).count, seen.count, "no app is listed twice across the pages")
+
+            let fresh = try pinned.report(for: InsightsQuery(kind: .apps, since: since, limit: 2))
+            equal(fresh.apps.map(\.displayName), ["Delta", "Echo"], "a new first page shows the late connections")
+
+            // Changed findings sort by app name, so a late update of an app
+            // that sorts first pushed every finding down a place.
+            var updates = [observation(app: "Zulu", bundle: "com.example.zulu", path: "/Applications/Zulu.app",
+                                       host: "old.zulu.example.com", ip: "203.0.113.1",
+                                       at: pinnedNow.addingTimeInterval(-900), version: "1.0")]
+            for index in 0..<3 {
+                updates.append(observation(app: "Zulu", bundle: "com.example.zulu", path: "/Applications/Zulu.app",
+                                           host: "new\(index).zulu.example.com", ip: "203.0.113.\(index + 2)",
+                                           at: pinnedNow.addingTimeInterval(-800 + Double(index)), version: "2.0"))
+            }
+            try pinned.record(updates)
+            let findingsFirst = try pinned.report(for: InsightsQuery(kind: .findings, since: since,
+                                                                     until: pinnedNow, limit: 2))
+            try pinned.record([
+                observation(app: "Able", bundle: "com.example.able", path: "/Applications/Able.app",
+                            host: "old.able.example.com", ip: "203.0.113.50",
+                            at: pinnedNow.addingTimeInterval(-500), version: "1.0"),
+                observation(app: "Able", bundle: "com.example.able", path: "/Applications/Able.app",
+                            host: "new.able.example.com", ip: "203.0.113.51",
+                            at: pinnedNow.addingTimeInterval(-400), version: "2.0"),
+            ])
+            let findingsSecond = try pinned.report(for: InsightsQuery(kind: .findings, since: since,
+                                                                      until: pinnedNow, limit: 2, offset: 2,
+                                                                      recordedThrough: findingsFirst.recordedThrough))
+            let findingKeys = (findingsFirst.findings + findingsSecond.findings).map(\.destination)
+            equal(findingKeys, ["new0.zulu.example.com", "new1.zulu.example.com", "new2.zulu.example.com"],
+                  "changed findings page on without repeating or skipping one")
+        } catch {
+            check(false, "next pages read the first page's history: \(error)")
+        }
+        expectThrow("a negative recorded-through line") {
+            _ = try store.report(for: InsightsQuery(kind: .apps, since: now.addingTimeInterval(-day),
+                                                    recordedThrough: -1))
+        }
+        do {
+            let echoed = InsightsReport(kind: .apps, rangeStart: now.addingTimeInterval(-day), rangeEnd: now,
+                                        source: .rawEvents, recordingEnabled: true, limit: 1, offset: 0,
+                                        hasMore: false, recordedThrough: 42)
+            let decoded = try JSONDecoder().decode(InsightsReport.self, from: JSONEncoder().encode(echoed))
+            equal(decoded.recordedThrough, 42, "the report carries the history line to the app")
+            let old = InsightsReport(kind: .apps, rangeStart: now.addingTimeInterval(-day), rangeEnd: now,
+                                     source: .rawEvents, recordingEnabled: true, limit: 1, offset: 0, hasMore: false)
+            let oldDecoded = try JSONDecoder().decode(InsightsReport.self, from: JSONEncoder().encode(old))
+            check(oldDecoded.recordedThrough == nil, "a report from an older helper still decodes")
+        } catch {
+            check(false, "the history line round-trips: \(error)")
+        }
+
         try? FileManager.default.removeItem(at: root)
         if failures > 0 {
             FileHandle.standardError.write(Data("insights harness: \(failures) failure(s)\n".utf8))
