@@ -489,16 +489,14 @@ final class BlocklistManager: @unchecked Sendable {
         out.reserveCapacity(min(50_000, maxEntries))
         // One line at a time: `split` would first build an array of every
         // line, which for a body of tiny lines costs many times the body.
-        var next = text.startIndex
-        while next < text.endIndex {
-            let end = text[next...].firstIndex(of: "\n") ?? text.endIndex
-            let raw = text[next..<end]
-            next = end < text.endIndex ? text.index(after: end) : end
+        // The shared walker also ends a line at "\r\n" (#545).
+        var overLimit = false
+        FeedText.forEachLine(in: text) { raw in
             let line = raw.trimmingCharacters(in: .whitespaces)
             // "[Adblock Plus]" heads every Adblock-syntax list.
-            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { continue }
+            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            if parts.isEmpty { continue }
+            if parts.isEmpty { return true }
             var host = parts.last ?? ""
             if parts.count >= 2, (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1" || parts[0] == "::1") {
                 host = parts[1]
@@ -508,13 +506,14 @@ final class BlocklistManager: @unchecked Sendable {
                 host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
             }
             host = host.lowercased()
-            if host.contains("/") { continue }
-            if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
-            if host.isEmpty { continue }
+            if host.contains("/") { return true }
+            if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { return true }
+            if host.isEmpty { return true }
             out.insert(host)
-            if out.count > maxEntries { return nil }
+            if out.count > maxEntries { overLimit = true; return false }
+            return true
         }
-        return out
+        return overLimit ? nil : out
     }
 
     // MARK: - IP and CIDR feeds

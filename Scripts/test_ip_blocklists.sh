@@ -34,6 +34,10 @@
 #      against the grammar here, and parsed by `pfctl -n` (parse only, nothing
 #      is loaded) wherever pfctl can run. One line pf refuses makes it refuse
 #      the whole anchor (issue #298).
+#   8. Feed and list bodies are read one line at a time (issue #545): lines
+#      ending in "\r\n" are read like any other, and parsing a 32 MB feed of
+#      tiny lines, in a process of its own, grows the peak memory by little
+#      more than the entries it keeps, never by an array of every line.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -168,10 +172,71 @@ func generatedEntries(_ count: Int) -> [String] {
     return entries
 }
 
+/// Peak resident memory of this process so far, in bytes (ru_maxrss is in
+/// bytes on macOS).
+func peakResidentBytes() -> Int {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    return Int(usage.ru_maxrss)
+}
+
+/// Issue #545, run in a process of its own so no earlier check has already
+/// raised the peak: a feed at the 32 MB byte ceiling made of tiny lines is
+/// about 16 million lines. Splitting it into an array first held all of them
+/// at once (about 32 bytes each, over 500 MB) before the entry limit was
+/// looked at. Walking it line by line keeps the parse to what it keeps.
+func checkParserMemory(_ checks: Checks) {
+    let lines = IPBlocklistLimits.maxFeedBytes / 2
+    let body = String(repeating: "a\n", count: lines)
+    let before = peakResidentBytes()
+    let entries = IPBlocklistFeedParser.entries(from: body)
+    let grown = peakResidentBytes() - before
+    checks.expect(entries.count == IPBlocklistLimits.maxEntriesPerFeed,
+                  "a feed of \(lines) tiny lines must stop at the entry limit, got \(entries.count)")
+    // What the parse keeps: 500k one-letter strings in an array, about 8 MB.
+    // An array of every line would be many times this ceiling.
+    let ceiling = 64 * 1024 * 1024
+    checks.expect(grown < ceiling,
+                  "parsing \(lines) tiny lines grew the peak by \(grown / 1_048_576) MB, more than \(ceiling / 1_048_576) MB")
+    checks.note("parsing a \(body.utf8.count / 1_048_576) MB feed of \(lines) lines grew the peak by \(grown / 1_048_576) MB")
+
+    let comments = String(repeating: "#\n", count: lines)
+    let beforeComments = peakResidentBytes()
+    let none = IPBlocklistFeedParser.entries(from: comments)
+    let grownComments = peakResidentBytes() - beforeComments
+    checks.expect(none.isEmpty, "a feed of only comment lines must yield nothing, got \(none.count)")
+    checks.expect(grownComments < ceiling,
+                  "parsing \(lines) comment lines grew the peak by \(grownComments / 1_048_576) MB, more than \(ceiling / 1_048_576) MB")
+    checks.finish("feed parser memory")
+}
+
 @main
 struct IPBlocklistHarness {
     static func main() async {
         let checks = Checks()
+        if CommandLine.arguments.dropFirst().first == "--parser-memory" {
+            checkParserMemory(checks)
+            return
+        }
+
+        // Feed and list bodies end lines at "\n" or "\r\n" (#545). Swift
+        // reads "\r\n" as one Character, so a Character search for "\n" read
+        // a Windows-style body as one line and kept nothing from it.
+        let crlfFeed = IPBlocklistFeedParser.entries(from: "# head\r\n203.0.113.0/24 ; SBL1\r\n\r\n198.51.100.7\r\n2001:db8::/32")
+        checks.expect(crlfFeed == ["203.0.113.0/24", "198.51.100.7", "2001:db8::/32"],
+                      "a feed with \\r\\n line endings must yield each entry, got \(crlfFeed)")
+        let mixedFeed = IPBlocklistFeedParser.entries(from: "203.0.113.1\n203.0.113.2\r\n\n203.0.113.3\n")
+        checks.expect(mixedFeed == ["203.0.113.1", "203.0.113.2", "203.0.113.3"],
+                      "a feed with mixed line endings must yield each entry, got \(mixedFeed)")
+        checks.expect(IPBlocklistFeedParser.entries(from: "1.1.1.1\n2.2.2.2\n3.3.3.3\n", limit: 2) == ["1.1.1.1", "2.2.2.2"],
+                      "the feed parser must stop at its entry limit")
+        checks.expect(IPBlocklistFeedParser.entries(from: String(repeating: "1", count: IPBlocklistLimits.maxLineLength + 1) + "\r\n9.9.9.9").count == 1,
+                      "an over-long line must be skipped and the next line still read")
+        let crlfList = BlocklistManager.parse("# hosts\r\n0.0.0.0 ads.example\r\n||track.example^\r\nplain.example\r\n", maxEntries: 10)
+        checks.expect(crlfList == ["ads.example", "track.example", "plain.example"],
+                      "a domain list with \\r\\n line endings must yield each name, got \(String(describing: crlfList))")
+        checks.expect(BlocklistManager.parse("a.example\nb.example\nc.example\n", maxEntries: 2) == nil,
+                      "a domain list over its entry ceiling must still be refused whole")
 
         // 1. IPv4 membership and boundaries.
         let v4 = IPBlocklistSet(entries: ["203.0.113.0/24", "198.51.100.7", "8.8.4.0/30"])
@@ -1856,6 +1921,7 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
 
 mkdir -p "$TMP/pf-syntax"
 PF_SYNTAX_DIR="$TMP/pf-syntax" "$TMP/run"
+"$TMP/run" --parser-memory
 
 # Parse every rendered anchor with pf's own parser. `-n` loads nothing; it
 # needs no root on macOS. Where pfctl cannot run at all (no pfctl, a sandbox
