@@ -48,6 +48,9 @@ final class BlocklistManager: @unchecked Sendable {
     /// refresh another one overtook answers with what is really published
     /// instead of its own discarded result (#497).
     private var ipPublishedFailedFeeds: [FailedFeed] = []
+    /// Whether the feed settings of the enforced download could not be
+    /// saved (#628), for the same answer.
+    private var ipPublishedFeedsSaveFailed = false
 
     /// Called after every IP feed refresh with the newly built set. Wiring
     /// this is what pushes address blocking into pf.
@@ -124,30 +127,37 @@ final class BlocklistManager: @unchecked Sendable {
         let done = await refresh(domains: true, feeds: true)
         var result = done.domains ?? DomainRefreshResult(failedLists: [])
         result.failedFeeds = done.failedFeeds
+        result.feedsNotSaved = !done.feedsSaved
         // A newer refresh or a toggle overtook this download, so its result
-        // was dropped and says nothing about what is enforced (#497). The
-        // answer then comes from the newer download that was published or,
-        // when a bare toggle overtook it and nothing newer published, from
-        // downloading again. Never a wait on a download that may not come,
-        // and a bounded number of retries so two refreshes can't keep
-        // overtaking each other.
+        // was dropped and says nothing about what is enforced (#497). When a
+        // bare toggle overtook it and nothing newer was published, it
+        // downloads again, at most twice, so two refreshes can't keep
+        // overtaking each other and the reply never waits on a download
+        // that may not come. Otherwise the answer is the download that is
+        // enforced now, with its failed feeds and whether it was saved.
         var overtaken = done.overtakenFeedGeneration
         var retries = 0
         while let generation = overtaken {
-            let newer: [FailedFeed]? = queue.sync {
-                guard ipPublishedGeneration > generation else { return nil }
-                let enabled = Set((ipFeedsCache ?? []).filter(\.enabled).map(\.name))
-                return ipPublishedFailedFeeds.filter { enabled.contains($0.name) }
+            let newerPublished = queue.sync { ipPublishedGeneration > generation }
+            if !newerPublished && retries < 2 {
+                retries += 1
+                let again = await downloadIPFeeds()
+                if again.published {
+                    result.failedFeeds = again.failed
+                    result.feedsNotSaved = result.feedsNotSaved || !again.saved
+                    break
+                }
+                overtaken = again.generation
+                continue
             }
-            if let newer { result.failedFeeds = newer; break }
-            guard retries < 2 else { break }
-            retries += 1
-            let again = await downloadIPFeeds()
-            result.failedFeeds = again.failed
-            result.feedsNotSaved = result.feedsNotSaved || !again.saved
-            overtaken = again.published ? nil : again.generation
+            let enforced: (failed: [FailedFeed], saveFailed: Bool) = queue.sync {
+                let enabled = Set((ipFeedsCache ?? []).filter(\.enabled).map(\.name))
+                return (ipPublishedFailedFeeds.filter { enabled.contains($0.name) }, ipPublishedFeedsSaveFailed)
+            }
+            result.failedFeeds = enforced.failed
+            result.feedsNotSaved = result.feedsNotSaved || enforced.saveFailed
+            break
         }
-        result.feedsNotSaved = !done.feedsSaved
         return result
     }
 
@@ -785,6 +795,7 @@ final class BlocklistManager: @unchecked Sendable {
         }
         guard let published else { return (false, true) }
         let saved = storeIPFeeds(published.feeds)
+        queue.sync { if ipPublishedGeneration == generation { ipPublishedFeedsSaveFailed = !saved } }
         // The schedule follows the result that is enforced, whichever path
         // downloaded it: a toggle's download that failed brings the retry
         // forward to an hour, and an older clean download dropped above

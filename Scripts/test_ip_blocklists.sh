@@ -1411,6 +1411,30 @@ struct IPBlocklistHarness {
         let afterBareToggle = await fresh.refreshAll()
         checks.expect(afterBareToggle.isComplete && bareToggleCalls.count == 2,
                       "a refresh a bare switch overtook must download again and answer with that: \(afterBareToggle.failureMessage ?? "nil"), \(bareToggleCalls.count) downloads")
+        // The download again publishes but its feed settings can't be
+        // saved: that is reported (#628), not lost with the dropped one.
+        let unsavedRetryCalls = DownloadCounter()
+        final class Locker: @unchecked Sendable { var db: OpaquePointer? }
+        let retryLocker = Locker()
+        fresh.ipFeedFetcher = { _ in
+            unsavedRetryCalls.bump()
+            if unsavedRetryCalls.count == 1 {
+                _ = fresh.toggleIPFeed(idString: feedID, enabled: true)
+                return .failure("simulated network unreachable")
+            }
+            if sqlite3_open(freshPath, &retryLocker.db) == SQLITE_OK {
+                sqlite3_exec(retryLocker.db, "BEGIN EXCLUSIVE;", nil, nil, nil)
+            }
+            return .body("198.51.100.0/24\n203.0.113.0/24\n")
+        }
+        let unsavedRetry = await fresh.refreshAll()
+        sqlite3_exec(retryLocker.db, "ROLLBACK;", nil, nil, nil)
+        sqlite3_close(retryLocker.db)
+        checks.expect(unsavedRetry.feedsNotSaved && unsavedRetry.failedFeeds.isEmpty && unsavedRetryCalls.count == 2,
+                      "a retry whose feed settings could not be saved must say so: \(unsavedRetry.failureMessage ?? "nil"), \(unsavedRetryCalls.count) downloads")
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        let savedAgain = await fresh.refreshAll()
+        checks.expect(savedAgain.isComplete, "once the lock is gone the feeds must save again: \(savedAgain.failureMessage ?? "nil")")
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
