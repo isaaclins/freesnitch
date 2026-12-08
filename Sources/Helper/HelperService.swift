@@ -940,7 +940,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             _ = try mutatePolicy { draft in
                 var merged = draft.rules
                 mergedRules(rules, into: &merged)
-                try RuleTransportBoundary.validate(rules: merged)
+                // The incoming rules were checked in full above. The stored
+                // ones are only bounded: a row saved before a newer content
+                // check (#57, #488) must not refuse every later change.
+                try RuleTransportBoundary.validateBounds(rules: merged)
                 draft.rules = merged
             }
             do {
@@ -1028,7 +1031,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 } else {
                     updated.append(rule)
                 }
-                try RuleTransportBoundary.validate(rules: updated)
+                // The incoming rules were checked in full above. The stored
+                // ones are only bounded: a row saved before a newer content
+                // check (#57, #488) must not refuse every later change.
+                try RuleTransportBoundary.validateBounds(rules: updated)
                 draft.rules = updated
             }
             // Saved but not enforced is a real difference; say so instead of
@@ -1185,9 +1191,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     func refreshBlocklists(reply: @escaping (Bool, String?) -> Void) {
         Task {
-            // A list that could not be downloaded keeps blocking what was
-            // saved for it, but the caller hears about it instead of a plain
-            // success (#252).
+            // A list or address feed that could not be downloaded keeps
+            // blocking what was saved for it (a feed that never downloaded
+            // blocks nothing), but the caller hears which one failed instead
+            // of a plain success (#252, #497).
             let result = await self.blocklists.refreshAll()
             reply(result.isComplete, result.failureMessage)
         }
@@ -1639,7 +1646,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 // cannot park the rule in a profile that is not enforced.
                 var updated = draft
                 storedProfile = updated.appendToActiveProfile(rule).profile
-                try RuleTransportBoundary.validate(rules: updated.rules)
+                // The incoming rules were checked in full above. The stored
+                // ones are only bounded: a row saved before a newer content
+                // check (#57, #488) must not refuse every later change.
+                try RuleTransportBoundary.validateBounds(rules: updated.rules)
                 draft = updated
             }
         } catch {

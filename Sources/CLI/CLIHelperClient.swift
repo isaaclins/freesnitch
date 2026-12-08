@@ -190,10 +190,11 @@ final class CLIHelperClient: NSObject {
     }
 
     func refreshBlocklists() async throws {
-        // A failed refresh is a list that could not be downloaded (#252) or
-        // whose download could not be saved (#278), not a helper or pf problem.
+        // A failed refresh is a list or address feed that could not be
+        // downloaded (#252, #497) or whose download could not be saved (#278),
+        // not a helper or pf problem.
         try await requireSuccess(timeout: 120,
-                                 remediation: "Check that each list's address is reachable and that the disk has free space, then run `freesnitch blocklists refresh` again.") { proxy, reply in
+                                 remediation: "Check that each list's and feed's address is reachable and that the disk has free space, then run `freesnitch blocklists refresh` again.") { proxy, reply in
             proxy.refreshBlocklists(reply: reply)
         }
     }

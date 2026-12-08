@@ -74,6 +74,14 @@ enum DemoMode {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_RESTART"] == "1"
     }
 
+    /// `FREESNITCH_DEMO_DNS_LISTENER_LOST=1`: pf holds the rules, but the
+    /// DNS proxy's TCP listener on 127.0.0.1 failed, for reviewing what
+    /// Settings and the Rules sidebar say about it (#500).
+    static var dnsListenerLost: [DNSListenerFailure] {
+        guard isOn, ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DNS_LISTENER_LOST"] == "1" else { return [] }
+        return [DNSListenerFailure(transport: "tcp", address: "127.0.0.1", reason: "POSIXErrorCode(rawValue: 48): Address already in use")]
+    }
+
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.
     static var settingsPane: String? {
         isOn ? ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SETTINGS_PANE"] : nil

@@ -525,6 +525,15 @@ public struct RuleMatcher: Sendable {
         // The same holds for what comes back to it: Bonjour answers arrive as
         // incoming multicast on 5353 (#431), and asking about them or dropping
         // them breaks every app's .local names, printers and AirPlay alike.
+        //
+        // The destination is not checked against the configured resolvers
+        // (#432), so an app that hands the resolver its own encrypted DNS
+        // server gets this default too. The resolver's own encrypted lookups
+        // also reach servers no readable setting lists: a designated resolver
+        // DDR finds at another address, a DNS settings profile another app
+        // installed. Asking about one of those would stall the Mac's DNS
+        // again. A rule for the app the lookup is made for, or for the
+        // resolver's name, still decides it above.
         if sentBySystemResolver { return (askFloor ? .ask : .allow, skipped, nil) }
         switch defaultMode {
         case .alert: return (.ask, skipped, nil)

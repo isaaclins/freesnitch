@@ -1333,6 +1333,134 @@ struct IPBlocklistHarness {
         checks.expect(bothFailed.failureMessage == "Could not download Example List. Its last saved entries are still blocked. "
                         + "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved.",
                       "a failed list and unsaved feed settings must each get their own sentence: \(bothFailed.failureMessage ?? "nil")")
+
+        // A feed that could not be downloaded is named in the refresh's
+        // answer (#497), not only on the feed: Refresh Lists and
+        // `freesnitch blocklists refresh` both show this message. One feed
+        // downloaded before and keeps blocking its copy; the other never
+        // downloaded and blocks nothing, and the message tells them apart.
+        let neverID = IPBlocklistCatalog.defaults[1].id.uuidString
+        let keptName = fresh.ipFeeds().first { $0.id.uuidString == feedID }!.name
+        let neverName = IPBlocklistCatalog.defaults[1].name
+        fresh.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        checks.expect(fresh.setIPFeedEnabled(idString: neverID, enabled: true),
+                      "the second feed must switch on for the failed-feed refresh")
+        let feedsDown = await fresh.refreshAll()
+        checks.expect(!feedsDown.isComplete,
+                      "a refresh where an address feed failed must not be reported as clean (#497)")
+        checks.expect(feedsDown.failedFeeds.sorted { $0.name < $1.name }
+                        == [BlocklistManager.FailedFeed(name: keptName, keptLastDownload: true),
+                            BlocklistManager.FailedFeed(name: neverName, keptLastDownload: false)]
+                        .sorted { $0.name < $1.name },
+                      "every failed feed must be named with whether it still blocks: \(feedsDown.failedFeeds)")
+        checks.expect(feedsDown.failureMessage
+                        == "Could not download the address feed \(keptName). It still blocks the addresses from its last download. "
+                        + "Could not download the address feed \(neverName). It blocks nothing until it downloads.",
+                      "the refresh message must name each failed feed: \(feedsDown.failureMessage ?? "nil")")
+        checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9"),
+                      "reporting a failed feed must not stop its last download from blocking")
+        checks.expect(BlocklistManager.DomainRefreshResult(failedLists: [], failedFeeds: [
+                          .init(name: "Beta", keptLastDownload: false), .init(name: "Alpha", keptLastDownload: false)]).failureMessage
+                        == "Could not download the address feeds Alpha, Beta. They block nothing until they download.",
+                      "several failed feeds must share one sentence")
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        let feedsBack = await fresh.refreshAll()
+        checks.expect(feedsBack.isComplete && feedsBack.failureMessage == nil,
+                      "a refresh where every feed downloaded must read as clean again: \(feedsBack.failureMessage ?? "nil")")
+        fresh.setIPFeedEnabled(idString: neverID, enabled: false)
+
+        // A refresh another one overtook answers with what was published,
+        // not with its own dropped result (#497): the first download fails
+        // slowly, a newer one downloads the feed meanwhile and publishes, so
+        // Refresh Lists must not say the feed failed.
+        final class SlowFirstFetch: @unchecked Sendable {
+            private let lock = NSLock()
+            private var calls = 0
+            let started = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            func next() -> Int { lock.lock(); defer { lock.unlock() }; calls += 1; return calls }
+        }
+        let slowFirst = SlowFirstFetch()
+        fresh.ipFeedFetcher = { _ in
+            guard slowFirst.next() == 1 else { return .body("198.51.100.0/24\n203.0.113.0/24\n") }
+            slowFirst.started.signal()
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().async { slowFirst.release.wait(); done.resume() }
+            }
+            return .failure("simulated network unreachable")
+        }
+        let overtakenRefresh = Task { await fresh.refreshAll() }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async { slowFirst.started.wait(); done.resume() }
+        }
+        let newerPublished = await fresh.refreshIPBlocklists()
+        slowFirst.release.signal()
+        let overtaken = await overtakenRefresh.value
+        checks.expect(newerPublished, "the newer feed download must publish")
+        checks.expect(overtaken.failedFeeds.isEmpty && overtaken.isComplete,
+                      "an overtaken refresh must answer with the published download, not its dropped failure: \(overtaken.failureMessage ?? "nil")")
+        // Overtaken by a switch that no download follows, the refresh
+        // downloads again instead of waiting for one that never comes.
+        let bareToggleCalls = DownloadCounter()
+        fresh.ipFeedFetcher = { _ in
+            bareToggleCalls.bump()
+            guard bareToggleCalls.count == 1 else { return .body("198.51.100.0/24\n203.0.113.0/24\n") }
+            _ = fresh.toggleIPFeed(idString: feedID, enabled: true)
+            return .failure("simulated network unreachable")
+        }
+        let afterBareToggle = await fresh.refreshAll()
+        checks.expect(afterBareToggle.isComplete && bareToggleCalls.count == 2,
+                      "a refresh a bare switch overtook must download again and answer with that: \(afterBareToggle.failureMessage ?? "nil"), \(bareToggleCalls.count) downloads")
+        // The download again publishes but its feed settings can't be
+        // saved: that is reported (#628), not lost with the dropped one.
+        let unsavedRetryCalls = DownloadCounter()
+        final class Locker: @unchecked Sendable { var db: OpaquePointer? }
+        let retryLocker = Locker()
+        fresh.ipFeedFetcher = { _ in
+            unsavedRetryCalls.bump()
+            if unsavedRetryCalls.count == 1 {
+                _ = fresh.toggleIPFeed(idString: feedID, enabled: true)
+                return .failure("simulated network unreachable")
+            }
+            if sqlite3_open(freshPath, &retryLocker.db) == SQLITE_OK {
+                sqlite3_exec(retryLocker.db, "BEGIN EXCLUSIVE;", nil, nil, nil)
+            }
+            return .body("198.51.100.0/24\n203.0.113.0/24\n")
+        }
+        let unsavedRetry = await fresh.refreshAll()
+        sqlite3_exec(retryLocker.db, "ROLLBACK;", nil, nil, nil)
+        sqlite3_close(retryLocker.db)
+        checks.expect(unsavedRetry.feedsNotSaved && unsavedRetry.failedFeeds.isEmpty && unsavedRetryCalls.count == 2,
+                      "a retry whose feed settings could not be saved must say so: \(unsavedRetry.failureMessage ?? "nil"), \(unsavedRetryCalls.count) downloads")
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        let savedAgain = await fresh.refreshAll()
+        checks.expect(savedAgain.isComplete, "once the lock is gone the feeds must save again: \(savedAgain.failureMessage ?? "nil")")
+        // When the downloads again are overtaken too, the answer is the
+        // download that is enforced, not the dropped attempts: here the
+        // enforced one had only the second feed failing, while every dropped
+        // attempt failed both.
+        fresh.ipFeedFetcher = { feed in
+            feed.id.uuidString == feedID ? .body("198.51.100.0/24\n203.0.113.0/24\n") : .failure("simulated network unreachable")
+        }
+        checks.expect(fresh.setIPFeedEnabled(idString: neverID, enabled: true), "the second feed must switch on for the run-out case")
+        let enforcedFirst = await fresh.refreshAll()
+        checks.expect(enforcedFirst.failedFeeds == [BlocklistManager.FailedFeed(name: neverName, keptLastDownload: false)],
+                      "the enforced download must have only the second feed failing: \(enforcedFirst.failedFeeds)")
+        let runOutCalls = DownloadCounter()
+        fresh.ipFeedFetcher = { feed in
+            if feed.id.uuidString == feedID {
+                runOutCalls.bump()
+                _ = fresh.toggleIPFeed(idString: feedID, enabled: true)
+            }
+            return .failure("simulated network unreachable")
+        }
+        let runOut = await fresh.refreshAll()
+        checks.expect(runOutCalls.count == 3, "an overtaken refresh must download again at most twice, got \(runOutCalls.count) downloads")
+        checks.expect(runOut.failedFeeds == [BlocklistManager.FailedFeed(name: neverName, keptLastDownload: false)] && !runOut.feedsNotSaved,
+                      "with the retries used up the answer must be the enforced download: \(runOut.failureMessage ?? "nil")")
+        fresh.setIPFeedEnabled(idString: neverID, enabled: false)
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        _ = await fresh.refreshAll()
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
