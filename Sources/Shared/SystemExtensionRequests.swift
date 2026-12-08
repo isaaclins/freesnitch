@@ -35,6 +35,18 @@ public struct SystemExtensionRequests {
         current = (request, kind)
     }
 
+    /// Stops waiting on the request sent last, so nothing macOS still says
+    /// about it counts. Returns its kind, or nil when none was waiting.
+    ///
+    /// The uninstall withdraws the launch activation before it removes the
+    /// filter settings: an approval landing then must not turn the filter on
+    /// again in the middle of the uninstall (#684).
+    @discardableResult
+    public mutating func withdraw() -> Kind? {
+        defer { current = nil }
+        return current?.kind
+    }
+
     /// The kind of the request this answer belongs to, or nil when it belongs
     /// to a request that was replaced since (or was never sent from here) and
     /// must be ignored.
