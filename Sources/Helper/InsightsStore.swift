@@ -450,6 +450,7 @@ final class InsightsStore: @unchecked Sendable {
             }
             if done { return }
         }
+        PSLog.notice(PSLog.helper, "Insights store stayed busy; compacting the oversized file is put off until the next maintenance run")
     }
 
     private static let compactionAttempts = 50
