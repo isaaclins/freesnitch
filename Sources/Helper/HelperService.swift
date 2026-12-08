@@ -875,7 +875,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
             monitorSourceFailures: netmon.sourceFailures,
             pfctlLeftover: pfState.onlyLeftover ? true : nil,
-            pfAnchorAttached: pf.isAnchorAttached
+            pfAnchorAttached: pf.isAnchorAttached,
+            answersRefreshOutcome: true
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }

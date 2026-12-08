@@ -19,8 +19,9 @@
 #      untouched, while the CLI's English message stays as it was.
 #   5. Over a real NSXPC connection, a current helper's encoded outcome reaches
 #      the app intact, while an older helper that lacks the new call never
-#      answers it. So the app may only ask a helper of its own build, and
-#      HelperClient must gate the call that way (checked in its source).
+#      answers it. So the app may only ask a helper whose status says it has
+#      the call: the helper sets that flag, an older status decodes without
+#      it, and HelperClient gates the call on it (checked in its source).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -106,6 +107,13 @@ expect(BlocklistRefreshOutcome(failedLists: []).localizedFailureMessage == nil, 
 let wire = try! FreeSnitchWireCodec.encode(outcome)
 expect((try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: wire)) == outcome, "the outcome must survive the trip to the app")
 print("  refresh: \(refreshRU)")
+
+// The flag the app asks by: an older helper's status has no such key.
+let olderStatus = try! FreeSnitchWireCodec.encode(HelperStatus(version: "1.5.0", running: true, pfctlActive: false, dnsProxyActive: false, dnsProxyPort: 0, activeRules: 0, blockedToday: 0))
+expect(!(String(data: olderStatus, encoding: .utf8) ?? "").contains("answersRefreshOutcome"), "an older status must not carry the flag")
+expect((try? FreeSnitchWireCodec.decode(HelperStatus.self, from: olderStatus))?.answersRefreshOutcome == nil, "an older status must read as not answering")
+let newerStatus = try! FreeSnitchWireCodec.encode(HelperStatus(version: "1.5.0", running: true, pfctlActive: false, dnsProxyActive: false, dnsProxyPort: 0, activeRules: 0, blockedToday: 0, answersRefreshOutcome: true))
+expect((try? FreeSnitchWireCodec.decode(HelperStatus.self, from: newerStatus))?.answersRefreshOutcome == true, "a current status must say it answers")
 
 guard failures.isEmpty else {
     failures.forEach { print("FAIL \($0)") }
@@ -200,12 +208,16 @@ SWIFT
 xcrun swiftc -o "$WORK/xpc" "$ROOT"/Sources/Shared/*.swift "$WORK/xpcsrc/main.swift"
 "$WORK/xpc"
 
-# And HelperClient only asks a helper confirmed to run the app's own build.
+# The helper says it has the call, and an older helper's status, which lacks
+# the field, reads as not having it.
+grep -q 'answersRefreshOutcome: true' "$ROOT/Sources/Helper/HelperService.swift" \
+  || { echo "FAIL the helper's status no longer says it answers refreshBlocklistsOutcome"; exit 1; }
+# And HelperClient only asks a helper whose status says so.
 CLIENT="$ROOT/Sources/GUI/App/HelperClient.swift"
-grep -q 'if Self.helperAnswersRefreshOutcome(versionState), let outcome = proxy.refreshBlocklistsOutcome {' "$CLIENT" \
-  || { echo "FAIL HelperClient asks for the refresh outcome without checking the helper's build"; exit 1; }
+grep -q 'if Self.helperAnswersRefreshOutcome(status), let outcome = proxy.refreshBlocklistsOutcome {' "$CLIENT" \
+  || { echo "FAIL HelperClient asks for the refresh outcome without checking that the helper has it"; exit 1; }
 [ "$(grep -c 'refreshBlocklistsOutcome' "$CLIENT")" -eq 2 ] \
   || { echo "FAIL HelperClient calls refreshBlocklistsOutcome somewhere the version gate does not cover"; exit 1; }
-awk '/static func helperAnswersRefreshOutcome/,/^    }/' "$CLIENT" | grep -q 'if case .matching = state { return true }' \
-  || { echo "FAIL the refresh outcome gate no longer requires a matching helper build"; exit 1; }
-echo "blocklist failure translation: HelperClient gates the new call on a matching helper PASS"
+awk '/static func helperAnswersRefreshOutcome/,/^    }/' "$CLIENT" | grep -q 'status?.answersRefreshOutcome == true' \
+  || { echo "FAIL the refresh outcome gate no longer requires the helper to say it has the call"; exit 1; }
+echo "blocklist failure translation: HelperClient asks only a helper that says it has the new call PASS"
