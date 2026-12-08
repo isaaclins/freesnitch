@@ -22,6 +22,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
+import SQLite3
 
 @main
 struct Verify {
@@ -84,12 +85,25 @@ struct Verify {
         try expectRefused("prepare fails", query: "SELECT id, hit_count, last_used_at FROM rules_gone;")
 
         // 2. The counters query returns the allow rule, then the next step fails.
+        //    UNION ALL streams its arms in order (no sorter), so the first step
+        //    answers a row and only the second one evaluates the bad value.
         let stepFails = """
-        SELECT id,
-               CASE WHEN id = '\(deny.id.uuidString)' THEN json('{') ELSE hit_count END,
-               last_used_at
-        FROM rules ORDER BY id = '\(deny.id.uuidString)';
+        SELECT id, hit_count, last_used_at FROM rules WHERE id = '\(allow.id.uuidString)'
+        UNION ALL
+        SELECT id, json('{'), last_used_at FROM rules WHERE id = '\(deny.id.uuidString)';
         """
+        var probe: OpaquePointer?
+        var stmt: OpaquePointer?
+        guard sqlite3_open(CommandLine.arguments[1], &probe) == SQLITE_OK,
+              sqlite3_prepare_v2(probe, stepFails, -1, &stmt, nil) == SQLITE_OK else { fatalError("probe setup failed") }
+        let firstStep = sqlite3_step(stmt)
+        let firstID = firstStep == SQLITE_ROW ? String(cString: sqlite3_column_text(stmt, 0)) : ""
+        let secondStep = sqlite3_step(stmt)
+        sqlite3_finalize(stmt)
+        sqlite3_close(probe)
+        check(firstStep == SQLITE_ROW && firstID == allow.id.uuidString
+              && secondStep != SQLITE_ROW && secondStep != SQLITE_DONE,
+              "the replayed read returns one row, then its next step fails")
         try expectRefused("a step fails after one row", query: stepFails)
 
         // 3. With the read working, the same save goes through and keeps the hits.
