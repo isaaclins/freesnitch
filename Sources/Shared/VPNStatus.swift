@@ -225,14 +225,15 @@ public enum VPNStatus {
     /// when no VPN handles any lookups. `routesThroughProxy` is whether the
     /// Mac's lookups reach FreeSnitch's DNS proxy right now; `networkResolvers`
     /// are the DNS servers of the network underneath the VPN.
-    /// `lookupsArrive` is whether the proxy has received lookups lately, the
-    /// proof that Tailscale really passes them on.
+    /// `lookupsArrive` is whether the proxy has received lookups lately. It is a
+    /// sign, not proof, that Tailscale passes them on: a lookup sent straight
+    /// to 127.0.0.1 counts too, so the text never claims more than that.
     public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool, networkResolvers: [String] = [],
                                   lookupsArrive: Bool = false) -> String? {
         if let owner = dnsOwner(vpns), !routesThroughProxy, forwardsToProxy(vpns, networkResolvers: networkResolvers) {
             let servers = owner.dnsServers.joined(separator: ", ")
             if lookupsArrive {
-                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and passes every other lookup on to this Mac's DNS server, FreeSnitch, which is receiving them, so blocking and the upstream still apply. Only tailnet names bypass FreeSnitch.")
+                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to this Mac's DNS server, FreeSnitch. Lookups are reaching FreeSnitch, so that looks to be working, but FreeSnitch can't tell which app or resolver sent them. Tailnet names always bypass FreeSnitch, and an exit node or Override DNS servers in the Tailscale admin console would send the rest elsewhere. Insights shows which names arrive.")
             }
             return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console.")
         }
@@ -267,7 +268,7 @@ public enum VPNStatus {
 
 /// Whether lookups have reached the DNS proxy lately, from the running count
 /// the helper reports with every status (#437). The settings only say where
-/// Tailscale should send lookups; this is the proof that it does.
+/// Tailscale should send lookups; arriving lookups are a sign that it does.
 public struct DNSLookupArrivals: Equatable, Sendable {
     /// How long one arrival counts as "lately".
     public static let window: TimeInterval = 120

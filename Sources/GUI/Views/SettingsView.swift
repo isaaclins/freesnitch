@@ -285,9 +285,9 @@ struct SettingsView: View {
         VPNStatus.forwardsToProxy(network.vpns, networkResolvers: network.networkResolvers)
     }
 
-    /// Lookups have reached the proxy lately: the proof the setting above
+    /// Lookups have reached the proxy lately: a sign the setting above
     /// works, which no setting can give (an exit node or the tailnet's own
-    /// DNS servers send them elsewhere).
+    /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
     private var lookupsArrive: Bool {
         DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: Date())
     }
@@ -363,7 +363,7 @@ struct SettingsView: View {
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
         if let vpnDNS, reachesProxyThroughVPN, lookupsArrive {
-            return (String(localized: "Yes, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
+            return (String(localized: "Probably, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A
         // split-DNS one takes just its domains, so the rest still bypass

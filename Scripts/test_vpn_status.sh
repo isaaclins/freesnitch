@@ -100,9 +100,9 @@ struct Verify {
               VPNStatus.forwardsToProxy(VPNStatus.connectedVPNs(in: onProxy), networkResolvers: underTS))
         let tsOnProxy = VPNStatus.connectedVPNs(in: onProxy)
         let viaTS = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: true) ?? ""
-        check("with lookups arriving, the DNS line says only tailnet names bypass FreeSnitch",
+        check("with lookups arriving, the DNS line says it looks to be working, without claiming blocking applies",
               viaTS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53). It answers names in your tailnet itself")
-                && viaTS.contains("which is receiving them") && viaTS.contains("Only tailnet names bypass FreeSnitch."))
+                && viaTS.contains("Lookups are reaching FreeSnitch, so that looks to be working") && viaTS.contains("Tailnet names always bypass FreeSnitch") && !viaTS.contains("still apply"))
         check("and no longer says blocking doesn't apply at all", !viaTS.contains("don't apply while it is connected"))
         let notArriving = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: false) ?? ""
         check("with no lookups arriving, nothing is claimed as protected",
