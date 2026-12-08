@@ -214,10 +214,15 @@ grep -q 'answersRefreshOutcome: true' "$ROOT/Sources/Helper/HelperService.swift"
   || { echo "FAIL the helper's status no longer says it answers refreshBlocklistsOutcome"; exit 1; }
 # And HelperClient only asks a helper whose status says so.
 CLIENT="$ROOT/Sources/GUI/App/HelperClient.swift"
-grep -q 'if Self.helperAnswersRefreshOutcome(status), let outcome = proxy.refreshBlocklistsOutcome {' "$CLIENT" \
+grep -q 'if Self.helperAnswersRefreshOutcome(current: connection, confirmed: refreshOutcomeConnection), let outcome = proxy.refreshBlocklistsOutcome {' "$CLIENT" \
   || { echo "FAIL HelperClient asks for the refresh outcome without checking that the helper has it"; exit 1; }
-[ "$(grep -c 'refreshBlocklistsOutcome' "$CLIENT")" -eq 2 ] \
+[ "$(grep -c '\.refreshBlocklistsOutcome' "$CLIENT")" -eq 1 ] \
   || { echo "FAIL HelperClient calls refreshBlocklistsOutcome somewhere the version gate does not cover"; exit 1; }
-awk '/static func helperAnswersRefreshOutcome/,/^    }/' "$CLIENT" | grep -q 'status?.answersRefreshOutcome == true' \
-  || { echo "FAIL the refresh outcome gate no longer requires the helper to say it has the call"; exit 1; }
+awk '/static func helperAnswersRefreshOutcome/,/^    }/' "$CLIENT" | grep -q 'return current === confirmed' \
+  || { echo "FAIL the refresh outcome gate no longer requires this connection's helper to have said it has the call"; exit 1; }
+# The confirmation belongs to one connection: set only from a status reply on
+# the connection still in use, and dropped when that connection goes away.
+grep -q 'self.refreshOutcomeConnection = status?.answersRefreshOutcome == true ? asked : nil' "$CLIENT" \
+  && awk '/let markDisconnected/,/^        }/' "$CLIENT" | grep -q 'self.refreshOutcomeConnection = nil' \
+  || { echo "FAIL the refresh outcome confirmation is not tied to the current connection"; exit 1; }
 echo "blocklist failure translation: HelperClient asks only a helper that says it has the new call PASS"
