@@ -15693,6 +15693,46 @@
           }
         }
       }
+    },
+    "The DNS proxy is not running, so lookups aren't filtered. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси не работает, поэтому запросы не фильтруются. Выключите и снова включите этот переключатель, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "On, but the DNS proxy is not running. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено, но DNS-прокси не работает. Выключите и снова включите, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В качестве DNS-сервера этого Mac указан сам Mac, но DNS-прокси FreeSnitch не работает. Если там не отвечает другое DNS-приложение, имена не будут разрешаться. Чтобы перезапустить прокси, выключите и снова включите применение правил в разделе «Основные» или верните прежний DNS-сервер в Системных настройках > Сеть."
+          }
+        }
+      }
+    },
+    "The DNS proxy is not running. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси не работает. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

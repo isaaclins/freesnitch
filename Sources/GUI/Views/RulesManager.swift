@@ -351,7 +351,7 @@ struct RulesManagerView: View {
         } else if state.enforcementOnlyLeftover {
             enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
         } else if EnforcementControl.showsDNSProxyLost(state) {
-            enforcementCaptionText(EnforcementControl.dnsProxyLostCaption, tint: .orange)
+            enforcementCaptionText(DNSProxyLostMessage.caption(state.dnsProxyLostListeners), tint: .orange)
         } else if state.enforcementEnabled, state.pfAnchorWaitsForRestart {
             enforcementCaptionText(EnforcementControl.restartCaption, tint: .orange)
         } else if state.enforcementEnabled {

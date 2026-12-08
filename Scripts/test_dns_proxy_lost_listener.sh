@@ -14,9 +14,12 @@
 #      helper (#510), or from a helper that predates the list.
 #   3. The switch keeps showing on and keeps the user's saved choice while it
 #      happens, and follows the helper off once pf is unloaded.
-#   4. The DNS pane says the proxy is partly in use when the Mac's DNS server
-#      is this Mac, never that names cannot be looked up, and that message
-#      comes before the one for a proxy that is fully down.
+#   4. A partial failure reads as "not fully running" everywhere, and the DNS
+#      pane says the proxy is partly in use when the Mac's DNS server is this
+#      Mac, never that names cannot be looked up. With all four listeners
+#      down it reads as not running and says names cannot be looked up. The
+#      restart advice is always off and on again, and this answer comes
+#      before the pane's one for a proxy that was stopped.
 #   5. Settings, the DNS pane and the Rules sidebar read the state, and every
 #      message is in the String Catalog with a translation.
 #
@@ -86,16 +89,41 @@ struct Check {
                              changePending: false)
         expect(!toggle.shown && !toggle.saved, "the switch did not follow a turn-off from the command line")
 
-        // 4. The DNS pane's wording for both resolver setups.
-        let routed = DNSProxyLostMessage.usage(routesThroughProxy: true)
+        // 4. The wording, partial and complete, for both resolver setups.
+        expect(!DNSProxyLostMessage.isComplete([tcp]), "a TCP-only failure reads as complete")
+        expect(DNSProxyLostMessage.isComplete(all), "all four failed listeners do not read as complete")
+        expect(!DNSProxyLostMessage.isComplete(Array(all.dropLast())), "three failed listeners read as complete")
+        expect(DNSProxyLostMessage.warning([tcp]).contains("not fully running")
+               && DNSProxyLostMessage.caption([tcp]).contains("not fully running")
+               && DNSProxyLostMessage.status([tcp]) == "Not fully running",
+               "a partial failure does not read as not fully running")
+        expect(!DNSProxyLostMessage.warning(all).contains("fully") && !DNSProxyLostMessage.caption(all).contains("fully")
+               && DNSProxyLostMessage.status(all) == "Not running",
+               "all four failed listeners read as only partly down")
+        for failures in [[tcp], all] {
+            expect(DNSProxyLostMessage.warning(failures).contains("off and on again")
+                   && DNSProxyLostMessage.caption(failures).contains("off and on again"),
+                   "the warning does not say how to restart the proxy")
+        }
+        let routed = DNSProxyLostMessage.usage(routesThroughProxy: true, failures: [tcp])
         expect(routed.status == "Partly", "with DNS set to this Mac the pane does not say the proxy is partly used")
         expect(routed.detail.contains("not fully running") && routed.detail.contains("off and on again"),
                "with DNS set to this Mac the pane does not say how to restart the proxy")
         expect(!routed.detail.contains("cannot be looked up"),
                "with DNS set to this Mac the pane says names cannot be looked up while a listener still answers")
-        let direct = DNSProxyLostMessage.usage(routesThroughProxy: false)
-        expect(direct.status == "No" && direct.detail.contains("off and on again"),
-               "with DNS elsewhere the pane does not say how to restart the proxy")
+        let routedAll = DNSProxyLostMessage.usage(routesThroughProxy: true, failures: all)
+        expect(routedAll.status == "No" && routedAll.detail.contains("cannot be looked up"),
+               "with DNS set to this Mac and every listener down the pane does not say names cannot be looked up")
+        expect(routedAll.detail.contains("off and on again") && !routedAll.detail.contains("Turn enforcement on,"),
+               "with every listener down the pane tells the user to turn on enforcement that is already on")
+        for failures in [[tcp], all] {
+            let direct = DNSProxyLostMessage.usage(routesThroughProxy: false, failures: failures)
+            expect(direct.status == "No" && direct.detail.contains("off and on again"),
+                   "with DNS elsewhere the pane does not say how to restart the proxy")
+        }
+        expect(DNSProxyLostMessage.usage(routesThroughProxy: false, failures: [tcp]).detail.contains("not fully running")
+               && !DNSProxyLostMessage.usage(routesThroughProxy: false, failures: all).detail.contains("fully"),
+               "with DNS elsewhere the pane does not tell a partial failure from a complete one")
 
         if failures.isEmpty {
             print("dns proxy lost listener: \(passed) assertions PASS")
@@ -140,6 +168,10 @@ keys = [
     "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it.",
     "The DNS proxy is not fully running. Turn enforcement off and on again in General to restart it.",
     "Partly",
+    "The DNS proxy is not running, so lookups aren't filtered. Turn this off and on again to restart it.",
+    "On, but the DNS proxy is not running. Turn this off and on again to restart it.",
+    "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network.",
+    "The DNS proxy is not running. Turn enforcement off and on again in General to restart it.",
     "Not fully running",
     "%@ on %@ failed: %@",
 ]

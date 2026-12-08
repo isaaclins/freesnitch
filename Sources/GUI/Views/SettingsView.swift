@@ -215,7 +215,7 @@ struct SettingsView: View {
                         }
                     }
                     if state.enforcementFailure == nil, EnforcementControl.showsDNSProxyLost(state) {
-                        Label(EnforcementControl.dnsProxyLostWarning, systemImage: "exclamationmark.triangle.fill")
+                        Label(DNSProxyLostMessage.warning(state.dnsProxyLostListeners), systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(EnforcementControl.dnsProxyLostDetail(state.dnsProxyLostListeners))
@@ -264,7 +264,7 @@ struct SettingsView: View {
     private var dnsProxyStatus: String {
         guard state.helperConnected else { return String(localized: "Unavailable while the helper is not connected") }
         if state.dnsProxyEnabled { return String(localized: "Running on port \(String(state.dnsProxyPort))") }
-        if EnforcementControl.showsDNSProxyLost(state) { return String(localized: "Not fully running") }
+        if EnforcementControl.showsDNSProxyLost(state) { return DNSProxyLostMessage.status(state.dnsProxyLostListeners) }
         return state.enforcementEnabled ? String(localized: "Not running") : String(localized: "Off, because enforcement is off")
     }
 
@@ -311,7 +311,7 @@ struct SettingsView: View {
         // still answers, so the "nothing is listening" message below would be
         // wrong (#500).
         if EnforcementControl.showsDNSProxyLost(state), routesThroughProxy {
-            return DNSProxyLostMessage.usage(routesThroughProxy: true)
+            return DNSProxyLostMessage.usage(routesThroughProxy: true, failures: state.dnsProxyLostListeners)
         }
         // Pointed at this Mac with nothing listening, every lookup fails. That
         // is the one state here that breaks the network, so it comes first.
@@ -330,7 +330,7 @@ struct SettingsView: View {
         }
         guard state.dnsProxyEnabled else {
             if EnforcementControl.showsDNSProxyLost(state) {
-                return DNSProxyLostMessage.usage(routesThroughProxy: false)
+                return DNSProxyLostMessage.usage(routesThroughProxy: false, failures: state.dnsProxyLostListeners)
             }
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"), String(localized: "Enforcement is on, but the DNS proxy is not running."))
         }
