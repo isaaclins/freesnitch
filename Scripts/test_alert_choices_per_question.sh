@@ -61,3 +61,27 @@ SWIFT
 
 swiftc -O "$ROOT/Sources/GUI/Views/PerQuestion.swift" "$TMP/main.swift" -o "$TMP/check" 2>&1
 "$TMP/check"
+
+# The helper only fixes #558 if the alert keeps its choices in it, keyed on the
+# question on screen. Plain @State for them would bring the bug back with every
+# check above still green.
+VIEW="$ROOT/Sources/GUI/Views/ConnectionAlert.swift"
+wiring=0
+for needle in \
+  'private var picked = PerQuestion(Choices())' \
+  'picked.value(for: alert.id)' \
+  'picked.set(next, for: alert.id)'; do
+  if grep -qF "$needle" "$VIEW"; then
+    echo "alert choices: PASS: the alert view has \`$needle\`"
+  else
+    echo "alert choices: FAIL: the alert view lost \`$needle\`"; wiring=1
+  fi
+done
+for name in remember scope duration; do
+  if grep -qE "@State[^=]*var $name\b" "$VIEW"; then
+    echo "alert choices: FAIL: \`$name\` is plain view state again, it outlives the question"; wiring=1
+  else
+    echo "alert choices: PASS: \`$name\` is not plain view state"
+  fi
+done
+exit $wiring

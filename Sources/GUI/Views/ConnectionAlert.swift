@@ -20,13 +20,13 @@ struct ConnectionAlertView: View {
     private var remember: Bool { choices.remember }
     private var scope: AppState.RememberScope { choices.scope }
     private var duration: AppState.RememberDuration { choices.duration }
+    private func pick<V>(_ path: WritableKeyPath<Choices, V>, _ value: V) {
+        var next = choices
+        next[keyPath: path] = value
+        picked.set(next, for: alert.id)
+    }
     private func choice<V>(_ path: WritableKeyPath<Choices, V>) -> Binding<V> {
-        Binding(get: { choices[keyPath: path] },
-                set: { value in
-                    var next = choices
-                    next[keyPath: path] = value
-                    picked.set(next, for: alert.id)
-                })
+        Binding(get: { choices[keyPath: path] }, set: { pick(path, $0) })
     }
     /// Off for a moment after the question on screen is replaced by the next
     /// one. A question nobody answered closes by itself (#225), so the next
@@ -200,7 +200,7 @@ struct ConnectionAlertView: View {
             // hand-stacked rows never quite manage.
             Form {
                 Toggle("Remember this decision", isOn: choice(\.remember))
-                Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { choice(\.scope).wrappedValue = $0 })) {
+                Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { pick(\.scope, $0) })) {
                     ForEach(availableScopes) { s in Text(s.title).tag(s) }
                 }.disabled(!remember)
                 Picker("Expires", selection: choice(\.duration)) {
