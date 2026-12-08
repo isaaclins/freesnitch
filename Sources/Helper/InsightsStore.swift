@@ -828,12 +828,17 @@ final class InsightsStore: @unchecked Sendable {
         try verifyPath(file, info: info, kind: kind ?? S_IFREG, mode: mode)
     }
 
+    /// Checks `file` is a `kind` owned by the store with exactly `mode`, and
+    /// removes any extended ACL entry from it, or throws.
     private func verifyPath(_ file: String, info: stat, kind: mode_t, mode: Int16) throws {
         guard (info.st_mode & S_IFMT) == kind,
               info.st_uid == expectedUID,
               (info.st_mode & 0o7777) == mode_t(mode) else {
             throw storeError("insecure owner, type, or mode: \(file)")
         }
+        // chmod leaves ACL entries in place, and one (set directly or
+        // inherited from the folder) would still let others read (#533).
+        if let reason = PrivateFileACL.clear(file) { throw storeError("\(reason): \(file)") }
     }
 
     private func verifyDatabaseFilesLocked() throws {
