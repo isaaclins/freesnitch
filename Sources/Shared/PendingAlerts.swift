@@ -766,10 +766,18 @@ public final class PendingAlertRegistry: @unchecked Sendable {
 
     /// The alerts that can be answered right now, oldest first. Due entries are
     /// expired first, so a caller can never be shown an alert it cannot answer.
+    /// Each one's `expiresAt` is read off its uptime deadline against `now`,
+    /// so `freesnitch alerts` shows the time actually left after a sleep or a
+    /// change of the system clock (#559).
     public func pending(now: Date = Date()) -> [PendingAlertDescriptor] {
         expireDueEntries(now: now)
+        let current = uptime()
         lock.lock()
-        let descriptors = entries.values.map(\.descriptor)
+        let descriptors = entries.values.map { entry in
+            let left = current.duration(to: entry.deadline).components
+            let seconds = Double(left.seconds) + Double(left.attoseconds) / 1e18
+            return entry.descriptor.withExpiration(now.addingTimeInterval(seconds))
+        }
         lock.unlock()
         return descriptors.sorted { $0.askedAt < $1.askedAt }
     }
