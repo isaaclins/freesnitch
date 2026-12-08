@@ -26,6 +26,14 @@ public struct BlocklistEdits: Codable, Sendable, Equatable {
     }
 
     public var isEmpty: Bool { added.isEmpty && removed.isEmpty }
+
+    /// What a list blocks: what its source carried, plus `added`, minus `removed`.
+    public func applied(to source: Set<String>) -> Set<String> {
+        var set = source
+        set.formUnion(added)
+        set.subtract(removed)
+        return set
+    }
 }
 
 /// One place that decides what a blocklist entry is.

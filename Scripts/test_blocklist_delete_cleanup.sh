@@ -122,7 +122,7 @@ struct Verify {
             let url = "https://lists.example/hosts.txt"
             let remote = try store.addCustomBlocklist(name: "Remote", url: url, enabled: true, profileName: profile)
             let stored = try store.storeBlocklistDownload(id: remote.id, fromURL: url,
-                                                          domains: domains("remote", 300), at: Date())
+                                                          sourceDomains: Set(domains("remote", 300)), at: Date())
             expect(stored, "the download should be stored while the list exists")
             _ = try store.addBlocklistEntries(id: remote.id, domains: ["by-hand.example"])
             expect(entries(path, remote.id) == 301, "the downloaded list should hold its names")
@@ -130,7 +130,7 @@ struct Verify {
             expect(entries(path, remote.id) == 0, "a deleted downloaded list's names stayed")
             expect(editRecords(path, remote.id) == 0, "a deleted downloaded list's edit record stayed")
             let late = try store.storeBlocklistDownload(id: remote.id, fromURL: url,
-                                                        domains: domains("late", 300), at: Date())
+                                                        sourceDomains: Set(domains("late", 300)), at: Date())
             expect(!late, "a download finishing after the delete must not be stored")
             expect(entries(path, remote.id) == 0, "a download finishing after the delete stored names")
             do {
