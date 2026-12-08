@@ -278,6 +278,15 @@ struct Verify {
 }
 SWIFT
 
+# The arrival check only sees lookups when the app keeps fetching the helper's
+# status: once connected, the helper poll stops asking, so the DNS tab has to.
+settings="$ROOT/Sources/GUI/Views/SettingsView.swift"
+tab="$(awk '/private var dnsTab: some View/,/static let dnsStatusInterval/' "$settings")"
+if ! grep -q 'state.helper.refreshStatus()' <<<"$tab" || ! grep -q 'while !Task.isCancelled' <<<"$tab"; then
+  echo "vpn status harness: FAIL the DNS tab no longer refreshes the helper's status while it is open"
+  exit 1
+fi
+
 xcrun swiftc -O -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos13.0 -parse-as-library \
   -o "$TMP/run" "$ROOT"/Sources/Shared/*.swift "$TMP/verify.swift"
 "$TMP/run"

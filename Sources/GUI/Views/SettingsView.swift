@@ -11,6 +11,9 @@ struct SettingsView: View {
     /// anything to apply.
     @State private var savedDoH = ""
     @State private var dohError: String?
+    /// Moves on every status refresh while the DNS tab is open, so "lookups
+    /// arrived lately" is read again even when the count didn't change (#437).
+    @State private var dnsTick = Date()
     /// The resolvers macOS uses and the VPNs connected, kept current (#424).
     @ObservedObject private var network = VPNMonitor.shared
     private var systemResolvers: [String] { network.systemResolvers }
@@ -289,7 +292,7 @@ struct SettingsView: View {
     /// works, which no setting can give (an exit node or the tailnet's own
     /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
     private var lookupsArrive: Bool {
-        DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: Date())
+        DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: max(dnsTick, Date()))
     }
 
     /// A DNS server set to one of this Mac's own network addresses. Before
@@ -532,7 +535,22 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        // The helper's status is otherwise only fetched on connect and after
+        // a change, so the proxy's lookup count would stand still and the
+        // Tailscale line could never see lookups arrive (#437). Ask again
+        // while this tab is open; the task ends when it closes.
+        .task {
+            while !Task.isCancelled {
+                if !DemoMode.isOn, state.helperConnected { state.helper.refreshStatus() }
+                dnsTick = Date()
+                try? await Task.sleep(nanoseconds: Self.dnsStatusInterval)
+            }
+        }
     }
+
+    /// How often the DNS tab asks the helper for its status: well inside the
+    /// two-minute window, so arriving lookups show within seconds.
+    static let dnsStatusInterval: UInt64 = 10_000_000_000
 
     /// Deliberate removal, deliberately its own tab. It must not sit next to
     /// the helper's Repair action in General: repair and uninstall are
