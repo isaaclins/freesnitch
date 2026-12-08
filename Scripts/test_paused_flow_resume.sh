@@ -330,18 +330,23 @@ do {
     let queue = DispatchQueue(label: "paused flow harness")
     let scheduler = DispatchPausedFlowScheduler(queue: queue)
     let done = DispatchSemaphore(value: 0)
-    var ranOnStack = true
+    // Set only while `run` is being called: work that sees it set ran on the
+    // scheduling stack.
+    var scheduling = false
+    var ranOnStack: Bool?
     var ranAt: UInt64 = 0
     let target = scheduler.nowNanos + 30 * ms
     queue.sync {
+        scheduling = true
+        scheduler.run(atNanos: 0) { ranOnStack = scheduling }
         scheduler.run(atNanos: target) { ranAt = scheduler.nowNanos; done.signal() }
-        scheduler.run(atNanos: 0) { ranOnStack = false }
+        scheduling = false
     }
     // Only waits for the work to run; how long it takes does not matter.
     let finished = done.wait(timeout: .now() + 30) == .success
     expect(finished, "the dispatch scheduler runs its work")
     queue.sync {}
-    expect(!ranOnStack, "the dispatch scheduler never runs work on the stack that scheduled it")
+    expect(ranOnStack == false, "the dispatch scheduler never runs work on the stack that scheduled it")
     expect(ranAt >= target, "the dispatch scheduler never runs work early")
 }
 
