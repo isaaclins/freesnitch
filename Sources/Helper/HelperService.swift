@@ -875,7 +875,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
             monitorSourceFailures: netmon.sourceFailures,
             pfctlLeftover: pfState.onlyLeftover ? true : nil,
-            pfAnchorAttached: pf.isAnchorAttached
+            pfAnchorAttached: pf.isAnchorAttached,
+            answersRefreshOutcome: true
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1197,6 +1198,19 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             // of a plain success (#252, #497).
             let result = await self.blocklists.refreshAll()
             reply(result.isComplete, result.failureMessage)
+        }
+    }
+
+    func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void) {
+        Task {
+            let result = await self.blocklists.refreshAll()
+            do {
+                reply(try FreeSnitchWireCodec.encode(result), nil)
+            } catch {
+                // The refresh itself ran; only its answer could not be put
+                // into words the app reads, so it gets the English ones.
+                reply(Data(), result.failureMessage ?? "The refresh result could not be encoded: \(error.localizedDescription)")
+            }
         }
     }
 

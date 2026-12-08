@@ -525,7 +525,12 @@ public struct HelperStatus: Codable, Sendable {
     public var pfAnchorAttached: Bool?
     /// The anchor is loaded but packets do not pass through it yet.
     public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil) {
+    /// True when this helper answers `refreshBlocklistsOutcome` (#505). A
+    /// helper without that call drops it unanswered, so the app asks only a
+    /// helper that says it has it. Nil from helpers that predate it.
+    public var answersRefreshOutcome: Bool?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil) {
+        self.answersRefreshOutcome = answersRefreshOutcome
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.monitorSourceFailures = monitorSourceFailures
         self.pfctlLeftover = pfctlLeftover

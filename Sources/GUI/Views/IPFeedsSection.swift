@@ -81,7 +81,7 @@ struct IPFeedsSection: View {
         }
         if feed.isBlockingFromLastDownload, let loaded = feed.loadedEntryCount {
             let when = feed.lastUpdated.map { $0.formatted(.relative(presentation: .named)) }
-            let reason = feed.lastError ?? ""
+            let reason = feed.lastError.map { IPFeedFailure(helperText: $0).localizedReason } ?? ""
             return when.map { String(localized: "Couldn't download again, so it still blocks its \(loaded) entries from \($0): \(reason)") }
                 ?? String(localized: "Couldn't download again, so it still blocks its \(loaded) entries from the last download: \(reason)")
         }
@@ -89,7 +89,8 @@ struct IPFeedsSection: View {
             return String(localized: "Only \(loaded) of \(feed.entryCount) entries fit under the address limit and block.")
         }
         if let error = feed.lastError {
-            return String(localized: "Not loaded, so it blocks nothing: \(error)")
+            let reason = IPFeedFailure(helperText: error).localizedReason
+            return String(localized: "Not loaded, so it blocks nothing: \(reason)")
         }
         guard let updated = feed.lastUpdated else {
             return String(localized: "Not downloaded yet.")
