@@ -1167,8 +1167,14 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     }
 
     func enableBlocklist(idString: String, enabled: Bool, reply: @escaping (Bool, String?) -> Void) {
-        guard let id = UUID(uuidString: idString),
-              store.allBlocklists().contains(where: { $0.id == id }) else {
+        guard let id = UUID(uuidString: idString) else {
+            reply(false, "blocklist not found"); return
+        }
+        // Same audit trail as an address feed switch (#551). Only the parsed
+        // id is logged: it is random and holds nothing about the user, unlike
+        // the list's name or address.
+        PSLog.error(PSLog.helper, "AUDIT: blocklist \(public: id.uuidString) \(public: enabled ? "enable" : "disable") requested")
+        guard store.allBlocklists().contains(where: { $0.id == id }) else {
             reply(false, "blocklist not found"); return
         }
         // Only the on/off state is written, for the active profile, the same
