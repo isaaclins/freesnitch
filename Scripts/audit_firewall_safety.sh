@@ -653,7 +653,7 @@ printf '%s\n' "$save_current_body" | grep -B1 -F 'enableFilter(fromSettings: tru
   || fail "turning the filter on in System Settings leaves the app saying it is not filtering"
 may_run_body="$(awk '/private var settingsTurnOnMayRun: Bool/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 grep -Fq 'case .idle: return true' <<<"$may_run_body" \
-  && grep -Fq 'case .failed: return turnOnFromSettings' <<<"$may_run_body" \
+  && grep -Fq 'case .failed: return turnOnFromSettings || turnOnFailureShown' <<<"$may_run_body" \
   && grep -Fq 'default: return false' <<<"$may_run_body" \
   && grep -A3 -F 'status = .activating' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'turnOnFromSettings = false' \
   || fail "a turn-on from System Settings runs during approval or after a failed activation, or a failed one can't be tried again (#383)"
@@ -664,6 +664,21 @@ grep -A4 -F 'if loadError == nil && self.persistenceCycle.enableRequested' "$SYS
 clear_banner_body="$(printf '%s\n' "$apply_body" | read_all_then awk '/case \.clearBanner:/ {a=1; next} a && /^        (case |})/ {exit} a {print}')"
 printf '%s\n' "$clear_banner_body" | grep -A1 -F 'if (filterConfigurationActive || abandonedTurnOnShown) && !persistenceCycle.enableRequested {' | read_all_then grep -Fq 'showNotFiltering()' \
   || fail "turning the filter off in System Settings leaves the app saying the firewall is active (#361)"
+# A turn-on that failed with the extension running (the configuration
+# couldn't be loaded or saved, or the helper gave no rules) counts the filter
+# as off and can be tried again by turning it on in System Settings, whoever
+# asked for it; a failed activation of the extension still can't (#390).
+fail_turn_on_body="$(awk '/private func failTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
+plain_fail_body="$(awk '/private func fail\(_ message: String\)/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
+grep -Fq 'fail(message)' <<<"$fail_turn_on_body" \
+  && grep -Fq 'turnOnFailureShown = true' <<<"$fail_turn_on_body" \
+  && grep -Fq 'filterOff.turnOnFailed()' <<<"$fail_turn_on_body" \
+  && grep -Fq 'turnOnFailureShown = false' <<<"$plain_fail_body" \
+  && grep -Fq 'turnOnFailureShown = false' <<<"$enable_body" \
+  && grep -Fq 'self.failTurnOn(String(localized: "filter load: ' "$SYSTEM_EXTENSION_MANAGER" \
+  && grep -Fq 'self.failTurnOn(String(localized: "filter save: ' "$SYSTEM_EXTENSION_MANAGER" \
+  && awk '/private func failAbandonedTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'failTurnOn(message)' \
+  || fail "after a failed turn-on, turning the filter on in System Settings keeps the app on failed (#390)"
 # A turn-on from System Settings that the helper gave no rules for: turned
 # off there again meanwhile, that is not a failed turn-on (#382).
 snapshot_status_body="$(awk '/private func recordSnapshotStatus\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
@@ -1187,7 +1202,7 @@ fi
 
 require_text "$SYSTEM_EXTENSION_MANAGER" "@Published var status: Status = .idle" \
   "system extension status is not published"
-require_text "$SYSTEM_EXTENSION_MANAGER" "self.fail(String(localized: \"filter save: \\(saveError.localizedDescription)\"))" \
+require_text "$SYSTEM_EXTENSION_MANAGER" "self.failTurnOn(String(localized: \"filter save: \\(saveError.localizedDescription)\"))" \
   "filter-save failures are not recorded in the published status"
 require_text "$SYSTEM_EXTENSION_MANAGER" "guard let kind = self.requests.kind(answering: request), kind != .properties else { return }" \
   "system extension request completion is not tied to the request it answers"
