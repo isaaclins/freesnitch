@@ -187,19 +187,12 @@ func peakResidentBytes() -> Int {
 /// looked at. Walking it line by line keeps the parse to what it keeps.
 func checkParserMemory(_ checks: Checks) {
     let lines = IPBlocklistLimits.maxFeedBytes / 2
-    let body = String(repeating: "a\n", count: lines)
-    let before = peakResidentBytes()
-    let entries = IPBlocklistFeedParser.entries(from: body)
-    let grown = peakResidentBytes() - before
-    checks.expect(entries.count == IPBlocklistLimits.maxEntriesPerFeed,
-                  "a feed of \(lines) tiny lines must stop at the entry limit, got \(entries.count)")
-    // What the parse keeps: 500k one-letter strings in an array, about 8 MB.
-    // An array of every line would be many times this ceiling.
+    // What the parse keeps: at most 500k one-letter strings in an array,
+    // about 8 MB. An array of every line would be many times this ceiling.
     let ceiling = 64 * 1024 * 1024
-    checks.expect(grown < ceiling,
-                  "parsing \(lines) tiny lines grew the peak by \(grown / 1_048_576) MB, more than \(ceiling / 1_048_576) MB")
-    checks.note("parsing a \(body.utf8.count / 1_048_576) MB feed of \(lines) lines grew the peak by \(grown / 1_048_576) MB")
 
+    // Comment lines first, while the peak is still only the body: nothing
+    // is kept, so any growth here is the walk itself.
     let comments = String(repeating: "#\n", count: lines)
     let beforeComments = peakResidentBytes()
     let none = IPBlocklistFeedParser.entries(from: comments)
@@ -207,6 +200,17 @@ func checkParserMemory(_ checks: Checks) {
     checks.expect(none.isEmpty, "a feed of only comment lines must yield nothing, got \(none.count)")
     checks.expect(grownComments < ceiling,
                   "parsing \(lines) comment lines grew the peak by \(grownComments / 1_048_576) MB, more than \(ceiling / 1_048_576) MB")
+    checks.note("parsing a 32 MB feed of \(lines) comment lines grew the peak by \(grownComments / 1_048_576) MB")
+
+    let body = String(repeating: "a\n", count: lines)
+    let before = peakResidentBytes()
+    let entries = IPBlocklistFeedParser.entries(from: body)
+    let grown = peakResidentBytes() - before
+    checks.expect(entries.count == IPBlocklistLimits.maxEntriesPerFeed,
+                  "a feed of \(lines) tiny lines must stop at the entry limit, got \(entries.count)")
+    checks.expect(grown < ceiling,
+                  "parsing \(lines) tiny lines grew the peak by \(grown / 1_048_576) MB, more than \(ceiling / 1_048_576) MB")
+    checks.note("parsing a \(body.utf8.count / 1_048_576) MB feed of \(lines) lines grew the peak by \(grown / 1_048_576) MB")
     checks.finish("feed parser memory")
 }
 
@@ -228,6 +232,8 @@ struct IPBlocklistHarness {
         let mixedFeed = IPBlocklistFeedParser.entries(from: "203.0.113.1\n203.0.113.2\r\n\n203.0.113.3\n")
         checks.expect(mixedFeed == ["203.0.113.1", "203.0.113.2", "203.0.113.3"],
                       "a feed with mixed line endings must yield each entry, got \(mixedFeed)")
+        checks.expect(IPBlocklistFeedParser.entries(from: "203.0.113.9\r") == ["203.0.113.9"],
+                      "a last line ending in a lone \\r must still yield its entry")
         checks.expect(IPBlocklistFeedParser.entries(from: "1.1.1.1\n2.2.2.2\n3.3.3.3\n", limit: 2) == ["1.1.1.1", "2.2.2.2"],
                       "the feed parser must stop at its entry limit")
         checks.expect(IPBlocklistFeedParser.entries(from: String(repeating: "1", count: IPBlocklistLimits.maxLineLength + 1) + "\r\n9.9.9.9").count == 1,
