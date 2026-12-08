@@ -452,6 +452,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "157.240.0.0/16", remoteIP: "157.240.0.0/16", direction: .outgoing, action: .ask, scope: .ip, priority: 40, profile: "default", hitCount: 0)
         ]
 
+        // Rules of a profile that isn't active, so the Rules window shows
+        // them as not in force and the Profiles counts include them.
+        state.adoptDemoRulesInEveryProfile(state.rules + [
+            Rule(processBundleId: "com.microsoft.teams2", processPath: "/Applications/Microsoft Teams.app", processName: "Microsoft Teams", remoteHost: "*.teams.microsoft.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0),
+            Rule(processBundleId: "com.tinyspeck.slackmacgap", processPath: "/Applications/Slack.app", processName: "Slack", remoteHost: "*.slack.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0)
+        ])
+
         // Synthetic blocklists. They are seeded straight into the profile
         // snapshot, which is where every screen reads them from (#135).
         let blocklists = [
