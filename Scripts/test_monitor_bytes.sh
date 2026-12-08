@@ -206,13 +206,59 @@ struct Verify {
             var at = 0
             while at < bytes.count {
                 let end = min(at + 4093, bytes.count)
-                monitor.ingestNettop(String(decoding: bytes[at..<end], as: UTF8.self))
+                monitor.ingestNettop(Data(bytes[at..<end]))
                 at = end
             }
             let seconds = Date().timeIntervalSince(started)
             print("monitor bytes harness: a burst of \(bytes.count) bytes took \(String(format: "%.3f", seconds)) s")
             check("a burst split at random points gives whole frames",
                   frames.count == 10 && frames.allSatisfy { $0.count == 300 } && frames[0][299].bytesIn == 2_990)
+        }
+
+        // A pipe read can end inside a multibyte character. Such a read used
+        // to fail to decode and was dropped whole, losing every line in it
+        // (#470). Here the cut falls inside the "é" of a process name: both
+        // reads together must give back the whole frame, names intact.
+        do {
+            let monitor = NetMonitor()
+            var frames: [[ProcessUsage]] = []
+            monitor.onProcessUsage = { frames.append($0) }
+            let text = ",bytes_in,bytes_out,\n"
+                + "launchd.1,10,1,\n"
+                + "Caf\u{e9} H\u{e9}l\u{e8}ne.4242,500,50,\n"
+                + "tcp4 10.0.0.2:50000<->1.2.3.4:443,500,50,\n"
+                + "\u{5FAE}\u{4FE1}.4343,700,70,\n"
+                + "Vivaldi Helper.2681,900,90,\n"
+                + ",bytes_in,bytes_out,\n"
+            let bytes = Array(text.utf8)
+            let e = Array("Caf".utf8).count + bytes.firstRange(of: Array("Caf".utf8))!.lowerBound
+            let cut = e + 1   // between the two bytes of the first "é"
+            let first = Data(bytes[..<cut]), second = Data(bytes[cut...])
+            check("the split really falls inside a character", String(data: first, encoding: .utf8) == nil)
+            monitor.ingestNettop(first)
+            monitor.ingestNettop(second)
+            check("a read that splits a non-ASCII name gives back the whole frame",
+                  frames.count == 1
+                    && frames[0].map(\.processName) == ["launchd", "Caf\u{e9} H\u{e9}l\u{e8}ne", "\u{5FAE}\u{4FE1}", "Vivaldi Helper"]
+                    && frames[0].first { $0.pid == 4242 }?.bytesIn == 500)
+            // Every possible cut point, one at a time, gives the same frame.
+            var everyCut = true
+            for cut in 1..<bytes.count {
+                let m = NetMonitor()
+                var got: [[ProcessUsage]] = []
+                m.onProcessUsage = { got.append($0) }
+                m.ingestNettop(Data(bytes[..<cut]))
+                m.ingestNettop(Data(bytes[cut...]))
+                if got.count != 1 || got[0].map(\.processName) != frames.first?.map(\.processName) { everyCut = false }
+            }
+            check("a cut at any byte gives the same frame", everyCut)
+            // A byte that is not UTF-8 at all costs only its own character.
+            let m = NetMonitor()
+            var got: [[ProcessUsage]] = []
+            m.onProcessUsage = { got.append($0) }
+            m.ingestNettop(Data(",bytes_in,bytes_out,\nbad".utf8) + Data([0xFF]) + Data("name.77,5,1,\nok.78,6,2,\n,bytes_in,bytes_out,\n".utf8))
+            check("an invalid byte keeps the rest of the read",
+                  got.count == 1 && got[0].map(\.pid) == [77, 78] && got[0][1].processName == "ok")
         }
 
         // Saved history holds the same socket once per poll with its running
