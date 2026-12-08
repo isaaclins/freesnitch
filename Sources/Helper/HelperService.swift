@@ -1170,9 +1170,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         // the profile sync would undo a direct write to the global column
         // (#528).
         do {
-            try store.setBlocklistEnabled(id: id, profileName: store.activeProfileName(), enabled: enabled)
+            try store.setBlocklistEnabled(id: id, profileName: store.readActiveProfileName(), enabled: enabled)
         } catch {
-            reply(false, "\(error)"); return
+            // The message the app shows, not the enum case (#673).
+            reply(false, error.localizedDescription); return
         }
         reply(true, nil)
         Task { await self.blocklists.refreshAll() }
@@ -1598,7 +1599,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             // commits, below.
             rule = try PendingAlertRuleFactory.rule(for: alert,
                                                     answer: answer,
-                                                    profile: store.activeProfileName(),
+                                                    profile: try store.readActiveProfileName(),
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,

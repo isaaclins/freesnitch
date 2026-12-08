@@ -153,7 +153,9 @@ public final class ProfileCoordinator: @unchecked Sendable {
     public func activate(profileName: String, reason: SwitchReason = .user) throws -> SwitchResult {
         switchSerial.lock()
         defer { switchSerial.unlock() }
-        let previousName = store.activeProfileName()
+        // A failed read refuses the switch: answered as "default" it became
+        // the undo target and the profile Undo switched back to (#673).
+        let previousName = try store.readActiveProfileName()
         let previousPolicy = try? store.profilePolicy(named: previousName)
         // The policy comes from the same transaction that makes the profile
         // active: a read that fails there leaves the old profile active and
@@ -345,7 +347,7 @@ public final class ProfileCoordinator: @unchecked Sendable {
         guard let mac, let binding = try store.lookUpNetworkBinding(forGatewayMAC: mac) else { return nil }
         boundProfile = binding.profileName
         networkSwitchHookForTesting?()
-        guard binding.profileName != store.activeProfileName() else { return nil }
+        guard binding.profileName != (try store.readActiveProfileName()) else { return nil }
         return try activate(profileName: binding.profileName, reason: .network)
     }
 }
