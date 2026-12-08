@@ -167,40 +167,6 @@ struct ProcessUsageReport: Encodable {
     let usage: [ProcessUsage]
 }
 
-struct AggregateSummary: Encodable {
-    let requestedLimit: Int
-    let topProcesses: [AggregateProcess]
-    let topDomains: [AggregateDomain]
-    let topCountries: [AggregateCountry]
-    let countryData: String
-    /// Same as `ConnectionsReport.warning`: the totals come from saved rows (#277).
-    var warning: String? = nil
-}
-
-struct AggregateProcess: Encodable {
-    let name: String
-    let processBundleId: String?
-    let processPath: String?
-    let bytesIn: Int64
-    let bytesOut: Int64
-    let totalBytes: Int64
-}
-
-struct AggregateDomain: Encodable {
-    let domain: String
-    let bytesIn: Int64
-    let bytesOut: Int64
-    let totalBytes: Int64
-}
-
-struct AggregateCountry: Encodable {
-    let country: String
-    let countryCode: String
-    let bytesIn: Int64
-    let bytesOut: Int64
-    let totalBytes: Int64
-}
-
 struct SettingReport: Encodable {
     let key: String
     let label: String

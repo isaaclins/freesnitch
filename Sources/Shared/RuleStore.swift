@@ -367,6 +367,7 @@ public final class RuleStore: @unchecked Sendable {
         """
         try exec(ddl)
         try addRuleTeamColumnIfMissing()
+        try addConnectionLocalAddressColumnIfMissing()
         try seedProfiles()
         try seedBlocklists()
         try migrateLegacyRuleProfiles()
@@ -441,6 +442,22 @@ public final class RuleStore: @unchecked Sendable {
             if text(stmt, 1) == "process_team_id" { return }
         }
         try exec("ALTER TABLE rules ADD COLUMN process_team_id TEXT;")
+    }
+
+    /// The socket's local address (#469), appended like `process_team_id`, so
+    /// `SELECT * FROM connections` reads it at index 20. Older rows keep it
+    /// empty and count as one socket per local port, as before.
+    private func addConnectionLocalAddressColumnIfMissing() throws {
+        var stmt: OpaquePointer?
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        guard sqlite3_prepare_v2(db, "PRAGMA table_info(connections);", -1, &stmt, nil) == SQLITE_OK else {
+            throw NSError(domain: "RuleStore", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "could not read the connections table's columns"])
+        }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if text(stmt, 1) == "local_address" { return }
+        }
+        try exec("ALTER TABLE connections ADD COLUMN local_address TEXT;")
     }
 
     /// Rules written before profiles became real used `default` for the one
@@ -1838,8 +1855,8 @@ public final class RuleStore: @unchecked Sendable {
         INSERT OR REPLACE INTO connections(
             id,pid,process_name,process_path,process_bundle_id,local_port,remote_host,remote_ip,
             remote_port,direction,status,protocol_name,bytes_in,bytes_out,country,country_code,
-            latitude,longitude,first_seen,last_seen
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
+            latitude,longitude,first_seen,last_seen,local_address
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
         """
         try queue.sync {
             try executeLocked(sql) { stmt in
@@ -1871,6 +1888,7 @@ public final class RuleStore: @unchecked Sendable {
         if let v = c.longitude { sqlite3_bind_double(stmt, 18, v) } else { sqlite3_bind_null(stmt, 18) }
         sqlite3_bind_double(stmt, 19, c.firstSeen.timeIntervalSince1970)
         sqlite3_bind_double(stmt, 20, c.lastSeen.timeIntervalSince1970)
+        bindOpt(stmt, 21, c.localAddress)
     }
 
     /// Queues a prune once enough rows came in since the last one. The prune
@@ -2453,7 +2471,8 @@ public final class RuleStore: @unchecked Sendable {
         let lon: Double? = sqlite3_column_type(stmt, 17) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 17)
         let fs = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 18))
         let ls = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 19))
-        return Connection(id: id, pid: pid, processName: pname, processPath: ppath, processBundleId: bid, localPort: lp, remoteHost: host, remoteIP: ip, remotePort: rp, direction: dir, status: status, protocolName: proto, bytesIn: bin, bytesOut: bout, country: cn, countryCode: cc, latitude: lat, longitude: lon, firstSeen: fs, lastSeen: ls)
+        let local = sqlite3_column_count(stmt) > 20 ? textOpt(stmt, 20) : nil
+        return Connection(id: id, pid: pid, processName: pname, processPath: ppath, processBundleId: bid, localAddress: local, localPort: lp, remoteHost: host, remoteIP: ip, remotePort: rp, direction: dir, status: status, protocolName: proto, bytesIn: bin, bytesOut: bout, country: cn, countryCode: cc, latitude: lat, longitude: lon, firstSeen: fs, lastSeen: ls)
     }
 }
 

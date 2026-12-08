@@ -253,6 +253,7 @@ final class NetMonitor: @unchecked Sendable {
             processPath: path,
             processBundleId: bundle?.identifier,
             processTeamId: bundle?.team,
+            localAddress: NetMonitor.normalizedAddress(lip),
             localPort: lport,
             remoteHost: rip,
             remoteIP: rip,
