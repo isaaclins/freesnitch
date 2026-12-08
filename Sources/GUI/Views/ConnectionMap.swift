@@ -55,7 +55,9 @@ struct ConnectionMapPane: View {
             // when the earliest one runs out, not on a timer (#571).
             .task(id: model.result.nextIntensityChange) {
                 guard let fade = model.result.nextIntensityChange else { return }
-                let wait = fade.timeIntervalSinceNow
+                // A fade is never more than one active window away; the clamp
+                // keeps a bogus future timestamp from overflowing the sleep.
+                let wait = min(fade.timeIntervalSinceNow, MapClusterEngine.activeWindow)
                 if wait > 0 {
                     do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
                 }
