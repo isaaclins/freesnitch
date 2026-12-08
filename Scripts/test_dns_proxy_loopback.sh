@@ -199,18 +199,18 @@ func allFree(_ port: NWEndpoint.Port) -> Bool {
 /// for udp or tcp. A random port alone collides now and then with a socket of
 /// something else on a busy Mac, which would look like a failed bind or start
 /// (#506). Each candidate is squatted once per address and transport and let
-/// go again; after 50 taken candidates the last one is used and the bind that
-/// follows reports it.
+/// go again. If 50 candidates in a row are taken, the run stops and says so
+/// instead of testing on a port it could not check.
 func freePort() -> NWEndpoint.Port {
-    var port = NWEndpoint.Port(rawValue: UInt16.random(in: 40000...60000))!
     for _ in 0..<50 {
+        let port = NWEndpoint.Port(rawValue: UInt16.random(in: 40000...60000))!
         let free = DNSProxy.loopbackHosts.allSatisfy { host in
             ["udp", "tcp"].allSatisfy { proto in squat(proto, host, port).map(release) ?? false }
         }
-        if free { break }
-        port = NWEndpoint.Port(rawValue: UInt16.random(in: 40000...60000))!
+        if free { return port }
     }
-    return port
+    print("  FAIL no port in 40000-60000 was free for udp and tcp on every loopback address after 50 tries")
+    exit(1)
 }
 
 @main
