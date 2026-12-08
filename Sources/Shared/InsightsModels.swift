@@ -828,6 +828,9 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
     /// the 14 days of raw events honour it; the daily rollups keep growing
     /// for today. Optional so a query without it still decodes.
     public let recordedThrough: Int64?
+    /// The same line for the DNS answers, which decide what No Name hides
+    /// (#576).
+    public let namesRecordedThrough: Int64?
 
     public init(kind: InsightsQueryKind,
                 appIdentity: String? = nil,
@@ -837,7 +840,8 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
                 until: Date = Date(),
                 limit: Int = 50,
                 offset: Int = 0,
-                recordedThrough: Int64? = nil) {
+                recordedThrough: Int64? = nil,
+                namesRecordedThrough: Int64? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
         self.kind = kind
         self.appIdentity = appIdentity
@@ -848,6 +852,7 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
         self.limit = limit
         self.offset = offset
         self.recordedThrough = recordedThrough
+        self.namesRecordedThrough = namesRecordedThrough
     }
 
     public func validate(payloadBytes: Int = 0, now: Date = Date()) throws {
@@ -876,6 +881,9 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
         }
         if let recordedThrough, recordedThrough < 0 {
             throw InsightsValidationError.invalidField("recordedThrough")
+        }
+        if let namesRecordedThrough, namesRecordedThrough < 0 {
+            throw InsightsValidationError.invalidField("namesRecordedThrough")
         }
         if let appIdentity {
             guard !appIdentity.isEmpty, appIdentity.utf8.count <= InsightsLimits.maxPathLength else {
@@ -1221,11 +1229,13 @@ public struct InsightsReport: Codable, Sendable {
     /// passes it back with the next page of the same list (#576). A helper
     /// from before that never sets it.
     public let recordedThrough: Int64?
+    /// The same for the DNS answers (`InsightsQuery.namesRecordedThrough`).
+    public let namesRecordedThrough: Int64?
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, generatedAt, rangeStart, rangeEnd, source, recordingEnabled,
              limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview,
-             destinationKey, incomplete, recordedThrough
+             destinationKey, incomplete, recordedThrough, namesRecordedThrough
     }
 
     public init(from decoder: Decoder) throws {
@@ -1249,6 +1259,7 @@ public struct InsightsReport: Codable, Sendable {
         destinationKey = try c.decodeIfPresent(String.self, forKey: .destinationKey)
         incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
         recordedThrough = try c.decodeIfPresent(Int64.self, forKey: .recordedThrough)
+        namesRecordedThrough = try c.decodeIfPresent(Int64.self, forKey: .namesRecordedThrough)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1272,6 +1283,7 @@ public struct InsightsReport: Codable, Sendable {
         try c.encodeIfPresent(destinationKey, forKey: .destinationKey)
         try c.encode(incomplete, forKey: .incomplete)
         try c.encodeIfPresent(recordedThrough, forKey: .recordedThrough)
+        try c.encodeIfPresent(namesRecordedThrough, forKey: .namesRecordedThrough)
     }
 
     public init(kind: InsightsQueryKind,
@@ -1291,11 +1303,13 @@ public struct InsightsReport: Codable, Sendable {
                 overview: InsightsOverview? = nil,
                 destinationKey: String? = nil,
                 incomplete: Bool = false,
-                recordedThrough: Int64? = nil) {
+                recordedThrough: Int64? = nil,
+                namesRecordedThrough: Int64? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
         self.incomplete = incomplete
         self.destinationKey = destinationKey
         self.recordedThrough = recordedThrough
+        self.namesRecordedThrough = namesRecordedThrough
         self.kind = kind
         self.generatedAt = generatedAt
         self.rangeStart = rangeStart

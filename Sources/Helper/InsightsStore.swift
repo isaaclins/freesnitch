@@ -1040,7 +1040,10 @@ extension InsightsStore {
         return try onQueue {
             // A first page reads everything recorded so far and says how far
             // that was; the pages after it read no further (#576).
-            let recordedThrough = try request.recordedThrough ?? lastRecordedRowLocked()
+            let recordedThrough = try request.recordedThrough ?? lastRowLocked(in: "flow_observations")
+            // No Name hides an address once a DNS answer named it, so the
+            // answers are read only as far as the first page read them.
+            let namesRecordedThrough = try request.namesRecordedThrough ?? lastRowLocked(in: "dns_mappings")
             let query = InsightsQuery(kind: request.kind,
                                       appIdentity: request.appIdentity,
                                       destinationKey: request.destinationKey,
@@ -1049,7 +1052,8 @@ extension InsightsStore {
                                       until: request.until,
                                       limit: request.limit,
                                       offset: request.offset,
-                                      recordedThrough: recordedThrough)
+                                      recordedThrough: recordedThrough,
+                                      namesRecordedThrough: namesRecordedThrough)
             let source = Self.source(for: query, now: now)
             let recording = try recordingEnabledLocked()
             let page: (apps: [InsightsAppSummary],
@@ -1097,17 +1101,22 @@ extension InsightsStore {
                                   overview: page.overview,
                                   destinationKey: query.destinationKey,
                                   incomplete: incomplete,
-                                  recordedThrough: recordedThrough)
+                                  recordedThrough: recordedThrough,
+                                  namesRecordedThrough: namesRecordedThrough)
         }
     }
 
     /// SQLite gives each new row a rowid past the highest one in the table,
     /// so a row recorded after this is past it, however late it arrived or
-    /// whatever time it carries. Trimming drops the oldest rows, never the
-    /// newest, so the line doesn't move back under a list being paged.
-    private func lastRecordedRowLocked() throws -> Int64 {
+    /// whatever time it carries. An update keeps a row's rowid. Two rare
+    /// cases can still move the line while a list is paged: compacting the
+    /// store (VACUUM) may renumber the rows, and the size trim may drop the
+    /// highest row so its number is used again. Both only bring back the
+    /// old shift for that one list until it is reloaded. `table` is one of
+    /// the two names above, never input.
+    private func lastRowLocked(in table: String) throws -> Int64 {
         var last: Int64 = 0
-        try queryLocked("SELECT COALESCE(MAX(rowid),0) FROM flow_observations;") { statement in
+        try queryLocked("SELECT COALESCE(MAX(rowid),0) FROM \(table);") { statement in
             last = self.columnInt64(statement, index: 0)
         }
         return last
@@ -1329,7 +1338,8 @@ extension InsightsStore {
                 WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ?
                   AND remote_ip <> ''
                   AND (remote_host = '' OR remote_host = remote_ip)
-                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = flow_observations.remote_ip)
+                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = flow_observations.remote_ip
+                                  AND dns_mappings.rowid <= ?)
                 GROUP BY remote_ip
                 ORDER BY COUNT(*) DESC, remote_ip ASC
                 LIMIT ? OFFSET ?;
@@ -1337,7 +1347,8 @@ extension InsightsStore {
             var pending: [(ip: String, count: Int, apps: Int, bytesIn: Int64, bytesOut: Int64, lastSeen: Date?)] = []
             try queryLocked(sql, bind: { statement in
                 try self.bindRawRange(statement, query: query)
-                try self.bindPage(statement, query: query, firstIndex: 4)
+                try self.bindInt64(statement, index: 4, value: query.namesRecordedThrough ?? Int64.max)
+                try self.bindPage(statement, query: query, firstIndex: 5)
             }) { statement in
                 guard let ip = self.columnText(statement, index: 0), !ip.isEmpty else { return }
                 pending.append((ip,
@@ -1363,14 +1374,16 @@ extension InsightsStore {
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(utc_day)
                 FROM daily_rollups
                 WHERE utc_day >= ? AND utc_day <= ?
-                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key)
+                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
+                                  AND dns_mappings.rowid <= ?)
                 GROUP BY destination_key
                 ORDER BY SUM(connection_count) DESC, destination_key ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindPage(statement, query: query, firstIndex: 3)
+                try self.bindInt64(statement, index: 3, value: query.namesRecordedThrough ?? Int64.max)
+                try self.bindPage(statement, query: query, firstIndex: 4)
             }) { statement in
                 // A rollup key is a hostname when one was known, and SQLite
                 // cannot tell the two apart, so the address test happens here.

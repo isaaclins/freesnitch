@@ -58,6 +58,7 @@ public struct InsightsDomainExport: Sendable {
         // reads the same, so a connection recorded mid-export can't push a
         // row past a page boundary and out of the file (#576).
         var recordedThrough: Int64?
+        var namesRecordedThrough: Int64?
 
         func pages<Row>(_ kind: InsightsQueryKind, appIdentity: String?,
                         rows: (InsightsReport) -> [Row]) async -> Result<[Row], Failure> {
@@ -65,12 +66,16 @@ public struct InsightsDomainExport: Sendable {
             var offset = 0
             while true {
                 let request = InsightsQuery(kind: kind, appIdentity: appIdentity, since: since, until: until,
-                                            limit: pageSize, offset: offset, recordedThrough: recordedThrough)
+                                            limit: pageSize, offset: offset, recordedThrough: recordedThrough,
+                                            namesRecordedThrough: namesRecordedThrough)
                 let (report, error) = await fetch(request)
                 guard let report else {
                     return .failure(Failure(message: error ?? String(localized: "The helper did not answer the Insights query.")))
                 }
-                if recordedThrough == nil { recordedThrough = report.recordedThrough }
+                if recordedThrough == nil {
+                    recordedThrough = report.recordedThrough
+                    namesRecordedThrough = report.namesRecordedThrough
+                }
                 if report.source == .dailyRollups { source = .dailyRollups }
                 let page = rows(report)
                 collected += page

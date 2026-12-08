@@ -1358,8 +1358,42 @@ struct InsightsHarness {
             let findingKeys = (findingsFirst.findings + findingsSecond.findings).map(\.destination)
             equal(findingKeys, ["new0.zulu.example.com", "new1.zulu.example.com", "new2.zulu.example.com"],
                   "changed findings page on without repeating or skipping one")
+
+            // No Name hides an address once a DNS answer names it. An answer
+            // recorded between pages for an address on the first page moved
+            // every later address up a place.
+            var bare: [FlowObservation] = []
+            for (row, count) in [4, 3, 2, 1].enumerated() {
+                for index in 0..<count {
+                    bare.append(observation(app: "Bare", bundle: "com.example.bare", path: "/Applications/Bare.app",
+                                            host: "", ip: "192.0.2.\(200 + row)",
+                                            at: pinnedNow.addingTimeInterval(-300 + Double(index))))
+                }
+            }
+            try pinned.record(bare)
+            let namelessFirst = try pinned.report(for: InsightsQuery(kind: .unresolved, since: since,
+                                                                     until: pinnedNow, limit: 2))
+            equal(namelessFirst.unresolved.map(\.remoteIP), ["192.0.2.200", "192.0.2.201"],
+                  "No Name's first page holds the two busiest addresses")
+            try pinned.recordDNSMappings([DNSMapping(domain: "named.example.com", ip: "192.0.2.200",
+                                                     observedAt: pinnedNow.addingTimeInterval(-10))])
+            let namelessUnpinned = try pinned.report(for: InsightsQuery(kind: .unresolved, since: since,
+                                                                        until: pinnedNow, limit: 2, offset: 2,
+                                                                        recordedThrough: namelessFirst.recordedThrough))
+            check(namelessUnpinned.unresolved.map(\.remoteIP) != ["192.0.2.202", "192.0.2.203"],
+                  "without the first page's DNS line the next No Name page shifts")
+            let namelessSecond = try pinned.report(for: InsightsQuery(kind: .unresolved, since: since,
+                                                                      until: pinnedNow, limit: 2, offset: 2,
+                                                                      recordedThrough: namelessFirst.recordedThrough,
+                                                                      namesRecordedThrough: namelessFirst.namesRecordedThrough))
+            equal(namelessSecond.unresolved.map(\.remoteIP), ["192.0.2.202", "192.0.2.203"],
+                  "No Name's next page continues where the first ended after a new DNS answer")
         } catch {
             check(false, "next pages read the first page's history: \(error)")
+        }
+        expectThrow("a negative DNS line") {
+            _ = try store.report(for: InsightsQuery(kind: .unresolved, since: now.addingTimeInterval(-day),
+                                                    namesRecordedThrough: -1))
         }
         expectThrow("a negative recorded-through line") {
             _ = try store.report(for: InsightsQuery(kind: .apps, since: now.addingTimeInterval(-day),

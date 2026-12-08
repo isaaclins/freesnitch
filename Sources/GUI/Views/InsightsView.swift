@@ -1357,6 +1357,7 @@ final class InsightsViewModel: ObservableObject {
         let since: Date
         let until: Date
         var recordedThrough: Int64?
+        var namesRecordedThrough: Int64?
     }
 
     private var pageWindows: [PagedList: PageWindow] = [:]
@@ -1371,7 +1372,8 @@ final class InsightsViewModel: ObservableObject {
             window = pinned
         } else {
             let now = Date()
-            window = PageWindow(since: now.addingTimeInterval(-range.seconds), until: now, recordedThrough: nil)
+            window = PageWindow(since: now.addingTimeInterval(-range.seconds), until: now,
+                                recordedThrough: nil, namesRecordedThrough: nil)
             if let list { pageWindows[list] = window }
         }
         return InsightsQuery(kind: kind,
@@ -1382,7 +1384,8 @@ final class InsightsViewModel: ObservableObject {
                              until: window.until,
                              limit: Self.pageSize,
                              offset: offset,
-                             recordedThrough: window.recordedThrough)
+                             recordedThrough: window.recordedThrough,
+                             namesRecordedThrough: window.namesRecordedThrough)
     }
 
     /// Keeps how far the history went when a first page was read, for the
@@ -1391,6 +1394,7 @@ final class InsightsViewModel: ObservableObject {
         guard request.offset == 0, let window = pageWindows[list],
               window.since == request.since, window.until == request.until else { return }
         pageWindows[list]?.recordedThrough = report.recordedThrough
+        pageWindows[list]?.namesRecordedThrough = report.namesRecordedThrough
     }
 
     /// A later page never lists a row the reader already has: with daily
