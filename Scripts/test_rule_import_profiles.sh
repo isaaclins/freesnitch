@@ -198,6 +198,26 @@ let emptyPlan = RuleImportPlan(current: (try! store.allRules(profile: nil)), imp
 check("an empty file deletes nothing", emptyPlan.removed.isEmpty
       && emptyPlan.resulting.count == (try! store.allRules(profile: nil)).count)
 
+// 7. #488: a stored row from before a newer content check (here `.1.2.3.4`,
+// accepted until `.` and `*.` were judged alike) must not refuse an import of
+// other rules, while the same spelling coming in from a file is refused.
+let legacy = rule(".1.2.3.4", "Office")
+let fresh = rule("*.example.org", "home")
+_ = try store.mutatePolicy { $0.rules = [legacy] }
+let legacyPlan = RuleImportPlan(current: (try! store.allRules(profile: nil)), imported: [fresh])
+var legacyImportError: Error?
+do { try helperImport(store, [fresh], confirmed: legacyPlan) } catch { legacyImportError = error }
+check("a stored legacy .1.2.3.4 rule does not refuse an import of other rules",
+      legacyImportError == nil
+      && labels(try! store.allRules(profile: nil)) == ["Office:.1.2.3.4", "home:*.example.org"])
+let badFile = rule(".5.6.7.8", "home")
+let badPlan = RuleImportPlan(current: (try! store.allRules(profile: nil)), imported: [badFile])
+var refusedBadFile = false
+do { try helperImport(store, [badFile], confirmed: badPlan) }
+catch is RuleTransportBoundary.ValidationError { refusedBadFile = true }
+check("an imported .5.6.7.8 rule is refused like *.5.6.7.8", refusedBadFile
+      && labels(try! store.allRules(profile: nil)) == ["Office:.1.2.3.4", "home:*.example.org"])
+
 if failures > 0 { print("rule import profiles: \(failures) failure(s)"); exit(1) }
 SWIFT
 
