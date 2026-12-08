@@ -196,9 +196,9 @@ if sudo -n true 2>/dev/null; then
   WHO="as root"
   plain="$(run plain sudo -n)" || ran plain "$plain"
   grep -qx 'sandboxed true' <<<"$plain" || { printf '%s\n' "$plain"; cat "$TMP/plain.err"; fail "as root: the tool did not run sandboxed"; }
-  grep -qx 'uid 0' <<<"$plain" || fail "as root: the tool did not run as root"
+  grep -qx 'uid 0' <<<"$plain" || { printf '%s\n' "$plain"; cat "$TMP/plain.err"; fail "as root: the tool did not run as root"; }
   extension="$(run extension sudo -n)" || ran extension "$extension"
-  grep -qx 'uid 0' <<<"$extension" || fail "as root: the tool with the extension entitlements did not run as root"
+  grep -qx 'uid 0' <<<"$extension" || { printf '%s\n' "$extension"; cat "$TMP/extension.err"; fail "as root: the tool with the extension entitlements did not run as root"; }
   check "$plain" "$extension"
   printf 'PASS: the sandboxed extension reads signatures outside the system folders, as %s and as root\n' "$(id -un)"
 else
