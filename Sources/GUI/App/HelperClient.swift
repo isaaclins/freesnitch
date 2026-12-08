@@ -289,6 +289,7 @@ final class HelperClient: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             Task { @MainActor in
                 guard let self, self.repairGate.endAutomaticRestart(restart) else { return }
+                self.state?.appendLog(level: "error", message: String(localized: "The helper did not answer the update restart within 15 seconds; Repair Helper is available again."))
                 if self.hasVersionMismatch {
                     self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
                 }

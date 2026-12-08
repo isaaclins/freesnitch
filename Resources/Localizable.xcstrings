@@ -7358,22 +7358,22 @@
         }
       }
     },
-    "Restarting…" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перезапуск…"
-          }
-        }
-      }
-    },
     "Restart Monitor" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Перезапустить монитор"
+          }
+        }
+      }
+    },
+    "Restarting…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перезапуск…"
           }
         }
       }
@@ -12111,6 +12111,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Служба отклонила изменение записи."
+          }
+        }
+      }
+    },
+    "The helper did not answer the update restart within 15 seconds; Repair Helper is available again." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба не ответила на перезапуск после обновления за 15 секунд; кнопка «Восстановить службу» снова доступна."
           }
         }
       }
