@@ -24,7 +24,10 @@ final class NetMonitor: @unchecked Sendable {
 
     private var lastInterfaceTotals: [String: InterfaceTotals] = [:]
     private var lastTrafficUptime: TimeInterval = 0
-    private var pending = ""
+    /// nettop output not yet cut into lines, as bytes: a pipe read can end
+    /// inside a multibyte character, so text is decoded only up to the last
+    /// newline (#470).
+    private var pending = Data()
     private var frame: [String] = []
     /// Bytes per open socket from the latest nettop frame. lsof lists the
     /// connections but carries no byte counts, so without these every
@@ -126,7 +129,7 @@ final class NetMonitor: @unchecked Sendable {
         nettopOutput?.readabilityHandler = nil; nettopOutput = nil
         nettopProc?.terminate(); nettopProc = nil
         nettopInput = nil
-        pending = ""; frame = []
+        pending = Data(); frame = []
         socketBytes = [:]
         isRunning = false
     }
@@ -343,7 +346,7 @@ final class NetMonitor: @unchecked Sendable {
         nettopProc = p
         nettopInput = input
         nettopOutput = pipe.fileHandleForReading
-        pending = ""; frame = []
+        pending = Data(); frame = []
 
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -351,10 +354,9 @@ final class NetMonitor: @unchecked Sendable {
             // millions of times a second, until it is removed. Every nettop
             // that stopped or was replaced left the helper spinning (#144).
             if data.isEmpty { handle.readabilityHandler = nil; return }
-            guard let s = String(data: data, encoding: .utf8) else { return }
             self?.queue.async { [weak self] in
                 guard let self, self.nettopGeneration == generation else { return }
-                self.ingestNettop(s)
+                self.ingestNettop(data)
             }
         }
     }
@@ -368,12 +370,19 @@ final class NetMonitor: @unchecked Sendable {
     /// Cut in one pass: per-socket output is several times longer than the
     /// per-process output was, and copying the rest of the buffer after
     /// every line made each burst cost the square of its size (#466).
+    ///
+    /// Buffered as bytes, not text: a read that ended inside a multibyte
+    /// character (an accented or non-Latin process name) failed to decode and
+    /// was dropped whole, losing every line in it (#470). A newline byte is
+    /// never part of a multibyte character, so everything up to the last one
+    /// decodes cleanly; the rest waits for the next read. A byte that still
+    /// isn't UTF-8 becomes U+FFFD instead of costing the read.
     /// Runs on `queue`; internal so a test can feed it chunks.
-    func ingestNettop(_ chunk: String) {
-        pending += chunk
-        guard let lastNewline = pending.lastIndex(of: "\n") else { return }
-        let complete = pending[..<lastNewline]
-        let rest = String(pending[pending.index(after: lastNewline)...])
+    func ingestNettop(_ chunk: Data) {
+        pending.append(chunk)
+        guard let lastNewline = pending.lastIndex(of: UInt8(ascii: "\n")) else { return }
+        let complete = String(decoding: pending[pending.startIndex..<lastNewline], as: UTF8.self)
+        let rest = Data(pending[pending.index(after: lastNewline)...])
         for sub in complete.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(sub)
             if line.hasPrefix(",bytes_in") {
