@@ -79,6 +79,8 @@ final class AppState: ObservableObject {
     @Published var helperOtherCopyPath: String?
     @Published var pfctlEnabled: Bool = false
     @Published var dnsProxyEnabled: Bool = false
+    /// When lookups last reached the DNS proxy, from the helper's count (#437).
+    @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
     /// assumes it should be on.
     @Published var dnsProxyPort: Int = Int(AppConstants.dnsProxyPort)
@@ -301,6 +303,9 @@ final class AppState: ObservableObject {
         pfctlEnabled = status.pfctlActive
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
+        var arrivals = dnsLookupArrivals
+        arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
+        if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }
         pfctlFailure = status.pfctlError
         pfAnchorWaitsForRestart = status.pfAnchorWaitsForRestart
         let lostListeners = status.dnsProxyLostListeners

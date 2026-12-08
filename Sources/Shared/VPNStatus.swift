@@ -53,8 +53,14 @@ public enum VPNStatus {
         "State:/Network/Service/[^/]+/IPv6",
         "State:/Network/Service/[^/]+/DNS",
         "Setup:/Network/Service/[^/]+",
+        "Setup:/Network/Service/[^/]+/DNS",
     ]
     public static let globalDNSKey = "State:/Network/Global/DNS"
+    /// Name the service the Mac reaches the internet through.
+    public static let globalIPv4Key = "State:/Network/Global/IPv4"
+    public static let globalIPv6Key = "State:/Network/Global/IPv6"
+    /// Every single key `networkResolvers(in:)` and `connectedVPNs(in:)` read.
+    public static let globalKeys = [globalDNSKey, globalIPv4Key, globalIPv6Key]
 
     /// The VPNs connected in a snapshot of the dynamic store, keyed as the
     /// store keys them (`State:/Network/Service/<id>/VPN` and so on), plus
@@ -116,6 +122,29 @@ public enum VPNStatus {
         return result
     }
 
+    /// The DNS servers of the network the Mac reaches the internet through
+    /// (Wi-Fi, Ethernet), as set in System Settings or handed out by the
+    /// network, whatever a VPN put in front of them. Empty when that can't be
+    /// told, or when the primary service is itself a VPN.
+    ///
+    /// This is what Tailscale forwards names outside the tailnet to when
+    /// MagicDNS takes every lookup (#437): its resolver at 100.100.100.100
+    /// reads the default route interface's DNS servers and sends every
+    /// lookup it can't answer itself there.
+    public static func networkResolvers(in store: [String: Any]) -> [String] {
+        for key in [globalIPv4Key, globalIPv6Key] {
+            guard let id = (store[key] as? [String: Any])?["PrimaryService"] as? String,
+                  !id.isEmpty, !id.contains("/") else { continue }
+            if store["State:/Network/Service/\(id)/VPN"] != nil { return [] }
+            // A server typed in System Settings is kept in Setup and wins
+            // over the one the network hands out, which is kept in State.
+            let manual = (store["Setup:/Network/Service/\(id)/DNS"] as? [String: Any])?["ServerAddresses"] as? [String] ?? []
+            if !manual.isEmpty { return manual }
+            return (store["State:/Network/Service/\(id)/DNS"] as? [String: Any])?["ServerAddresses"] as? [String] ?? []
+        }
+        return []
+    }
+
     private static func serviceID(of key: String, suffix: String) -> String? {
         let prefix = "State:/Network/Service/"
         guard key.hasPrefix(prefix), key.hasSuffix(suffix) else { return nil }
@@ -173,10 +202,41 @@ public enum VPNStatus {
         return String(localized: "\(vpns.count) VPNs are connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules.")
     }
 
+    /// True when Tailscale takes every lookup but passes the ones outside
+    /// the tailnet on to FreeSnitch's DNS proxy, because the network's own
+    /// DNS server (`networkResolvers`) is the proxy (#437). Tailscale's
+    /// resolver forwards to the DNS servers the Mac had before it, loopback
+    /// included, unless the tailnet's admin console overrides local DNS.
+    ///
+    /// Every one of the network's servers must be the proxy: Tailscale asks
+    /// all of them and takes the first answer, so a second, outside resolver
+    /// would answer names FreeSnitch blocks.
+    ///
+    /// This is only what the settings say. Whether lookups really arrive is
+    /// told by `DNSLookupArrivals`: a tailnet whose admin console overrides
+    /// local DNS, or an exit node, sends them elsewhere with the same
+    /// settings.
+    public static func forwardsToProxy(_ vpns: [ActiveVPN], networkResolvers: [String]) -> Bool {
+        guard let owner = dnsOwner(vpns), isTailscale(owner), !networkResolvers.isEmpty else { return false }
+        return networkResolvers.allSatisfy(DNSProxyAddress.reachesProxy)
+    }
+
     /// What the connected VPNs mean for FreeSnitch's DNS protection, or nil
     /// when no VPN handles any lookups. `routesThroughProxy` is whether the
-    /// Mac's lookups reach FreeSnitch's DNS proxy right now.
-    public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool) -> String? {
+    /// Mac's lookups reach FreeSnitch's DNS proxy right now; `networkResolvers`
+    /// are the DNS servers of the network underneath the VPN.
+    /// `lookupsArrive` is whether the proxy has received lookups lately. It is a
+    /// sign, not proof, that Tailscale passes them on: a lookup sent straight
+    /// to 127.0.0.1 counts too, so the text never claims more than that.
+    public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool, networkResolvers: [String] = [],
+                                  lookupsArrive: Bool = false) -> String? {
+        if let owner = dnsOwner(vpns), !routesThroughProxy, forwardsToProxy(vpns, networkResolvers: networkResolvers) {
+            let servers = owner.dnsServers.joined(separator: ", ")
+            if lookupsArrive {
+                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch. Lookups are reaching FreeSnitch, so that looks to be working, though FreeSnitch can't tell who sent them. Insights shows which names arrive.")
+            }
+            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console.")
+        }
         if let owner = dnsOwner(vpns), !routesThroughProxy {
             let servers = owner.dnsServers.joined(separator: ", ")
             var text = String(localized: "\(owner.displayName) is handling DNS right now (\(servers)), so FreeSnitch's DNS blocking and upstream don't apply while it is connected.")
@@ -203,5 +263,40 @@ public enum VPNStatus {
     /// 100.100.100.100.
     public static func isTailscale(_ vpn: ActiveVPN) -> Bool {
         vpn.name?.lowercased().contains("tailscale") == true || vpn.dnsServers.contains("100.100.100.100")
+    }
+}
+
+/// Whether lookups have reached the DNS proxy lately, from the running count
+/// the helper reports with every status (#437). The settings only say where
+/// Tailscale should send lookups; arriving lookups are a sign that it does.
+public struct DNSLookupArrivals: Equatable, Sendable {
+    /// How long one arrival counts as "lately".
+    public static let window: TimeInterval = 120
+
+    private var lastCount: Int?
+    private var lastReading: Date?
+    public private(set) var lastArrival: Date?
+
+    public init() {}
+
+    /// Takes the count from one status. A count that went up means lookups
+    /// arrived since the previous status. A lower count is a restarted proxy
+    /// and only becomes the new baseline; nil (an older helper) forgets it.
+    /// A rise only counts when the previous reading is inside the window:
+    /// statuses come rarely while the DNS tab is closed, so a rise since a
+    /// reading hours ago says nothing about lookups arriving now.
+    public mutating func record(count: Int?, at now: Date) {
+        guard let count else { lastCount = nil; lastReading = nil; lastArrival = nil; return }
+        if let lastCount, let lastReading, count > lastCount,
+           now.timeIntervalSince(lastReading) <= Self.window {
+            lastArrival = now
+        }
+        lastCount = count
+        lastReading = now
+    }
+
+    public func arrivedRecently(at now: Date) -> Bool {
+        guard let lastArrival else { return false }
+        return now.timeIntervalSince(lastArrival) <= Self.window
     }
 }

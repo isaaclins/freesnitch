@@ -523,14 +523,19 @@ public struct HelperStatus: Codable, Sendable {
     /// after the next restart (#485). Nil while enforcement is off, when it
     /// could not be read, or from helpers that predate the check.
     public var pfAnchorAttached: Bool?
+    /// Lookups the DNS proxy has received since it started, so the app can
+    /// tell whether a VPN really passes lookups on to it (#437). Optional so
+    /// status payloads from older helpers still decode.
+    public var dnsQueries: Int?
     /// The anchor is loaded but packets do not pass through it yet.
     public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
     /// True when this helper answers `refreshBlocklistsOutcome` (#505). A
     /// helper without that call drops it unanswered, so the app asks only a
     /// helper that says it has it. Nil from helpers that predate it.
     public var answersRefreshOutcome: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil) {
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil) {
         self.answersRefreshOutcome = answersRefreshOutcome
+        self.dnsQueries = dnsQueries
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.monitorSourceFailures = monitorSourceFailures
         self.pfctlLeftover = pfctlLeftover

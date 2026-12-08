@@ -2,7 +2,8 @@
 # Checks how FreeSnitch reads a connected VPN and what it says about it
 # (issue #424). The store contents are the ones macOS writes for real VPNs:
 # the Tailscale case was copied from `scutil` on a Mac with Tailscale
-# connected (MagicDNS on), the others follow the same keys.
+# connected (MagicDNS on), the others follow the same keys. Case 2c covers
+# Tailscale in front of a Mac whose own DNS server is FreeSnitch (#437).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -79,6 +80,90 @@ struct Verify {
         check("Tailscale owns DNS without the service id in the global entry",
               VPNStatus.dnsOwner(VPNStatus.connectedVPNs(in: unnamedSource))?.displayName == "Tailscale")
 
+        // 2c. Tailscale with MagicDNS while the Wi-Fi's own DNS server is
+        //     FreeSnitch (#437). Tailscale's resolver forwards names outside
+        //     the tailnet to the default route interface's DNS servers, so
+        //     those still reach the proxy. The store keeps a server typed in
+        //     System Settings under Setup, the network's one under State.
+        var onProxy = store
+        onProxy[VPNStatus.globalIPv4Key] = ["PrimaryInterface": "en1", "PrimaryService": wifi, "Router": "192.168.1.1"]
+        check("the network's own DNS server is read under Tailscale",
+              VPNStatus.networkResolvers(in: onProxy) == ["192.168.1.1"])
+        check("Tailscale over a router resolver doesn't pass lookups to FreeSnitch",
+              !VPNStatus.forwardsToProxy(ts, networkResolvers: VPNStatus.networkResolvers(in: onProxy)))
+        check("so the DNS line still says blocking doesn't apply",
+              VPNStatus.dnsSummary(ts, routesThroughProxy: false, networkResolvers: VPNStatus.networkResolvers(in: onProxy)) == tsDNS)
+        onProxy["Setup:/Network/Service/\(wifi)/DNS"] = ["ServerAddresses": ["127.0.0.1"]]
+        let underTS = VPNStatus.networkResolvers(in: onProxy)
+        check("a DNS server typed in System Settings wins over the network's", underTS == ["127.0.0.1"])
+        check("Tailscale over 127.0.0.1 passes lookups on to FreeSnitch",
+              VPNStatus.forwardsToProxy(VPNStatus.connectedVPNs(in: onProxy), networkResolvers: underTS))
+        let tsOnProxy = VPNStatus.connectedVPNs(in: onProxy)
+        let viaTS = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: true) ?? ""
+        check("with lookups arriving, the DNS line says it looks to be working, without claiming blocking applies",
+              viaTS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53). It answers names in your tailnet itself")
+                && viaTS.contains("Lookups are reaching FreeSnitch, so that looks to be working") && viaTS.contains("Insights shows which names arrive") && !viaTS.contains("still apply"))
+        check("and no longer says blocking doesn't apply at all", !viaTS.contains("don't apply while it is connected"))
+        let notArriving = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: false) ?? ""
+        check("with no lookups arriving, nothing is claimed as protected",
+              !notArriving.contains("looks to be working") && notArriving.contains("no lookups have reached it")
+                && notArriving.contains("doesn't apply"))
+        check("and it names what sends them elsewhere", notArriving.contains("exit node in the Tailscale menu") && notArriving.contains("Override DNS servers in the Tailscale admin console"))
+        check("a second, outside resolver next to FreeSnitch is not passing lookups to it",
+              !VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "1.1.1.1"]))
+        check("so the old line stays for it",
+              VPNStatus.dnsSummary(ts, routesThroughProxy: false, networkResolvers: ["127.0.0.1", "1.1.1.1"], lookupsArrive: true) == tsDNS)
+        check("127.0.0.1 and ::1 together are both FreeSnitch",
+              VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "::1"]))
+        check("no network DNS servers claim nothing", !VPNStatus.forwardsToProxy(ts, networkResolvers: []))
+
+        // 2d. Arrivals come from the proxy's running lookup count.
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        var arrivals = DNSLookupArrivals()
+        check("nothing seen before the first count", !arrivals.arrivedRecently(at: t0))
+        arrivals.record(count: 40, at: t0)
+        check("a first count is only a baseline", !arrivals.arrivedRecently(at: t0))
+        arrivals.record(count: 40, at: t0 + 3)
+        check("the same count is no arrival", !arrivals.arrivedRecently(at: t0 + 3))
+        arrivals.record(count: 41, at: t0 + 6)
+        check("a higher count is an arrival", arrivals.arrivedRecently(at: t0 + 6))
+        check("which still counts two minutes later", arrivals.arrivedRecently(at: t0 + 6 + DNSLookupArrivals.window))
+        check("but not after that", !arrivals.arrivedRecently(at: t0 + 7 + DNSLookupArrivals.window))
+        arrivals.record(count: 2, at: t0 + 400)
+        check("a restarted proxy's lower count is no arrival", !arrivals.arrivedRecently(at: t0 + 400))
+        arrivals.record(count: 3, at: t0 + 403)
+        check("counting from the new baseline", arrivals.arrivedRecently(at: t0 + 403))
+        arrivals.record(count: nil, at: t0 + 406)
+        check("an older helper without a count forgets the arrivals", !arrivals.arrivedRecently(at: t0 + 406))
+        arrivals.record(count: 5, at: t0 + 409)
+        check("and starts again from a baseline", !arrivals.arrivedRecently(at: t0 + 409))
+        var stale = DNSLookupArrivals()
+        stale.record(count: 10, at: t0)
+        stale.record(count: 900, at: t0 + 3 * 3600)
+        check("a rise since a reading hours ago is no arrival now", !stale.arrivedRecently(at: t0 + 3 * 3600))
+        stale.record(count: 901, at: t0 + 3 * 3600 + 10)
+        check("but the next rise ten seconds later is", stale.arrivedRecently(at: t0 + 3 * 3600 + 10))
+        check("::1 reaches the proxy too",
+              VPNStatus.forwardsToProxy(ts, networkResolvers: ["::1"]))
+        check("127.0.0.2 does not: the proxy answers on 127.0.0.1 and ::1 only",
+              !VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.2"]))
+        var dhcpProxy = onProxy
+        dhcpProxy.removeValue(forKey: "Setup:/Network/Service/\(wifi)/DNS")
+        dhcpProxy["State:/Network/Service/\(wifi)/DNS"] = ["ServerAddresses": ["127.0.0.1"]]
+        check("without a typed server the network's own is used", VPNStatus.networkResolvers(in: dhcpProxy) == ["127.0.0.1"])
+        var v6Only = onProxy
+        v6Only.removeValue(forKey: VPNStatus.globalIPv4Key)
+        v6Only[VPNStatus.globalIPv6Key] = ["PrimaryInterface": "en1", "PrimaryService": wifi]
+        check("an IPv6-only network is read the same way", VPNStatus.networkResolvers(in: v6Only) == ["127.0.0.1"])
+        var noPrimary = onProxy
+        noPrimary.removeValue(forKey: VPNStatus.globalIPv4Key)
+        check("with no primary service nothing is claimed", VPNStatus.networkResolvers(in: noPrimary).isEmpty)
+        var tunnelPrimary = onProxy
+        tunnelPrimary[VPNStatus.globalIPv4Key] = ["PrimaryInterface": "utun4", "PrimaryService": tailscale]
+        tunnelPrimary["Setup:/Network/Service/\(tailscale)/DNS"] = ["ServerAddresses": ["127.0.0.1"]]
+        check("a VPN as the primary service is not the network underneath",
+              VPNStatus.networkResolvers(in: tunnelPrimary).isEmpty)
+
         // 3. Tailscale without MagicDNS: connected, but DNS stays with Wi-Fi.
         var noDNS = store
         noDNS.removeValue(forKey: "State:/Network/Service/\(tailscale)/DNS")
@@ -143,6 +228,9 @@ struct Verify {
         let unnamedDNS = VPNStatus.dnsSummary(unnamed, routesThroughProxy: false) ?? ""
         check("the generic DNS advice is used for a VPN that isn't Tailscale",
               unnamedDNS.hasPrefix("A VPN is handling DNS right now (10.64.0.1)") && unnamedDNS.contains("in its settings"))
+        check("a VPN that isn't Tailscale is not assumed to pass lookups on to FreeSnitch",
+              !VPNStatus.forwardsToProxy(unnamed, networkResolvers: ["127.0.0.1"])
+                && VPNStatus.dnsSummary(unnamed, routesThroughProxy: false, networkResolvers: ["127.0.0.1"]) == unnamedDNS)
         check("once lookups reach FreeSnitch, a full-DNS VPN gets no DNS warning",
               VPNStatus.dnsSummary(unnamed, routesThroughProxy: true) == nil)
 
@@ -195,6 +283,15 @@ struct Verify {
     }
 }
 SWIFT
+
+# The arrival check only sees lookups when the app keeps fetching the helper's
+# status: once connected, the helper poll stops asking, so the DNS tab has to.
+settings="$ROOT/Sources/GUI/Views/SettingsView.swift"
+tab="$(awk '/private var dnsTab: some View/,/static let dnsStatusInterval/' "$settings")"
+if ! grep -q 'state.helper.refreshStatus()' <<<"$tab" || ! grep -q 'while !Task.isCancelled' <<<"$tab"; then
+  echo "vpn status harness: FAIL the DNS tab no longer refreshes the helper's status while it is open"
+  exit 1
+fi
 
 xcrun swiftc -O -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos13.0 -parse-as-library \
   -o "$TMP/run" "$ROOT"/Sources/Shared/*.swift "$TMP/verify.swift"

@@ -12,6 +12,8 @@ final class VPNMonitor: ObservableObject {
 
     @Published private(set) var vpns: [ActiveVPN] = []
     @Published private(set) var systemResolvers: [String] = []
+    /// The DNS servers of the network underneath any VPN (#437).
+    @Published private(set) var networkResolvers: [String] = []
 
     private var store: SCDynamicStore?
     private var source: CFRunLoopSource?
@@ -27,7 +29,7 @@ final class VPNMonitor: ObservableObject {
             MainActor.assumeIsolated { monitor.refresh() }
         }
         if let store = SCDynamicStoreCreate(nil, "FreeSnitchVPNMonitor" as CFString, callback, &context) {
-            let keys = [VPNStatus.globalDNSKey] as CFArray
+            let keys = VPNStatus.globalKeys as CFArray
             let patterns = VPNStatus.storePatterns as CFArray
             if SCDynamicStoreSetNotificationKeys(store, keys, patterns),
                let source = SCDynamicStoreCreateRunLoopSource(nil, store, 0) {
@@ -46,15 +48,17 @@ final class VPNMonitor: ObservableObject {
             vpns = DemoMode.showsVPN ? [DemoMode.sampleVPN] : []
             systemResolvers = DemoMode.sampleResolvers
                 ?? (DemoMode.showsVPN ? DemoMode.sampleVPN.dnsServers : ["192.168.1.1"])
+            networkResolvers = DemoMode.sampleNetworkResolvers ?? ["192.168.1.1"]
             return
         }
-        guard let store else { vpns = []; systemResolvers = []; return }
-        var snapshot = (SCDynamicStoreCopyMultiple(store, nil, VPNStatus.storePatterns as CFArray) as? [String: Any]) ?? [:]
-        let global = SCDynamicStoreCopyValue(store, VPNStatus.globalDNSKey as CFString) as? [String: Any]
-        snapshot[VPNStatus.globalDNSKey] = global
+        guard let store else { vpns = []; systemResolvers = []; networkResolvers = []; return }
+        let snapshot = (SCDynamicStoreCopyMultiple(store, VPNStatus.globalKeys as CFArray, VPNStatus.storePatterns as CFArray) as? [String: Any]) ?? [:]
+        let global = snapshot[VPNStatus.globalDNSKey] as? [String: Any]
         let found = VPNStatus.connectedVPNs(in: snapshot)
         let resolvers = (global?["ServerAddresses"] as? [String]) ?? []
+        let network = VPNStatus.networkResolvers(in: snapshot)
         if found != vpns { vpns = found }
         if resolvers != systemResolvers { systemResolvers = resolvers }
+        if network != networkResolvers { networkResolvers = network }
     }
 }

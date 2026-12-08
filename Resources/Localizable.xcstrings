@@ -15948,6 +15948,37 @@
           }
         }
       }
+    },
+    "Probably, except tailnet names" : {
+      "comment" : "Whether this Mac uses the DNS proxy",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вероятно, кроме имён в tailnet"
+          }
+        }
+      }
+    },
+    "%@ is handling DNS right now (%@). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch. Lookups are reaching FreeSnitch, so that looks to be working, though FreeSnitch can't tell who sent them. Insights shows which names arrive." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ сейчас обрабатывает DNS (%@). Он сам отвечает на имена в вашем tailnet и должен передавать все остальные запросы FreeSnitch. Запросы доходят до FreeSnitch, так что, похоже, это работает, хотя FreeSnitch не может определить, кто их отправил. В разделе «Аналитика» видно, какие имена приходят."
+          }
+        }
+      }
+    },
+    "%@ is handling DNS right now (%@). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ сейчас обрабатывает DNS (%@). DNS-сервер этого Mac — FreeSnitch, но за последние две минуты до него не дошло ни одного запроса, поэтому настройки DNS вашего tailnet или выходной узел, вероятно, отправляют их в другое место, и блокировка DNS FreeSnitch не действует. Проверьте выходной узел в меню Tailscale и параметр Override DNS servers в консоли администратора Tailscale."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
