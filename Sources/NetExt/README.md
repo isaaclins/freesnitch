@@ -10,6 +10,9 @@ embedded in the app at `Contents/Library/SystemExtensions/`.
 - `FilterDataProvider.swift`: evaluates every new socket flow against the rule
   set, returns allow or drop, or **pauses** the flow and asks the GUI, resuming
   with the user's verdict. Reuses `RuleMatcher` from `Shared/`.
+- `PausedFlowResumer.swift`: when a paused flow is resumed and with what: once,
+  never before its pause was returned, always by its deadline. Needs no
+  NetworkExtension, so `Scripts/test_paused_flow_resume.sh` runs it.
 - IPC: `Shared/IPCConnection.swift` (app and extension XPC, modelled on Apple's
   `SimpleFirewall` sample).
 - Rules: `Shared/SharedRuleBridge.swift`: the GUI mirrors the active rules and
