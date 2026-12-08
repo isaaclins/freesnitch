@@ -102,11 +102,11 @@ struct Verify {
         let viaTS = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: true) ?? ""
         check("with lookups arriving, the DNS line says it looks to be working, without claiming blocking applies",
               viaTS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53). It answers names in your tailnet itself")
-                && viaTS.contains("Lookups are reaching FreeSnitch, so that looks to be working") && viaTS.contains("Tailnet names always bypass FreeSnitch") && !viaTS.contains("still apply"))
+                && viaTS.contains("Lookups are reaching FreeSnitch, so that looks to be working") && viaTS.contains("Insights shows which names arrive") && !viaTS.contains("still apply"))
         check("and no longer says blocking doesn't apply at all", !viaTS.contains("don't apply while it is connected"))
         let notArriving = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: false) ?? ""
         check("with no lookups arriving, nothing is claimed as protected",
-              !notArriving.contains("Only tailnet names") && notArriving.contains("no lookups have reached it")
+              !notArriving.contains("looks to be working") && notArriving.contains("no lookups have reached it")
                 && notArriving.contains("doesn't apply"))
         check("and it names what sends them elsewhere", notArriving.contains("exit node in the Tailscale menu") && notArriving.contains("Override DNS servers in the Tailscale admin console"))
         check("a second, outside resolver next to FreeSnitch is not passing lookups to it",
