@@ -105,6 +105,13 @@ struct PendingAlertHarness {
         PendingAlertRegistry { _, _ in }
     }
 
+    /// An uptime clock the harness moves by hand, separately from the wall
+    /// clock it passes to each read, so sleep and clock changes can be replayed.
+    final class ManualUptime: @unchecked Sendable {
+        private(set) var now = SuspendingClock.now
+        func advance(_ seconds: Double) { now = now.advanced(by: .milliseconds(Int64(seconds * 1000))) }
+    }
+
     static func main() {
         // MARK: a registered alert is listed with a stable id
         do {
@@ -235,15 +242,19 @@ struct PendingAlertHarness {
         // races the real clock.
         do {
             var scheduled: [(after: TimeInterval, fire: () -> Void)] = []
-            let registry = PendingAlertRegistry { after, fire in scheduled.append((after, fire)) }
+            let uptime = ManualUptime()
+            let registry = PendingAlertRegistry(scheduleExpiry: { after, fire in scheduled.append((after, fire)) },
+                                                uptime: { uptime.now })
             let now = Date()
             let alert = descriptor(askedAt: now, lifetime: 10)
             let log = ResolutionLog()
             _ = registry.register(alert, now: now, onResolve: log.append)
             equal(scheduled.map(\.after), [10], "the expiry timer is set for the alert's own deadline")
+            uptime.advance(9.9)
             equal(registry.pending(now: now.addingTimeInterval(9.9)).map(\.id), [alert.id],
                   "an alert is still answerable just before its deadline")
             equal(log.count, 0, "nothing resolves an alert before its deadline")
+            uptime.advance(0.1)
             registry.expireDueEntries(now: now.addingTimeInterval(10))
             equal(log.count, 1, "an unanswered alert is resolved exactly once at its deadline")
             equal(log.first?.kind, .expired, "the unanswered alert resolves as expired")
@@ -260,6 +271,52 @@ struct PendingAlertHarness {
                 exit(1)
             }
             pass("answering an expired alert reports that it expired")
+        }
+
+        // MARK: registry expiry ignores the wall clock and pauses in sleep (#559)
+        // The extension's ask timeout counts uptime, which stands still while
+        // the Mac sleeps and never jumps with the system clock. The registry
+        // has to count the same way, or a question is closed with an allow
+        // while its flow could still have been denied.
+        do {
+            let uptime = ManualUptime()
+            let registry = PendingAlertRegistry(scheduleExpiry: { _, _ in }, uptime: { uptime.now })
+            let asked = Date()
+            let alert = descriptor(askedAt: asked, lifetime: PendingAlertLimits.maxLifetime)
+            let log = ResolutionLog()
+            _ = registry.register(alert, now: asked, onResolve: log.append)
+
+            // Someone sets the clock an hour ahead five seconds in.
+            uptime.advance(5)
+            let jumped = asked.addingTimeInterval(3600)
+            equal(registry.pending(now: jumped).map(\.id), [alert.id],
+                  "a forward change of the wall clock does not expire a live question")
+            registry.expireDueEntries(now: jumped)
+            equal(log.count, 0, "nothing is resolved by the clock change")
+
+            // The Mac sleeps for ten minutes twenty seconds in: the wall clock
+            // moves on, uptime does not.
+            uptime.advance(15)
+            let woke = jumped.addingTimeInterval(600)
+            equal(registry.pending(now: woke).map(\.id), [alert.id],
+                  "a question on screen when the Mac went to sleep is still answerable after waking")
+            equal(log.count, 0, "sleep does not use up the answer window")
+
+            // After waking it keeps exactly the window it had left.
+            uptime.advance(PendingAlertLimits.maxLifetime - 20 - 0.1)
+            equal(registry.pending(now: woke).count, 1, "the rest of the window is still there just before it ends")
+            uptime.advance(0.1)
+            equal(registry.pending(now: woke).count, 0, "the question expires once its uptime window ends")
+            equal(log.count, 1, "it is resolved exactly once")
+            equal(log.first?.kind, .expired, "it resolves as expired, so the fail-open default still applies")
+
+            // A backward change cannot hold a question past its window either.
+            let later = descriptor(askedAt: woke, lifetime: 10)
+            let laterLog = ResolutionLog()
+            _ = registry.register(later, now: woke, onResolve: laterLog.append)
+            uptime.advance(10)
+            registry.expireDueEntries(now: woke.addingTimeInterval(-3600))
+            equal(laterLog.first?.kind, .expired, "a backward change of the wall clock does not keep a question open")
         }
 
         // MARK: the expiry timer alone resolves an unanswered alert, once
@@ -550,7 +607,9 @@ struct PendingAlertHarness {
         do {
             // Replays the report: A is asked, B queues behind it ten seconds
             // later, nobody answers either.
-            let start = ContinuousClock.now
+            // Suspending clock, the one the extension's timeout counts on
+            // (#559): this line only compiles while the type uses it.
+            let start = SuspendingClock.now
             let a = UUID(), b = UUID()
             var deadlines = PendingAlertDeadlines()
             deadlines.start(a, at: start)
@@ -687,6 +746,16 @@ require_text "$APP_STATE" "alertDeadlines.start(id, at: .now)" \
   "the app keeps its answer deadlines in the type the harness replays"
 require_text "$APP_STATE" "for id in alertDeadlines.due(at: now) {" \
   "the app closes exactly the questions whose deadline has passed"
+# The app's window and the registry pause during sleep and ignore the wall
+# clock, like the extension's uptime-based ask timeout (#559).
+require_text "$APP_STATE" "try? await Task.sleep(for: .seconds(PendingAlertLimits.maxLifetime), clock: .suspending)" \
+  "the app's answer window waits on the suspending clock"
+require_text "$APP_STATE" "private func expireDueAlerts(now: SuspendingClock.Instant)" \
+  "the app checks its answer deadlines on the suspending clock"
+require_text "$ROOT/Sources/Shared/PendingAlerts.swift" "uptime: @escaping UptimeClock = { SuspendingClock.now }" \
+  "the helper's registry expires entries on the suspending clock by default"
+require_text "$ROOT/Sources/NetExt/PausedFlowResumer.swift" "DispatchTime.now().uptimeNanoseconds" \
+  "the extension's ask timeout still counts uptime, the clock the app and registry match"
 require_text "$APP_STATE" "guard finishAlert(id: id, allow: PendingAlertRegistry.defaultDecision, remember: false) else { return }" \
   "an unanswered question is closed with the fail-open allow and taken off the queue"
 # The next question then takes its place on its own, so the window ignores
