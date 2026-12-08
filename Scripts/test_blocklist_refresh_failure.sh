@@ -257,8 +257,10 @@ struct Verify {
         let handTrials = 2000
         let lost = handEditRaceLosses(store, id: eps.id, url: "https://example.com/eps.txt", trials: handTrials)
         expect(lost == 0, "a hand edit made while a download finished was missing from the saved copy in \(lost) of \(handTrials) races")
-        // And through the manager: a hand edit landing while the source is
-        // still downloading ends up both blocked and saved.
+        // And through the manager, as a regression check rather than a guard
+        // for #535 (the old code read the edits after the fetch too): a hand
+        // edit landing while the source is still downloading ends up both
+        // blocked and saved.
         answers.set("Epsilon", ["e1.example"])
         m.domainListFetcher = { list in
             if list.name == "Epsilon" { _ = try? store.addBlocklistEntries(id: eps.id, domains: ["mid-download.example"]) }
