@@ -150,9 +150,13 @@ final class BlocklistManager: @unchecked Sendable {
                 overtaken = again.generation
                 continue
             }
-            let enforced: (failed: [FailedFeed], saveFailed: Bool) = queue.sync {
-                let enabled = Set((ipFeedsCache ?? []).filter(\.enabled).map(\.name))
-                return (ipPublishedFailedFeeds.filter { enabled.contains($0.name) }, ipPublishedFeedsSaveFailed)
+            // Read under the publish lock, so a download that is being
+            // published is read only once its save result is known.
+            let enforced: (failed: [FailedFeed], saveFailed: Bool) = ipPublishLock.withLock {
+                queue.sync {
+                    let enabled = Set((ipFeedsCache ?? []).filter(\.enabled).map(\.name))
+                    return (ipPublishedFailedFeeds.filter { enabled.contains($0.name) }, ipPublishedFeedsSaveFailed)
+                }
             }
             result.failedFeeds = enforced.failed
             result.feedsNotSaved = result.feedsNotSaved || enforced.saveFailed

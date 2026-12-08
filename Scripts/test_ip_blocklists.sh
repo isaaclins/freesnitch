@@ -1435,6 +1435,32 @@ struct IPBlocklistHarness {
         fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
         let savedAgain = await fresh.refreshAll()
         checks.expect(savedAgain.isComplete, "once the lock is gone the feeds must save again: \(savedAgain.failureMessage ?? "nil")")
+        // When the downloads again are overtaken too, the answer is the
+        // download that is enforced, not the dropped attempts: here the
+        // enforced one had only the second feed failing, while every dropped
+        // attempt failed both.
+        fresh.ipFeedFetcher = { feed in
+            feed.id.uuidString == feedID ? .body("198.51.100.0/24\n203.0.113.0/24\n") : .failure("simulated network unreachable")
+        }
+        checks.expect(fresh.setIPFeedEnabled(idString: neverID, enabled: true), "the second feed must switch on for the run-out case")
+        let enforcedFirst = await fresh.refreshAll()
+        checks.expect(enforcedFirst.failedFeeds == [BlocklistManager.FailedFeed(name: neverName, keptLastDownload: false)],
+                      "the enforced download must have only the second feed failing: \(enforcedFirst.failedFeeds)")
+        let runOutCalls = DownloadCounter()
+        fresh.ipFeedFetcher = { feed in
+            if feed.id.uuidString == feedID {
+                runOutCalls.bump()
+                _ = fresh.toggleIPFeed(idString: feedID, enabled: true)
+            }
+            return .failure("simulated network unreachable")
+        }
+        let runOut = await fresh.refreshAll()
+        checks.expect(runOutCalls.count == 3, "an overtaken refresh must download again at most twice, got \(runOutCalls.count) downloads")
+        checks.expect(runOut.failedFeeds == [BlocklistManager.FailedFeed(name: neverName, keptLastDownload: false)] && !runOut.feedsNotSaved,
+                      "with the retries used up the answer must be the enforced download: \(runOut.failureMessage ?? "nil")")
+        fresh.setIPFeedEnabled(idString: neverID, enabled: false)
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        _ = await fresh.refreshAll()
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
