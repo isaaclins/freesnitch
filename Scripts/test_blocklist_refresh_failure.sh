@@ -26,6 +26,10 @@
 #      added by hand after the download's names were fetched, while the
 #      download finishes, is in the saved copy, so Settings lists it and a
 #      later failed download keeps blocking it.
+#   8. Every failed download, whoever started it, is saved on the list with
+#      its reason, so the app and the command line show it on the list's row
+#      and not only in the log (#513). A good download or a new address clears
+#      it, and every round tells the app to read the lists again.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,10 +65,13 @@ struct Verify {
         if condition { passed += 1 } else { failures.append(message) }
     }
 
+    static var roundsFinished = 0
+
     static func manager(_ store: RuleStore, _ answers: Answers, published: @escaping (Set<String>) -> Void) -> BlocklistManager {
         let manager = BlocklistManager(store: store)
         manager.domainListFetcher = { list in answers.answer(list) }
         manager.onUpdate = { [unowned manager] _ in published(manager.domains) }
+        manager.onDomainRefreshFinished = { roundsFinished += 1 }
         return manager
     }
 
@@ -115,6 +122,14 @@ struct Verify {
         expect(alphaAfter?.entryCount == alphaBefore?.entryCount, "a failed list must keep its count")
         expect(store.blocklistEntries(blocklistID: alpha.id, search: "", offset: 0, limit: 100).total == 3,
                "a failed list must keep its saved entries")
+        // 8. A refresh nobody asked for by hand (here a helper start) leaves
+        // its failure on the list, where the app's snapshot reads it (#513).
+        expect(alphaAfter?.lastRefreshError == DomainListFailure.failed.helperText,
+               "a failed download must be saved on the list, got \(alphaAfter?.lastRefreshError ?? "nil")")
+        expect(store.blocklist(id: beta.id)?.lastRefreshError == nil, "a list that downloaded must carry no failure")
+        expect((try? store.allBlocklists(forProfile: profile))?.first(where: { $0.id == alpha.id })?.lastRefreshError != nil,
+               "the profile snapshot the app reads must carry the failure")
+        expect(roundsFinished == 2, "every download round must tell the app to read the lists again, got \(roundsFinished)")
 
         // 3. Full outage.
         answers.set("Beta", nil)
@@ -133,6 +148,8 @@ struct Verify {
         expect(published.isSuperset(of: ["a-new.example", "hand.example", "b.example"]),
                "the new download and the hand edit must be blocked")
         expect(store.blocklist(id: alpha.id)?.entryCount == 2, "the recovered list must count its new entries")
+        expect(store.blocklist(id: alpha.id)?.lastRefreshError == nil && store.blocklist(id: beta.id)?.lastRefreshError == nil,
+               "a good download must clear the failure shown on the list")
 
         let alphaRecovered = store.blocklist(id: alpha.id)?.lastUpdated
         // 4b. Resetting the hand edits, then a failed download, must not keep
@@ -150,7 +167,13 @@ struct Verify {
         // 4c. Pointing a list at a new source that fails must not keep the
         // old source's names blocking; its hand edits stay.
         _ = try? store.addBlocklistEntries(id: beta.id, domains: ["beta-hand.example"])
+        expect((try? store.recordBlocklistDownloadFailure(id: beta.id, fromURL: "https://example.com/elsewhere.txt", reason: "x")) == false
+                   && store.blocklist(id: beta.id)?.lastRefreshError == nil,
+               "a failure of an address the list no longer has must not be saved on it")
+        _ = try? store.recordBlocklistDownloadFailure(id: beta.id, fromURL: beta.url, reason: "old address failed")
         _ = try? store.updateBlocklistURL(id: beta.id, url: "https://example.com/beta-moved.txt")
+        expect(store.blocklist(id: beta.id)?.lastRefreshError == nil,
+               "a new address must clear the old address's failure")
         answers.set("Beta", nil)
         result = await m.refresh()
         expect(result.failedLists == ["Beta"], "the moved list's failed download must be named")
@@ -168,6 +191,14 @@ struct Verify {
         result = await m.refresh()
         expect(result.failedLists == ["Gamma"], "a never-downloaded failing list must be named, got \(result.failedLists)")
         expect(published == before, "a never-downloaded failing list must not change what is blocked")
+        // The issue's own case: a list turned on while its source is down.
+        let gamma = store.allBlocklists().first(where: { $0.name == "Gamma" })
+        expect(gamma?.lastRefreshError != nil && gamma?.entryCount == 0,
+               "a new list whose first download failed must say so on the list")
+        // An older helper's answer has no failure field; it decodes as none.
+        let legacy = #"{"id":"\#(UUID().uuidString)","name":"Old","url":"https://example.com/o.txt","enabled":true,"entryCount":3}"#
+        expect((try? JSONDecoder().decode(BlocklistInfo.self, from: Data(legacy.utf8)))?.lastRefreshError == nil,
+               "a list without the failure field must still decode")
 
         // 6. A download is stored only under the address it came from (#529).
         guard let delta = try? store.addCustomBlocklist(name: "Delta", url: "https://example.com/delta-old.txt", profileName: profile) else {
@@ -235,6 +266,7 @@ struct Verify {
                "the next download must store normally once the lock is gone, got \(result.failureMessage ?? "nil")")
         expect(published.contains("fresh.example") && !published.contains("saved.example"),
                "the next stored download must replace the saved copy")
+        expect(store.blocklist(id: delta.id)?.lastRefreshError == nil, "a stored download must clear the list's failure")
 
         // 7. Hand edits are applied in the store's own transaction (#535).
         // The download's names are fetched; then, before they are stored, the

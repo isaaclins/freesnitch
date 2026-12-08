@@ -374,6 +374,7 @@ public final class RuleStore: @unchecked Sendable {
         try exec(ddl)
         try addRuleTeamColumnIfMissing()
         try addConnectionLocalAddressColumnIfMissing()
+        try addBlocklistErrorColumnIfMissing()
         try seedProfiles()
         try seedBlocklists()
         try migrateLegacyRuleProfiles()
@@ -464,6 +465,21 @@ public final class RuleStore: @unchecked Sendable {
             if text(stmt, 1) == "local_address" { return }
         }
         try exec("ALTER TABLE connections ADD COLUMN local_address TEXT;")
+    }
+
+    /// Why each list's last download failed (#513). Older databases get the
+    /// column empty, which reads as "no failure known" until the next download.
+    private func addBlocklistErrorColumnIfMissing() throws {
+        var stmt: OpaquePointer?
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        guard sqlite3_prepare_v2(db, "PRAGMA table_info(blocklists);", -1, &stmt, nil) == SQLITE_OK else {
+            throw NSError(domain: "RuleStore", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "could not read the blocklists table's columns"])
+        }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if text(stmt, 1) == "last_error" { return }
+        }
+        try exec("ALTER TABLE blocklists ADD COLUMN last_error TEXT;")
     }
 
     /// Rules written before profiles became real used `default` for the one
@@ -1505,7 +1521,8 @@ public final class RuleStore: @unchecked Sendable {
             // address (#529).
             try execLocked("BEGIN IMMEDIATE;")
             do {
-                try executeLocked("UPDATE blocklists SET url=? WHERE id=?;") { stmt in
+                // A failure of the old address says nothing about the new one.
+                try executeLocked("UPDATE blocklists SET url=?, last_error=NULL WHERE id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, url, -1, SQLITE_TRANSIENT)
                     sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
                 }
@@ -1829,12 +1846,40 @@ public final class RuleStore: @unchecked Sendable {
                     return false
                 }
                 let domains = try blocklistEditsLocked(id: id).applied(to: sourceDomains)
-                try executeLocked("UPDATE blocklists SET last_updated=?, entry_count=? WHERE id=?;") { stmt in
+                // A good download ends whatever failure was shown for the list.
+                try executeLocked("UPDATE blocklists SET last_updated=?, entry_count=?, last_error=NULL WHERE id=?;") { stmt in
                     sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
                     sqlite3_bind_int(stmt, 2, Int32(domains.count))
                     sqlite3_bind_text(stmt, 3, id.uuidString, -1, SQLITE_TRANSIENT)
                 }
                 try replaceBlocklistEntriesLocked(blocklistID: id, domains: Array(domains))
+                try execLocked("COMMIT;")
+                return true
+            } catch {
+                try? execLocked("ROLLBACK;")
+                throw error
+            }
+        }
+    }
+
+    /// Records why a download of this list failed, so the app and the
+    /// command line can show it on the list (#513). Only the failure field is
+    /// written: the saved entries, count and time stay, and keep blocking. A
+    /// list deleted meanwhile, or whose address changed while the old one was
+    /// being downloaded, records nothing. Returns whether it was recorded.
+    @discardableResult
+    public func recordBlocklistDownloadFailure(id: UUID, fromURL url: String, reason: String) throws -> Bool {
+        try queue.sync {
+            try execLocked("BEGIN IMMEDIATE;")
+            do {
+                guard let current = blocklistLocked(id: id), current.url == url else {
+                    try execLocked("ROLLBACK;")
+                    return false
+                }
+                try executeLocked("UPDATE blocklists SET last_error=? WHERE id=?;") { stmt in
+                    sqlite3_bind_text(stmt, 1, reason, -1, SQLITE_TRANSIENT)
+                    sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+                }
                 try execLocked("COMMIT;")
                 return true
             } catch {
@@ -2373,7 +2418,7 @@ public final class RuleStore: @unchecked Sendable {
     private func blocklistLocked(id: UUID) -> BlocklistInfo? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,url,enabled,last_updated,entry_count FROM blocklists WHERE id=? LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, "SELECT id,name,url,enabled,last_updated,entry_count,last_error FROM blocklists WHERE id=? LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
         sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
         return blocklistFromRow(stmt)
@@ -2382,7 +2427,7 @@ public final class RuleStore: @unchecked Sendable {
     private func blocklistNamedLocked(_ name: String) -> BlocklistInfo? {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,url,enabled,last_updated,entry_count FROM blocklists WHERE lower(name)=lower(?) LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, "SELECT id,name,url,enabled,last_updated,entry_count,last_error FROM blocklists WHERE lower(name)=lower(?) LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
         sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
         return blocklistFromRow(stmt)
@@ -2395,14 +2440,15 @@ public final class RuleStore: @unchecked Sendable {
         let enabled = sqlite3_column_int(stmt, 3) == 1
         let last: Date? = sqlite3_column_type(stmt, 4) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
         let count = Int(sqlite3_column_int(stmt, 5))
-        return BlocklistInfo(id: id, name: name, url: url, enabled: enabled, lastUpdated: last, entryCount: count)
+        return BlocklistInfo(id: id, name: name, url: url, enabled: enabled, lastUpdated: last, entryCount: count,
+                             lastRefreshError: textOpt(stmt, 6))
     }
 
     private func allBlocklistsLocked(selectedIDs: Set<UUID>?) -> [BlocklistInfo] {
         var out: [BlocklistInfo] = []
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        guard sqlite3_prepare_v2(db, "SELECT id,name,url,enabled,last_updated,entry_count FROM blocklists ORDER BY name;", -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, "SELECT id,name,url,enabled,last_updated,entry_count,last_error FROM blocklists ORDER BY name;", -1, &stmt, nil) == SQLITE_OK else { return [] }
         while sqlite3_step(stmt) == SQLITE_ROW {
             var value = blocklistFromRow(stmt)
             if let selectedIDs { value.enabled = selectedIDs.contains(value.id) }

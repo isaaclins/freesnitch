@@ -105,6 +105,98 @@ public enum IPFeedFailure: Equatable, Sendable {
     }
 }
 
+/// Why the last download of one domain list failed (#513). Stored on the list
+/// as `helperText`; the app shows `localizedReason`, as for address feeds.
+public enum DomainListFailure: Equatable, Sendable {
+    case http(status: Int)
+    case tooLarge(byteLimit: Int)
+    case tooManyNames(limit: Int)
+    case notUTF8
+    case invalidURL
+    /// The download arrived but could not be saved.
+    case notSaved
+    /// The download failed without a reason (only the test seam says this).
+    case failed
+    /// Anything else, such as a system networking error, kept as written.
+    case other(String)
+
+    public init(helperText: String) {
+        switch helperText {
+        case Self.notUTF8.helperText: self = .notUTF8
+        case Self.invalidURL.helperText: self = .invalidURL
+        case Self.notSaved.helperText: self = .notSaved
+        case Self.failed.helperText: self = .failed
+        default:
+            if let status = Self.number(in: helperText, prefix: "HTTP ", suffix: ""),
+               Self.http(status: status).helperText == helperText {
+                self = .http(status: status)
+            } else if let limit = Self.number(in: helperText, prefix: "list is larger than the ", suffix: " byte limit"),
+                      Self.tooLarge(byteLimit: limit).helperText == helperText {
+                self = .tooLarge(byteLimit: limit)
+            } else if let limit = Self.number(in: helperText, prefix: "list has more than ", suffix: " names"),
+                      Self.tooManyNames(limit: limit).helperText == helperText {
+                self = .tooManyNames(limit: limit)
+            } else {
+                self = .other(helperText)
+            }
+        }
+    }
+
+    /// The English reason the helper stores and the command line prints.
+    public var helperText: String {
+        switch self {
+        case .http(let status): return "HTTP \(status)"
+        case .tooLarge(let limit): return "list is larger than the \(limit) byte limit"
+        case .tooManyNames(let limit): return "list has more than \(limit) names"
+        case .notUTF8: return "list is not UTF-8 text"
+        case .invalidURL: return "list address is not a valid URL"
+        case .notSaved: return "download could not be saved"
+        case .failed: return "download failed"
+        case .other(let text): return text
+        }
+    }
+
+    /// The reason in the app's language. It follows a colon on the list's
+    /// row, so it starts in lower case where the language allows and has no
+    /// full stop.
+    public var localizedReason: String {
+        switch self {
+        case .http(let status):
+            return String(localized: "the server answered with HTTP error \(status)",
+                          comment: "Why an address feed failed; follows a colon. The number is an HTTP status code such as 404.")
+        case .tooLarge(let limit):
+            let size = ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .file)
+            return String(localized: "the list is larger than the \(size) limit",
+                          comment: "Why a domain blocklist failed; follows a colon. The value is a size such as 134.2 MB.")
+        case .tooManyNames(let limit):
+            return String(localized: "the list has more than \(limit) names",
+                          comment: "Why a domain blocklist failed; follows a colon.")
+        case .notUTF8:
+            return String(localized: "the list is not plain text in UTF-8",
+                          comment: "Why a domain blocklist failed; follows a colon.")
+        case .invalidURL:
+            return String(localized: "the list's address is not valid",
+                          comment: "Why a domain blocklist failed; follows a colon.")
+        case .notSaved:
+            return String(localized: "the download could not be saved",
+                          comment: "Why a domain blocklist's download was not kept; follows a colon.")
+        case .failed:
+            return String(localized: "the download did not finish",
+                          comment: "Why an address feed failed; follows a colon.")
+        case .other(let text):
+            return text
+        }
+    }
+
+    private static func number(in text: String, prefix: String, suffix: String) -> Int? {
+        guard text.hasPrefix(prefix), text.hasSuffix(suffix),
+              text.count > prefix.count + suffix.count else { return nil }
+        let digits = text.dropFirst(prefix.count).dropLast(suffix.count)
+        guard digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber) else { return nil }
+        return Int(digits)
+    }
+}
+
 /// An enabled address feed whose download failed in a refresh (#497).
 public struct FailedAddressFeed: Codable, Sendable, Equatable {
     public var name: String

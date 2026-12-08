@@ -225,6 +225,7 @@ final class BlocklistManager: @unchecked Sendable {
 
     @discardableResult
     func refresh() async -> DomainRefreshResult {
+        let started = Date()
         let lists = store.allBlocklists().filter { $0.enabled }
         /// What each list's source carried, before hand edits, and from which
         /// address. Edits and the address are checked again when the result is
@@ -232,7 +233,7 @@ final class BlocklistManager: @unchecked Sendable {
         var downloaded: [UUID: (url: String, names: Set<String>)] = [:]
         var failed: [String] = []
         var unsaved: [String] = []
-        await withTaskGroup(of: (BlocklistInfo, Set<String>?).self) { group in
+        await withTaskGroup(of: (BlocklistInfo, DomainListFetch).self) { group in
             for list in lists {
                 group.addTask { (list, await self.fetch(list)) }
             }
@@ -244,8 +245,17 @@ final class BlocklistManager: @unchecked Sendable {
                 // source is unreachable would otherwise silently drop every
                 // name it carried (#252). What is stored for it, hand edits
                 // included, keeps blocking until a download succeeds.
-                guard let source = fetched else {
+                // The reason is kept on the list itself, so a failure is shown
+                // whichever download hit it: switching the list on, a profile
+                // change, the helper's start or its schedule, not only the
+                // ones the user started by hand (#513).
+                let source: Set<String>
+                switch fetched {
+                case .names(let names):
+                    source = names
+                case .failed(let reason):
                     failed.append(list.name)
+                    recordFailure(of: list, reason: reason, startedAt: started)
                     PSLog.error(PSLog.dns,
                                 "blocklist \(list.name) was not refreshed; its saved entries stay in effect")
                     continue
@@ -269,12 +279,10 @@ final class BlocklistManager: @unchecked Sendable {
                 // as a failed download, #278), blocks from its saved copy and
                 // is retried on the failure schedule.
                 do {
-                    guard try self.store.storeBlocklistDownload(id: list.id, fromURL: list.url,
-                                                                sourceDomains: source, at: Date()) else {
-                        continue
-                    }
+                    guard try storeDownload(of: list, sourceDomains: source) else { continue }
                 } catch {
                     unsaved.append(list.name)
+                    recordFailure(of: list, reason: .notSaved, startedAt: started)
                     PSLog.error(PSLog.helper,
                                 "blocklist entries for \(list.name) could not be stored; its saved entries stay in effect: \(error: error)")
                     continue
@@ -301,7 +309,54 @@ final class BlocklistManager: @unchecked Sendable {
         }
         queue.sync { self.domains = merged }
         onUpdate?(merged.count)
+        onDomainRefreshFinished?()
         return DomainRefreshResult(failedLists: failed, unsavedLists: unsaved)
+    }
+
+    /// Called after every domain list download round, whoever started it, so
+    /// the app can read the lists' new counts and failures (#513).
+    var onDomainRefreshFinished: (() -> Void)?
+
+    /// Two rounds can overlap (switching a list on during a scheduled one).
+    /// A failure from a round that started before another round stored a
+    /// good download of the list is older news than that download, so it is
+    /// not saved. Kept here rather than read from the list's update time,
+    /// which hand edits also move. Guarded by `downloadOutcomeLock`.
+    private var lastGoodDownload: [UUID: Date] = [:]
+    private let downloadOutcomeLock = NSLock()
+
+    /// Stores a good download and notes when, as one step, so an older
+    /// round's failure can't slip in between (see recordFailure). Returns
+    /// false when the list is gone or its address changed meanwhile.
+    private func storeDownload(of list: BlocklistInfo, sourceDomains: Set<String>) throws -> Bool {
+        downloadOutcomeLock.lock()
+        defer { downloadOutcomeLock.unlock() }
+        guard try store.storeBlocklistDownload(id: list.id, fromURL: list.url,
+                                               sourceDomains: sourceDomains, at: Date()) else {
+            return false
+        }
+        lastGoodDownload[list.id] = Date()
+        return true
+    }
+
+    /// Saves why this list's download failed. If even that cannot be saved,
+    /// the log is all that is left; the refresh's own answer still names it.
+    private func recordFailure(of list: BlocklistInfo, reason: DomainListFailure, startedAt started: Date) {
+        downloadOutcomeLock.lock()
+        defer { downloadOutcomeLock.unlock() }
+        if let good = lastGoodDownload[list.id], good >= started { return }
+        do {
+            try store.recordBlocklistDownloadFailure(id: list.id, fromURL: list.url, reason: reason.helperText)
+        } catch {
+            PSLog.error(PSLog.helper,
+                        "the download failure of blocklist \(list.name) could not be saved: \(error: error)")
+        }
+    }
+
+    /// One list's download: its names, or why there are none.
+    enum DomainListFetch: Sendable {
+        case names(Set<String>)
+        case failed(DomainListFailure)
     }
 
     /// Rebuilds the matching set from what is already stored, without touching
@@ -344,14 +399,16 @@ final class BlocklistManager: @unchecked Sendable {
         static let maxEntries = 3_000_000
     }
 
-    /// `nil` means the download failed; an empty set means the source really
-    /// carried no entries.
-    private func fetch(_ list: BlocklistInfo) async -> Set<String>? {
-        if let domainListFetcher { return await domainListFetcher(list) }
+    /// A failure carries a short reason for the user; an empty set means the
+    /// source really carried no entries.
+    private func fetch(_ list: BlocklistInfo) async -> DomainListFetch {
+        if let domainListFetcher {
+            return await domainListFetcher(list).map { .names($0) } ?? .failed(.failed)
+        }
         // A hand-written list has no source. It has not failed to download;
         // there is nothing to download, and its entries are its edits (#97).
-        if list.url.trimmingCharacters(in: .whitespaces).isEmpty { return [] }
-        guard let url = URL(string: list.url) else { return nil }
+        if list.url.trimmingCharacters(in: .whitespaces).isEmpty { return .names([]) }
+        guard let url = URL(string: list.url) else { return .failed(.invalidURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("FreeSnitch/0.1", forHTTPHeaderField: "User-Agent")
         do {
@@ -364,35 +421,36 @@ final class BlocklistManager: @unchecked Sendable {
             // GitHub's 404 body alone yields an entry called "Found".
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 PSLog.error(PSLog.dns, "blocklist \(list.name) returned HTTP \(public: http.statusCode)")
-                return nil
+                return .failed(.http(status: http.statusCode))
             }
             let limit = DomainListLimits.maxBytes
             if response.expectedContentLength > Int64(limit) {
                 PSLog.error(PSLog.dns, "blocklist \(list.name) is larger than the \(public: limit) byte limit; not loaded")
-                return nil
+                return .failed(.tooLarge(byteLimit: limit))
             }
             var data = Data()
             data.reserveCapacity(min(limit, 1 * 1024 * 1024))
             for try await byte in bytes {
                 guard data.count < limit else {
                     PSLog.error(PSLog.dns, "blocklist \(list.name) is larger than the \(public: limit) byte limit; not loaded")
-                    return nil
+                    return .failed(.tooLarge(byteLimit: limit))
                 }
                 data.append(byte)
             }
-            guard let text = String(data: data, encoding: .utf8) else { return nil }
+            guard let text = String(data: data, encoding: .utf8) else { return .failed(.notUTF8) }
             data = Data()
             guard let names = BlocklistManager.parse(text, maxEntries: DomainListLimits.maxEntries) else {
                 PSLog.error(PSLog.dns,
                             "blocklist \(list.name) has more than \(public: DomainListLimits.maxEntries) names; not loaded")
-                return nil
+                return .failed(.tooManyNames(limit: DomainListLimits.maxEntries))
             }
-            return names
+            return .names(names)
         } catch {
             PSLog.error(PSLog.dns, "blocklist fetch failed: \(list.name) - \(error: error)")
-            return nil
+            return .failed(.other(error.localizedDescription))
         }
     }
+
 
     /// The names on a list, or `nil` once more than `maxEntries` distinct
     /// names turn up: a list cut at the ceiling would silently block only

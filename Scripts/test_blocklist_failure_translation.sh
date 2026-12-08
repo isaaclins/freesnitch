@@ -84,6 +84,32 @@ let issueExample = String(localized: "Not loaded, so it blocks nothing: \(IPFeed
 expect(englishWords(in: issueExample).isEmpty, "the issue's example still mixes in English: \(issueExample)")
 print("  issue example: \(issueExample)")
 
+// 1 + 2 for a domain list's last failed download, shown on its row (#513).
+let knownLists: [(DomainListFailure, String)] = [
+    (.http(status: 503), "HTTP 503"),
+    (.tooLarge(byteLimit: 128 * 1024 * 1024), "list is larger than the \(128 * 1024 * 1024) byte limit"),
+    (.tooManyNames(limit: 3_000_000), "list has more than 3000000 names"),
+    (.notUTF8, "list is not UTF-8 text"),
+    (.invalidURL, "list address is not a valid URL"),
+    (.notSaved, "download could not be saved"),
+    (.failed, "download failed"),
+]
+for (failure, english) in knownLists {
+    expect(failure.helperText == english, "the helper's text for \(failure) changed: \(failure.helperText.debugDescription)")
+    expect(DomainListFailure(helperText: english) == failure, "\(english.debugDescription) did not read back as \(failure)")
+    let russian = failure.localizedReason
+    expect(russian != english && englishWords(in: russian).isEmpty,
+           "\(english.debugDescription) is not translated: \(russian.debugDescription)")
+    print("  \(english)\n    -> \(russian)")
+}
+let listRow = String(localized: "Couldn't download, so the list keeps its last saved names (\(513)): \(DomainListFailure(helperText: "HTTP 503").localizedReason)")
+expect(englishWords(in: listRow).isEmpty && listRow.contains("503"), "a list's failure line still mixes in English: \(listRow)")
+print("  list row: \(listRow)")
+for raw in ["The request timed out.", "HTTP 50x", "list has more than many names"] {
+    let failure = DomainListFailure(helperText: raw)
+    expect(failure == .other(raw) && failure.localizedReason == raw, "\(raw.debugDescription) must be shown as it came, got \(failure)")
+}
+
 // 3: anything else is kept whole, including texts that only look close.
 for raw in ["The Internet connection appears to be offline.", "HTTP", "HTTP 40x", "HTTP 404 Not Found",
             "feed is larger than the  byte limit", "feed is larger than the 12 MB byte limit", "simulated network unreachable"] {

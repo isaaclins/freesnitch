@@ -15979,6 +15979,91 @@
           }
         }
       }
+    },
+    "Download failed" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить"
+          }
+        }
+      }
+    },
+    "Couldn't download, so the list is still empty: %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить, поэтому список пока пуст: %@"
+          }
+        }
+      }
+    },
+    "Couldn't download, so the list keeps its last saved names (%lld): %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить, поэтому в списке остаются последние сохранённые имена (%1$lld): %2$@"
+          }
+        }
+      }
+    },
+    "the list is larger than the %@ limit" : {
+      "comment" : "Why a domain blocklist failed; follows a colon. The value is a size such as 134.2 MB.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "список больше допустимых %@"
+          }
+        }
+      }
+    },
+    "the list has more than %lld names" : {
+      "comment" : "Why a domain blocklist failed; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "в списке больше %lld имён"
+          }
+        }
+      }
+    },
+    "the list is not plain text in UTF-8" : {
+      "comment" : "Why a domain blocklist failed; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "список не является обычным текстом в UTF-8"
+          }
+        }
+      }
+    },
+    "the download could not be saved" : {
+      "comment" : "Why a domain blocklist's download was not kept; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "загрузку не удалось сохранить"
+          }
+        }
+      }
+    },
+    "the list's address is not valid" : {
+      "comment" : "Why a domain blocklist failed; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "адрес списка недействителен"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

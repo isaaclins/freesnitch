@@ -197,6 +197,16 @@ final class ProfileClient: ObservableObject {
         send(.snapshot)
     }
 
+    /// The helper says this after every round of list downloads, whoever
+    /// started it (#513). The lists' new counts and failed downloads are in
+    /// the snapshot, so it is read again. Returns whether `message` was that
+    /// signal, so the caller keeps it out of the activity log.
+    func takeBlocklistDownloadSignal(_ message: String) -> Bool {
+        guard message == AppConstants.blocklistsDownloadedLogMessage else { return false }
+        refresh()
+        return true
+    }
+
     /// A caller that passes a completion shows a refusal where the switch was
     /// asked for. The menu bar's picker did not, so a refused switch closed
     /// the picker and said nothing there; the reason only reached the

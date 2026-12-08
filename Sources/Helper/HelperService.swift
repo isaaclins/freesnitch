@@ -330,6 +330,14 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         blocklists.onUpdate = { [weak self] _ in
             self?.dns.blocklist = self?.blocklists.domains ?? []
         }
+        // A download the user did not start by hand (switching a list on, a
+        // profile change, the helper's start or schedule) saves its failures
+        // on the lists; this is what makes a connected app show them (#513).
+        blocklists.onDomainRefreshFinished = { [weak self] in
+            self?.broadcast { client in
+                client.notifyLog(level: "info", message: AppConstants.blocklistsDownloadedLogMessage)
+            }
+        }
         // Address feeds are a different kind of list from the domain lists:
         // they are enforced where addresses are actually seen, in the pf
         // anchor, not in the DNS proxy. PFManager renders them behind the

@@ -1351,6 +1351,9 @@ final class HelperEventReceiver: NSObject, HelperClientProtocol {
 
     func notifyLog(level: String, message: String) {
         Task { @MainActor in
+            // A round of list downloads finished (#513). It comes after every
+            // round, so it is not an activity log line.
+            if ProfileClient.shared.takeBlocklistDownloadSignal(message) { return }
             self.state?.appendLog(level: level, message: message,
                                   namesHistory: RecentActivityHistoryDelete.namesHistory(helperLevel: level))
             // A profile switch changes which rules are enforced. Refresh from
