@@ -1077,6 +1077,13 @@ final class HelperClient: NSObject, ObservableObject {
     /// (#135). Whether a list is enabled stays a profile command: the helper
     /// derives that flag from the active profile's selection, so a second
     /// writer here would only be overwritten.
+    /// Only a helper confirmed to run this app's own build is known to have
+    /// `refreshBlocklistsOutcome`; an unknown or older one is not asked.
+    nonisolated static func helperAnswersRefreshOutcome(_ state: HelperVersionState) -> Bool {
+        if case .matching = state { return true }
+        return false
+    }
+
     func refreshBlocklists(completion: @MainActor @escaping (Bool, String?) -> Void) {
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
             Task { @MainActor in
@@ -1086,9 +1093,13 @@ final class HelperClient: NSObject, ObservableObject {
             completion(false, String(localized: "The FreeSnitch helper is not connected."))
             return
         }
-        // A helper that knows #505 says which lists failed, so the message is
-        // built here in the app's language; an older one only has English.
-        if let outcome = proxy.refreshBlocklistsOutcome {
+        // A helper of this very build says which lists failed, so the message
+        // is built here in the app's language (#505). Any other helper gets
+        // the call every version has and answers in English: an NSXPC proxy
+        // claims every optional method of the local interface, and a helper
+        // without this one drops the request without ever answering, which
+        // would leave Refresh Lists running for good.
+        if Self.helperAnswersRefreshOutcome(versionState), let outcome = proxy.refreshBlocklistsOutcome {
             outcome { data, message in
                 Task { @MainActor in
                     guard let result = try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: data) else {

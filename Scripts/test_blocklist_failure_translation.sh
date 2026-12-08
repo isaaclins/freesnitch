@@ -17,6 +17,10 @@
 #   3. A reason nobody here wrote is shown exactly as it came.
 #   4. A domain list refresh that failed reads in Russian too, list names
 #      untouched, while the CLI's English message stays as it was.
+#   5. Over a real NSXPC connection, a current helper's encoded outcome reaches
+#      the app intact, while an older helper that lacks the new call never
+#      answers it. So the app may only ask a helper of its own build, and
+#      HelperClient must gate the call that way (checked in its source).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -113,3 +117,95 @@ SWIFT
 xcrun swiftc -o "$APP/Contents/MacOS/Probe" "$ROOT"/Sources/Shared/*.swift "$WORK/main.swift"
 # The probe must really be reading the Russian table, or the checks prove nothing.
 "$APP/Contents/MacOS/Probe" -AppleLanguages '(ru)'
+
+# 5: the transport, with an anonymous listener standing in for the helper. The
+# protocol carries the two refresh selectors exactly as HelperProtocol does.
+mkdir -p "$WORK/xpcsrc"
+cat > "$WORK/xpcsrc/main.swift" <<'SWIFT'
+import Foundation
+
+@objc protocol RefreshProtocol {
+    func refreshBlocklists(reply: @escaping (Bool, String?) -> Void)
+    @objc optional func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void)
+}
+/// The interface of a helper from before #505, which never declared the new call.
+@objc protocol OlderRefreshProtocol {
+    func refreshBlocklists(reply: @escaping (Bool, String?) -> Void)
+}
+/// A helper from before #505: it only has the English reply.
+final class OlderHelper: NSObject, OlderRefreshProtocol {
+    func refreshBlocklists(reply: @escaping (Bool, String?) -> Void) {
+        reply(false, BlocklistRefreshOutcome(failedLists: ["StevenBlack"]).failureMessage)
+    }
+}
+final class CurrentHelper: NSObject, RefreshProtocol {
+    func refreshBlocklists(reply: @escaping (Bool, String?) -> Void) { reply(true, nil) }
+    func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void) {
+        reply(try! FreeSnitchWireCodec.encode(BlocklistRefreshOutcome(failedLists: ["StevenBlack"], unsavedLists: ["My list"])), nil)
+    }
+}
+final class Delegate: NSObject, NSXPCListenerDelegate {
+    let exported: NSObject
+    let interface: Protocol
+    init(_ exported: NSObject, _ interface: Protocol) { self.exported = exported; self.interface = interface }
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection c: NSXPCConnection) -> Bool {
+        c.exportedInterface = NSXPCInterface(with: interface)
+        c.exportedObject = exported
+        c.resume()
+        return true
+    }
+}
+func connect(_ helper: NSObject, _ interface: Protocol) -> (RefreshProtocol, Delegate, NSXPCListener, NSXPCConnection) {
+    let listener = NSXPCListener.anonymous()
+    let delegate = Delegate(helper, interface)
+    listener.delegate = delegate
+    listener.resume()
+    let connection = NSXPCConnection(listenerEndpoint: listener.endpoint)
+    connection.remoteObjectInterface = NSXPCInterface(with: RefreshProtocol.self)
+    connection.resume()
+    let proxy = connection.remoteObjectProxyWithErrorHandler { _ in } as! RefreshProtocol
+    return (proxy, delegate, listener, connection)
+}
+var failures: [String] = []
+
+let current = connect(CurrentHelper(), RefreshProtocol.self)
+let gotOutcome = DispatchSemaphore(value: 0)
+var decoded: BlocklistRefreshOutcome?
+current.0.refreshBlocklistsOutcome? { data, _ in
+    decoded = try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: data)
+    gotOutcome.signal()
+}
+if gotOutcome.wait(timeout: .now() + 5) == .timedOut { failures.append("a current helper did not answer refreshBlocklistsOutcome") }
+if decoded != BlocklistRefreshOutcome(failedLists: ["StevenBlack"], unsavedLists: ["My list"]) {
+    failures.append("the outcome did not survive the connection: \(String(describing: decoded))")
+}
+
+let older = connect(OlderHelper(), OlderRefreshProtocol.self)
+// Why the app must not just try the new call: the proxy claims it, and the
+// older helper never answers.
+if older.0.refreshBlocklistsOutcome == nil { failures.append("expected the proxy to claim the optional method") }
+let silent = DispatchSemaphore(value: 0)
+older.0.refreshBlocklistsOutcome? { _, _ in silent.signal() }
+if silent.wait(timeout: .now() + 2) == .success { failures.append("an older helper unexpectedly answered the new call") }
+let legacy = DispatchSemaphore(value: 0)
+var legacyMessage: String?
+older.0.refreshBlocklists { _, message in legacyMessage = message; legacy.signal() }
+if legacy.wait(timeout: .now() + 5) == .timedOut || legacyMessage?.contains("StevenBlack") != true {
+    failures.append("the older helper's English reply did not arrive: \(legacyMessage ?? "nil")")
+}
+
+guard failures.isEmpty else { failures.forEach { print("FAIL \($0)") }; exit(1) }
+print("blocklist failure translation: refresh outcome over XPC PASS (current helper answers, older helper stays silent, its English reply still works)")
+SWIFT
+xcrun swiftc -o "$WORK/xpc" "$ROOT"/Sources/Shared/*.swift "$WORK/xpcsrc/main.swift"
+"$WORK/xpc"
+
+# And HelperClient only asks a helper confirmed to run the app's own build.
+CLIENT="$ROOT/Sources/GUI/App/HelperClient.swift"
+grep -q 'if Self.helperAnswersRefreshOutcome(versionState), let outcome = proxy.refreshBlocklistsOutcome {' "$CLIENT" \
+  || { echo "FAIL HelperClient asks for the refresh outcome without checking the helper's build"; exit 1; }
+[ "$(grep -c 'refreshBlocklistsOutcome' "$CLIENT")" -eq 2 ] \
+  || { echo "FAIL HelperClient calls refreshBlocklistsOutcome somewhere the version gate does not cover"; exit 1; }
+awk '/static func helperAnswersRefreshOutcome/,/^    }/' "$CLIENT" | grep -q 'if case .matching = state { return true }' \
+  || { echo "FAIL the refresh outcome gate no longer requires a matching helper build"; exit 1; }
+echo "blocklist failure translation: HelperClient gates the new call on a matching helper PASS"
