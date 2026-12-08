@@ -1333,6 +1333,41 @@ struct IPBlocklistHarness {
         checks.expect(bothFailed.failureMessage == "Could not download Example List. Its last saved entries are still blocked. "
                         + "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved.",
                       "a failed list and unsaved feed settings must each get their own sentence: \(bothFailed.failureMessage ?? "nil")")
+
+        // A feed that could not be downloaded is named in the refresh's
+        // answer (#497), not only on the feed: Refresh Lists and
+        // `freesnitch blocklists refresh` both show this message. One feed
+        // downloaded before and keeps blocking its copy; the other never
+        // downloaded and blocks nothing, and the message tells them apart.
+        let neverID = IPBlocklistCatalog.defaults[1].id.uuidString
+        let keptName = fresh.ipFeeds().first { $0.id.uuidString == feedID }!.name
+        let neverName = IPBlocklistCatalog.defaults[1].name
+        fresh.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        checks.expect(fresh.setIPFeedEnabled(idString: neverID, enabled: true),
+                      "the second feed must switch on for the failed-feed refresh")
+        let feedsDown = await fresh.refreshAll()
+        checks.expect(!feedsDown.isComplete,
+                      "a refresh where an address feed failed must not be reported as clean (#497)")
+        checks.expect(feedsDown.failedFeeds.sorted { $0.name < $1.name }
+                        == [BlocklistManager.FailedFeed(name: keptName, keptLastDownload: true),
+                            BlocklistManager.FailedFeed(name: neverName, keptLastDownload: false)]
+                        .sorted { $0.name < $1.name },
+                      "every failed feed must be named with whether it still blocks: \(feedsDown.failedFeeds)")
+        checks.expect(feedsDown.failureMessage
+                        == "Could not download the address feed \(keptName). It still blocks the addresses from its last download. "
+                        + "Could not download the address feed \(neverName). It blocks nothing until it downloads.",
+                      "the refresh message must name each failed feed: \(feedsDown.failureMessage ?? "nil")")
+        checks.expect(fresh.currentIPBlocklist().contains("203.0.113.9"),
+                      "reporting a failed feed must not stop its last download from blocking")
+        checks.expect(BlocklistManager.DomainRefreshResult(failedLists: [], failedFeeds: [
+                          .init(name: "Beta", keptLastDownload: false), .init(name: "Alpha", keptLastDownload: false)]).failureMessage
+                        == "Could not download the address feeds Alpha, Beta. They block nothing until they download.",
+                      "several failed feeds must share one sentence")
+        fresh.ipFeedFetcher = { _ in .body("198.51.100.0/24\n203.0.113.0/24\n") }
+        let feedsBack = await fresh.refreshAll()
+        checks.expect(feedsBack.isComplete && feedsBack.failureMessage == nil,
+                      "a refresh where every feed downloaded must read as clean again: \(feedsBack.failureMessage ?? "nil")")
+        fresh.setIPFeedEnabled(idString: neverID, enabled: false)
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
