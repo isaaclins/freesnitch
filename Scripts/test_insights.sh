@@ -827,6 +827,73 @@ struct InsightsHarness {
             check(false, "an oversized store opens, records and compacts: \(error)")
         }
 
+        // Cutting down a store far over its budget holds the store for one
+        // transaction at a time, not for the whole pass (#566): a recording
+        // batch and a read that arrive during the cut go through while it is
+        // still going, and compacting waits until nobody is waiting.
+        let cutSupport = root.appendingPathComponent("Cut Support")
+        try! FileManager.default.createDirectory(at: cutSupport, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o755])
+        let cutPath = cutSupport.appendingPathComponent("Insights/insights.sqlite").path
+        do {
+            do {
+                let unbounded = try InsightsStore(path: cutPath, expectedUID: getuid())
+                for index in 0..<80 {
+                    try unbounded.record(floodBatch(index, at: now.addingTimeInterval(Double(index - 80) * 3600)))
+                }
+            }
+            let cutCeiling: Int64 = 1024 * 1024
+            check(fileBytes(cutPath) > 4 * cutCeiling, "the store to cut is far over its budget (\(fileBytes(cutPath)) bytes)")
+            let cut = try InsightsStore(path: cutPath, expectedUID: getuid(), maxDatabaseBytes: cutCeiling)
+            let rowsBefore = count(cutPath, "SELECT COUNT(*) FROM flow_observations;")
+            var steps = 0
+            var sideLanded = false
+            var rowsWhenSideLanded = -1
+            cut.betweenTrimStepsForTesting = {
+                steps += 1
+                guard steps == 1 else { return }
+                let done = DispatchSemaphore(value: 0)
+                var landed = false
+                let batch = floodBatch(500, at: now)
+                Thread.detachNewThread {
+                    do {
+                        try cut.record(batch)
+                        let overview = try cut.report(for: InsightsQuery(kind: .overview, since: now.addingTimeInterval(-day))).overview
+                        landed = overview != nil
+                    } catch {}
+                    done.signal()
+                }
+                sideLanded = done.wait(timeout: .now() + 10) == .success && landed
+                rowsWhenSideLanded = count(cutPath, "SELECT COUNT(*) FROM flow_observations;")
+            }
+            var compactionChecks = 0
+            var waiterFinished = false
+            let waiterDone = DispatchSemaphore(value: 0)
+            cut.beforeCompactionForTesting = {
+                compactionChecks += 1
+                guard compactionChecks == 1 else { return }
+                // A read that arrives right as compacting is about to start.
+                Thread.detachNewThread {
+                    waiterFinished = (try? cut.report(for: InsightsQuery(kind: .overview, since: now.addingTimeInterval(-day)))) != nil
+                    waiterDone.signal()
+                }
+                let deadline = Date().addingTimeInterval(10)
+                while cut.waitingCallCount == 0 && Date() < deadline { usleep(1_000) }
+            }
+            try cut.prune(now: now)
+            check(steps >= 2, "the cut ran as several transactions with the store given back in between (\(steps) breaks)")
+            check(sideLanded, "a recording batch and a read went through while the store was being cut down")
+            check(rowsWhenSideLanded > count(cutPath, "SELECT COUNT(*) FROM flow_observations;") && rowsWhenSideLanded < rowsBefore,
+                  "they went through in the middle of the cut, not after it")
+            equal(count(cutPath, "SELECT COUNT(*) FROM flow_observations WHERE remote_host LIKE 'host-500-%';"),
+                  InsightsLimits.maxBatchCount, "the batch recorded during the cut is kept")
+            check(waiterDone.wait(timeout: .now() + 10) == .success && waiterFinished, "the read waiting at compaction time was answered")
+            check(cut.deferredCompactionCount >= 1, "compacting waited while a read was waiting for the store")
+            check(fileBytes(cutPath) <= cutCeiling, "the cut store is compacted under its ceiling once nobody waits")
+        } catch {
+            check(false, "an oversized store is cut down without holding the store: \(error)")
+        }
+
         // When one UTC day alone fills the budget, the trim after a write
         // must not take the batch that was just written (#579). Every batch
         // here is on the same day, noon UTC yesterday, whatever time the
