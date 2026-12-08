@@ -17,6 +17,21 @@ run_audit() {
   bash "$root/Scripts/audit_firewall_safety.sh" 2>&1
 }
 
+# #488: the helper checks what comes in in full, and only bounds the merged
+# table, so a stored row from before a newer content check cannot refuse every
+# later add, reload or CLI answer (the #57 failure mode).
+check_merged_table_checks() {
+  local helper="$ROOT/Sources/Helper/HelperService.swift"
+  if grep -Eq 'RuleTransportBoundary\.validate\(rules: (merged|updated|updated\.rules)\)' "$helper"; then
+    fail "the helper still content-checks the merged rule table"
+  fi
+  [[ "$(grep -Fc 'RuleTransportBoundary.validateBounds(rules: ' "$helper")" -ge 3 ]] \
+    || fail "the helper no longer bounds the merged rule table on add, reload and CLI answer"
+  [[ "$(grep -Ec 'RuleTransportBoundary\.validate\(rule(s)?: rules?\)' "$helper")" -ge 4 ]] \
+    || fail "the helper no longer checks incoming rules in full"
+  printf 'rule transport verification: PASS: helper checks incoming rules in full and only bounds the merged table\n'
+}
+
 compile_harness() {
   local dir="$TMP/harness"
   local source="$dir/main.swift"
@@ -125,6 +140,43 @@ let valid = Rule(processBundleId: "com.example.App",
                  notes: "valid")
 try! RuleTransportBoundary.validate(rule: valid)
 pass("valid bounded fields and address syntax accepted")
+
+// #488: `.host` and `*.host` are the same pattern (#199), so both spellings
+// are judged the same way: a hostname base is accepted, an IP or CIDR base is
+// refused with the same reason.
+func remoteHostRejection(_ host: String) -> String? {
+    var rule = valid
+    rule.remoteHost = host
+    do {
+        try RuleTransportBoundary.validate(rule: rule)
+        return nil
+    } catch let error as RuleTransportBoundary.ValidationError {
+        guard case .invalidField(let field, let reason) = error, field == "remoteHost" else {
+            fail("remoteHost \(host) returned the wrong error: \(error.localizedDescription)")
+        }
+        return reason
+    } catch {
+        fail("remoteHost \(host) returned an unexpected error: \(error.localizedDescription)")
+    }
+}
+for base in ["1.2.3.4", "10.0.0.0/8", "2001:db8::1", "2001:db8::/32"] {
+    guard let starred = remoteHostRejection("*." + base) else {
+        fail("*.\(base) was accepted")
+    }
+    guard let dotted = remoteHostRejection("." + base) else {
+        fail(".\(base) was accepted although *.\(base) is refused")
+    }
+    guard starred == dotted else {
+        fail(".\(base) and *.\(base) were refused for different reasons: \(dotted) vs \(starred)")
+    }
+    pass(".\(base) and *.\(base) refused alike: \(dotted)")
+}
+for host in ["*.example.com", ".example.com", "1.2.3.4", "10.0.0.0/8", "example.com"] {
+    if let reason = remoteHostRejection(host) {
+        fail("valid remoteHost \(host) was refused: \(reason)")
+    }
+}
+pass("hostname domain patterns and plain IP/CIDR hosts still accepted")
 
 // #202: the store keeps priority and hit count as Int32, so values outside
 // it are refused at the boundary instead of trapping the helper.
@@ -237,6 +289,7 @@ printf 'rule transport audit: clean tree\n'
 run_audit "$ROOT"
 printf 'rule transport audit clean: passed\n'
 
+check_merged_table_checks
 compile_harness
 
 mutate_and_expect_failure \
