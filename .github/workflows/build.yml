@@ -72,8 +72,11 @@ jobs:
       # runs all of its harnesses and lists every one that failed.
       #
       # The harnesses compile the shipping sources with swiftc and run them
-      # as the runner user. None of them needs root: privileged tools are
-      # stubbed, and pfctl is only ever asked to parse (-n), never to load.
+      # as the runner user. Privileged tools are stubbed, and pfctl is only
+      # ever asked to parse (-n), never to load. The one exception is
+      # test_netext_sandbox_signatures.sh, which also runs its sandboxed tool
+      # through `sudo -n` when the runner allows it, because the network
+      # extension runs as root.
       - name: Run this group's harnesses
         env:
           GROUP: ${{ matrix.group }}
