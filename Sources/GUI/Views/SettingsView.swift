@@ -292,7 +292,10 @@ struct SettingsView: View {
     /// works, which no setting can give (an exit node or the tailnet's own
     /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
     private var lookupsArrive: Bool {
-        DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: max(dnsTick, Date()))
+        // Reading dnsTick only makes SwiftUI redraw on every refresh, so the
+        // line turns back to "No" once the two minutes pass.
+        _ = dnsTick
+        return DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: Date())
     }
 
     /// A DNS server set to one of this Mac's own network addresses. Before
