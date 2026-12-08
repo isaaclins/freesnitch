@@ -225,7 +225,7 @@ final class BlocklistManager: @unchecked Sendable {
 
     @discardableResult
     func refresh() async -> DomainRefreshResult {
-        let started = Date()
+        let round = startRound()
         let lists = store.allBlocklists().filter { $0.enabled }
         /// What each list's source carried, before hand edits, and from which
         /// address. Edits and the address are checked again when the result is
@@ -255,7 +255,7 @@ final class BlocklistManager: @unchecked Sendable {
                     source = names
                 case .failed(let reason):
                     failed.append(list.name)
-                    recordFailure(of: list, reason: reason, startedAt: started)
+                    recordFailure(of: list, reason: reason, round: round)
                     PSLog.error(PSLog.dns,
                                 "blocklist \(list.name) was not refreshed; its saved entries stay in effect")
                     continue
@@ -279,10 +279,10 @@ final class BlocklistManager: @unchecked Sendable {
                 // as a failed download, #278), blocks from its saved copy and
                 // is retried on the failure schedule.
                 do {
-                    guard try storeDownload(of: list, sourceDomains: source) else { continue }
+                    guard try storeDownload(of: list, sourceDomains: source, round: round) else { continue }
                 } catch {
                     unsaved.append(list.name)
-                    recordFailure(of: list, reason: .notSaved, startedAt: started)
+                    recordFailure(of: list, reason: .notSaved, round: round)
                     PSLog.error(PSLog.helper,
                                 "blocklist entries for \(list.name) could not be stored; its saved entries stay in effect: \(error: error)")
                     continue
@@ -318,33 +318,44 @@ final class BlocklistManager: @unchecked Sendable {
     var onDomainRefreshFinished: (() -> Void)?
 
     /// Two rounds can overlap (switching a list on during a scheduled one).
-    /// A failure from a round that started before another round stored a
-    /// good download of the list is older news than that download, so it is
-    /// not saved. Kept here rather than read from the list's update time,
-    /// which hand edits also move. Guarded by `downloadOutcomeLock`.
-    private var lastGoodDownload: [UUID: Date] = [:]
+    /// Each round gets the next number. A failure is saved only when no
+    /// newer round has stored a good download of the list: an older round's
+    /// failure is older news than that download, and a newer round's failure
+    /// is newer news than an older round's good download. Numbers rather than
+    /// times, so a clock that is set back can't hide a failure, and rather
+    /// than the list's update time, which hand edits also move. Guarded by
+    /// `downloadOutcomeLock`.
+    private var lastRound = 0
+    private var goodDownloadRound: [UUID: Int] = [:]
     private let downloadOutcomeLock = NSLock()
 
-    /// Stores a good download and notes when, as one step, so an older
+    private func startRound() -> Int {
+        downloadOutcomeLock.lock()
+        defer { downloadOutcomeLock.unlock() }
+        lastRound += 1
+        return lastRound
+    }
+
+    /// Stores a good download and notes its round, as one step, so another
     /// round's failure can't slip in between (see recordFailure). Returns
     /// false when the list is gone or its address changed meanwhile.
-    private func storeDownload(of list: BlocklistInfo, sourceDomains: Set<String>) throws -> Bool {
+    private func storeDownload(of list: BlocklistInfo, sourceDomains: Set<String>, round: Int) throws -> Bool {
         downloadOutcomeLock.lock()
         defer { downloadOutcomeLock.unlock() }
         guard try store.storeBlocklistDownload(id: list.id, fromURL: list.url,
                                                sourceDomains: sourceDomains, at: Date()) else {
             return false
         }
-        lastGoodDownload[list.id] = Date()
+        goodDownloadRound[list.id] = max(goodDownloadRound[list.id] ?? 0, round)
         return true
     }
 
     /// Saves why this list's download failed. If even that cannot be saved,
     /// the log is all that is left; the refresh's own answer still names it.
-    private func recordFailure(of list: BlocklistInfo, reason: DomainListFailure, startedAt started: Date) {
+    private func recordFailure(of list: BlocklistInfo, reason: DomainListFailure, round: Int) {
         downloadOutcomeLock.lock()
         defer { downloadOutcomeLock.unlock() }
-        if let good = lastGoodDownload[list.id], good >= started { return }
+        if let good = goodDownloadRound[list.id], good > round { return }
         do {
             try store.recordBlocklistDownloadFailure(id: list.id, fromURL: list.url, reason: reason.helperText)
         } catch {

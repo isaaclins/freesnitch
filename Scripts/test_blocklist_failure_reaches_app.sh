@@ -13,6 +13,9 @@
 #      failure. Nothing but the signal triggers that read.
 #   2. Two rounds overlap: the slower one started before the faster one stored
 #      a good download, then fails. Its failure must not cover the good one.
+#   2b. The other order: an older round's good download lands after a newer
+#      round started, then the newer round fails. That failure is the latest
+#      news and must be saved.
 #   3. A hand edit lands while a failing round is still downloading. The edit
 #      moves the list's update time, but no download succeeded, so the failure
 #      must still be saved.
@@ -81,7 +84,7 @@ final class Gate: @unchecked Sendable {
 
 /// What each list's next download does.
 final class Script: @unchecked Sendable {
-    enum Step { case names(Set<String>), fail, holdThenFail(Gate) }
+    enum Step { case names(Set<String>), fail, holdThenFail(Gate), holdThenNames(Gate, Set<String>) }
     private let lock = NSLock()
     private var steps: [String: [Step]] = [:]
     func then(_ name: String, _ step: Step) { lock.lock(); steps[name, default: []].append(step); lock.unlock() }
@@ -93,6 +96,7 @@ final class Script: @unchecked Sendable {
         case .names(let n): return n
         case .fail: return nil
         case .holdThenFail(let gate): await gate.hold(); return nil
+        case .holdThenNames(let gate, let n): await gate.hold(); return n
         // Lists the store seeds on its own are not under test.
         case nil: return []
         }
@@ -181,6 +185,24 @@ struct Verify {
         expect(store.blocklist(id: delta.id)?.lastRefreshError == nil,
                "an older round's failure covered the newer good download")
         expect(store.blocklist(id: delta.id)?.entryCount == 1, "the newer good download must stay")
+
+        // 2b. Older round's good download lands first, newer round fails after.
+        let olderGood = Gate(), newerFail = Gate()
+        script.then("Gamma", .names(["g.example"]))
+        script.then("Delta", .holdThenNames(olderGood, ["d2.example"]))
+        let roundOne = Task.detached { await manager.refresh() }
+        await olderGood.waitUntilHeld()
+        script.then("Gamma", .names(["g.example"]))
+        script.then("Delta", .holdThenFail(newerFail))
+        let roundTwo = Task.detached { await manager.refresh() }
+        await newerFail.waitUntilHeld()
+        olderGood.release()
+        _ = await roundOne.value
+        expect(store.blocklist(id: delta.id)?.lastRefreshError == nil, "the older round's good download must clear the failure")
+        newerFail.release()
+        _ = await roundTwo.value
+        expect(store.blocklist(id: delta.id)?.lastRefreshError == DomainListFailure.failed.helperText,
+               "a newer round's failure after an older round's good download was hidden")
 
         // 3. A hand edit while a failing round downloads.
         let editing = Gate()
