@@ -864,8 +864,10 @@ public final class RuleStore: @unchecked Sendable {
     private func replaceRulesLocked(_ rules: [Rule]) throws {
         // Callers hand in their own copy of each rule, and that copy's usage
         // counters can be older than the ones the helper has stored since
-        // (#434). Keep whichever is further along.
-        let stored = usageCountersLocked()
+        // (#434). Keep whichever is further along. A failed counters read
+        // throws, so the save rolls back instead of overwriting the stored
+        // counters with the caller's older ones (#521).
+        let stored = try usageCountersLocked()
         try execLocked("DELETE FROM rules;")
         for rule in rules { try upsertRuleLocked(rule, keeping: stored[rule.id]) }
     }
@@ -904,21 +906,34 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    private func usageCountersLocked(id: UUID? = nil) -> [UUID: UsageCounters] {
+    /// Replaces the stored-counters query. Only the rule hits harness sets
+    /// it, to replay a counters read that fails during a rule save (#521).
+    var usageCountersQueryForTesting: String?
+
+    /// The stored hit counts and last-used times, or a thrown error. A query
+    /// that cannot be prepared, or that stops before SQLITE_DONE, is a failed
+    /// read: treating it as "no stored counters" let a rule save replace the
+    /// counted hits with the caller's older copy (#521).
+    private func usageCountersLocked() throws -> [UUID: UsageCounters] {
         var result: [UUID: UsageCounters] = [:]
         var stmt: OpaquePointer?
-        let sql = id == nil
-            ? "SELECT id, hit_count, last_used_at FROM rules;"
-            : "SELECT id, hit_count, last_used_at FROM rules WHERE id = ?;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return result }
-        defer { sqlite3_finalize(stmt) }
-        if let id { sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let raw = sqlite3_column_text(stmt, 0), let ruleID = UUID(uuidString: String(cString: raw)) else { continue }
-            let hits = Int(sqlite3_column_int(stmt, 1))
-            let last: Date? = sqlite3_column_type(stmt, 2) == SQLITE_NULL
-                ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
-            result[ruleID] = UsageCounters(hitCount: hits, lastUsedAt: last)
+        let sql = usageCountersQueryForTesting ?? "SELECT id, hit_count, last_used_at FROM rules;"
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
+            if let raw = sqlite3_column_text(stmt, 0), let ruleID = UUID(uuidString: String(cString: raw)) {
+                let hits = Int(sqlite3_column_int(stmt, 1))
+                let last: Date? = sqlite3_column_type(stmt, 2) == SQLITE_NULL
+                    ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
+                result[ruleID] = UsageCounters(hitCount: hits, lastUsedAt: last)
+            }
+            rc = sqlite3_step(stmt)
+        }
+        guard rc == SQLITE_DONE else {
+            throw StoreError.policyReadFailed(String(cString: sqlite3_errmsg(db)))
         }
         return result
     }
