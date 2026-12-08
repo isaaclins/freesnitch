@@ -137,6 +137,12 @@ struct Verify {
         check("an older helper without a count forgets the arrivals", !arrivals.arrivedRecently(at: t0 + 406))
         arrivals.record(count: 5, at: t0 + 409)
         check("and starts again from a baseline", !arrivals.arrivedRecently(at: t0 + 409))
+        var stale = DNSLookupArrivals()
+        stale.record(count: 10, at: t0)
+        stale.record(count: 900, at: t0 + 3 * 3600)
+        check("a rise since a reading hours ago is no arrival now", !stale.arrivedRecently(at: t0 + 3 * 3600))
+        stale.record(count: 901, at: t0 + 3 * 3600 + 10)
+        check("but the next rise ten seconds later is", stale.arrivedRecently(at: t0 + 3 * 3600 + 10))
         check("::1 reaches the proxy too",
               VPNStatus.forwardsToProxy(ts, networkResolvers: ["::1"]))
         check("127.0.0.2 does not: the proxy answers on 127.0.0.1 and ::1 only",

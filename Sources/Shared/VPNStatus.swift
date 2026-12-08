@@ -274,6 +274,7 @@ public struct DNSLookupArrivals: Equatable, Sendable {
     public static let window: TimeInterval = 120
 
     private var lastCount: Int?
+    private var lastReading: Date?
     public private(set) var lastArrival: Date?
 
     public init() {}
@@ -281,10 +282,17 @@ public struct DNSLookupArrivals: Equatable, Sendable {
     /// Takes the count from one status. A count that went up means lookups
     /// arrived since the previous status. A lower count is a restarted proxy
     /// and only becomes the new baseline; nil (an older helper) forgets it.
+    /// A rise only counts when the previous reading is inside the window:
+    /// statuses come rarely while the DNS tab is closed, so a rise since a
+    /// reading hours ago says nothing about lookups arriving now.
     public mutating func record(count: Int?, at now: Date) {
-        guard let count else { lastCount = nil; lastArrival = nil; return }
-        if let lastCount, count > lastCount { lastArrival = now }
+        guard let count else { lastCount = nil; lastReading = nil; lastArrival = nil; return }
+        if let lastCount, let lastReading, count > lastCount,
+           now.timeIntervalSince(lastReading) <= Self.window {
+            lastArrival = now
+        }
         lastCount = count
+        lastReading = now
     }
 
     public func arrivedRecently(at now: Date) -> Bool {
