@@ -655,9 +655,9 @@ require_text "$HELPER" "storedProfile = updated.appendToActiveProfile(rule).prof
 # Fail open is still the extension's answer to an unanswered flow.
 # (PausedFlowResumer settles the ask with `timedOut` at the deadline;
 # Scripts/test_paused_flow_resume.sh runs that.)
-require_text "$PROVIDER" "}, timedOut: FlowDecision.unfiltered, verdict:" \
-  "an unanswered flow is still settled as let through, not decided"
-require_text "$PROVIDER" "let verdict: NEFilterNewFlowVerdict = decision == .blocked ? .drop() : .allow()" \
+require_text "$PROVIDER" "case .unanswered: observe(.unfiltered)" \
+  "an unanswered flow is still recorded as let through, not decided"
+require_text "$PROVIDER" "let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()" \
   "an unanswered flow still resumes with the fail-open allow verdict"
 # The app is still the only process that answers the extension.
 require_text "$APP_STATE" "registerPendingAlertWithHelper(alert)" \

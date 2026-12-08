@@ -17,8 +17,9 @@
 #     allow when nobody decided it (fail open)
 #   - a flow nobody could be asked about is not paused and never resumed:
 #     its verdict is returned instead (#487)
-# It then breaks the floor in a copy of the source and checks the harness
-# catches it, so a pass means the checks reach the bug.
+# The answer-to-verdict rule (AskOutcome) is the one the extension uses. It
+# then breaks the floor, settle-once and fail open in copies of the source and
+# checks the harness catches each, so a pass means the checks reach the bug.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -67,7 +68,6 @@ final class ManualScheduler: PausedFlowScheduler {
 }
 
 enum Verdict: Equatable { case allow, drop }
-enum Decision: Equatable { case allowed, blocked, unfiltered }
 
 final class Flow {
     let name: String
@@ -117,7 +117,7 @@ final class Provider {
         p.resumer = recorder
         return p
     }()
-    var observed: [ObjectIdentifier: [Decision]] = [:]
+    var observed: [ObjectIdentifier: [AskOutcome]] = [:]
 
     /// promptAndResume.
     func ask(_ flow: Flow, answer: Answer, notBefore: UInt64?) -> PausedFlowPlan<Verdict> {
@@ -127,18 +127,19 @@ final class Provider {
             case .never: return true
             case let .answer(allow, delayMs, times):
                 for i in 0..<times {
-                    let decision: Decision = allow ? .allowed : .blocked
-                    if delayMs == 0 && i == 0 { reply(decision); continue }
-                    scheduler.run(atNanos: scheduler.nowNanos + (delayMs + UInt64(i) * 10) * ms) { reply(decision) }
+                    let outcome = AskOutcome(userAllowed: allow)
+                    if delayMs == 0 && i == 0 { reply(outcome); continue }
+                    scheduler.run(atNanos: scheduler.nowNanos + (delayMs + UInt64(i) * 10) * ms) { reply(outcome) }
                 }
                 return true
             }
-        }, timedOut: Decision.unfiltered, verdict: { [unowned self] decision in
-            self.observed[ObjectIdentifier(flow), default: []].append(decision)
-            return decision == .blocked ? .drop : .allow
+        }, verdict: { [unowned self] outcome in
+            // As the extension maps it: AskOutcome decides.
+            self.observed[ObjectIdentifier(flow), default: []].append(outcome)
+            return outcome.letsFlowThrough ? .allow : .drop
         })
         if !asked {
-            observed[ObjectIdentifier(flow), default: []].append(.unfiltered)
+            observed[ObjectIdentifier(flow), default: []].append(.unanswered)
             return .now(.allow)
         }
         return .asking
@@ -388,4 +389,18 @@ if build_and_run "$TMP/twice.swift" "$TMP/twice" >"$TMP/twice.log" 2>&1; then
 fi
 grep -q "FAIL: .*resumed exactly once" "$TMP/twice.log"
 echo "paused flow harness: ok: a resumer that resumes a flow twice is caught"
+# Let only an explicit allow through, so an unanswered ask blocks: the harness
+# must fail (fail open is part of what a paused flow gets).
+sed 's/var letsFlowThrough: Bool { self != .blocked }/var letsFlowThrough: Bool { self == .allowed }/' \
+  "$RESUMER" > "$TMP/closed.swift"
+if cmp -s "$RESUMER" "$TMP/closed.swift"; then
+  echo "paused flow harness: FAIL: could not break fail open in a copy of the source" >&2
+  exit 1
+fi
+if build_and_run "$TMP/closed.swift" "$TMP/closed" >"$TMP/closed.log" 2>&1; then
+  echo "paused flow harness: FAIL: a resumer that blocks unanswered flows passed" >&2
+  exit 1
+fi
+grep -q "FAIL: .*never answered.*resumed with allow" "$TMP/closed.log"
+echo "paused flow harness: ok: a resumer that blocks unanswered flows is caught"
 echo "paused flow harness: all checks passed"

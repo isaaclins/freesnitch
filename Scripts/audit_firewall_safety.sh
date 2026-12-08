@@ -1001,9 +1001,9 @@ require_text "$FILTER" "IPCConnection.shared.promptUser(flowJSON: data) { allow,
   "the extension no longer asks the GUI through IPCConnection"
 require_text "$PAUSED_FLOWS" "guard ask({ pending.settle(\$0) }) else { return false }" \
   "a flow nobody could be asked about is left for PausedFlowResumer to resume"
-require_text "$PAUSED_FLOWS" "scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(timedOut) }" \
+require_text "$PAUSED_FLOWS" "scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(.unanswered) }" \
   "an Ask flow the GUI never answers is held without a deadline"
-require_text "$FILTER" "}, timedOut: FlowDecision.unfiltered, verdict:" \
+require_text "$PAUSED_FLOWS" "var letsFlowThrough: Bool { self != .blocked }" \
   "an Ask flow the GUI never answers is not let through at its deadline"
 require_text "$FILTER" "if !asked {" \
   "the no-GUI path is missing"
@@ -1191,7 +1191,7 @@ fi
 # outcome but a block, to an allow.
 grep -Eq 'private static let askTimeout: TimeInterval = 60[[:space:]]*$' "$FILTER" \
   || fail "interactive flow handling has no explicit timeout"
-require_text "$FILTER" "let verdict: NEFilterNewFlowVerdict = decision == .blocked ? .drop() : .allow()" \
+require_text "$FILTER" "let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()" \
   "the interactive timeout does not fail open with an allow verdict"
 
 require_text "$SYSTEM_EXTENSION_MANAGER" "@Published var status: Status = .idle" \

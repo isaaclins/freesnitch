@@ -46,6 +46,20 @@ enum PausedFlowPlan<Verdict> {
     case asking
 }
 
+/// How the ask about a paused flow ended.
+enum AskOutcome: Equatable {
+    case allowed
+    case blocked
+    /// Nobody answered by `askTimeout`.
+    case unanswered
+
+    init(userAllowed: Bool) { self = userAllowed ? .allowed : .blocked }
+
+    /// Every outcome but the user's block lets the flow through: a GUI that
+    /// never answers must not take the network down (fail open).
+    var letsFlowThrough: Bool { self != .blocked }
+}
+
 /// The pause, decide and resume glue of the extension (#483).
 ///
 /// `resumeFlow` is only valid once `handleNewFlow` has returned `.pause()`,
@@ -103,15 +117,15 @@ final class PausedFlowResumer<Resumer: FlowResuming> {
     }
 
     /// One pending answer for a paused flow.
-    final class Ask<Outcome> {
+    final class Ask {
         private let lock = NSLock()
         private var settled = false
         private let flow: Flow
         private let notBefore: UInt64
-        private let verdict: (Outcome) -> Verdict
+        private let verdict: (AskOutcome) -> Verdict
         private weak var owner: PausedFlowResumer?
 
-        fileprivate init(flow: Flow, notBefore: UInt64, verdict: @escaping (Outcome) -> Verdict,
+        fileprivate init(flow: Flow, notBefore: UInt64, verdict: @escaping (AskOutcome) -> Verdict,
                          owner: PausedFlowResumer) {
             self.flow = flow
             self.notBefore = notBefore
@@ -121,7 +135,7 @@ final class PausedFlowResumer<Resumer: FlowResuming> {
 
         /// The first outcome resumes the flow; any later one is ignored.
         /// `verdict` runs once, for that first outcome only.
-        func settle(_ outcome: Outcome) {
+        func settle(_ outcome: AskOutcome) {
             lock.lock(); defer { lock.unlock() }
             guard !settled, let owner else { return }
             settled = true
@@ -136,15 +150,16 @@ final class PausedFlowResumer<Resumer: FlowResuming> {
     /// Returns false then too, and nothing will resume the flow: its caller
     /// must not pause it but give it its verdict directly, since resuming a
     /// flow whose pause was never returned is the hold this exists to avoid
-    /// (#487). Otherwise the flow is resumed with the first answer, or with
-    /// `timedOut` after `askTimeout` if nothing answered first.
-    func askAndResume<Outcome>(_ flow: Flow, notBefore: UInt64?,
-                               ask: (_ answer: @escaping (Outcome) -> Void) -> Bool,
-                               timedOut: Outcome,
-                               verdict: @escaping (Outcome) -> Verdict) -> Bool {
+    /// (#487). Otherwise the flow is resumed with the first answer, or as
+    /// `.unanswered` after `askTimeout` if nothing answered first. `verdict`
+    /// turns the outcome into the flow's verdict; it must follow
+    /// `letsFlowThrough`.
+    func askAndResume(_ flow: Flow, notBefore: UInt64?,
+                      ask: (_ answer: @escaping (AskOutcome) -> Void) -> Bool,
+                      verdict: @escaping (AskOutcome) -> Verdict) -> Bool {
         let pending = Ask(flow: flow, notBefore: notBefore ?? floorForPauseNow(), verdict: verdict, owner: self)
         guard ask({ pending.settle($0) }) else { return false }
-        scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(timedOut) }
+        scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(.unanswered) }
         return true
     }
 }

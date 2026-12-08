@@ -760,14 +760,19 @@ final class FilterDataProvider: NEFilterDataProvider {
         // `verdict` runs once, for whichever comes first: the answer, or the
         // timeout's allow, so a GUI that never answers cannot hold the flow.
         let asked = pausedFlows.askAndResume(flow, notBefore: notBefore, ask: { answer in
-            IPCConnection.shared.promptUser(flowJSON: data) { allow, _ in answer(allow ? FlowDecision.allowed : .blocked) }
-        }, timedOut: FlowDecision.unfiltered, verdict: { [weak self] (decision: FlowDecision) -> NEFilterVerdict in
-            let verdict: NEFilterNewFlowVerdict = decision == .blocked ? .drop() : .allow()
-            observe(decision)
+            IPCConnection.shared.promptUser(flowJSON: data) { allow, _ in answer(AskOutcome(userAllowed: allow)) }
+        }, verdict: { [weak self] (outcome: AskOutcome) -> NEFilterVerdict in
+            let letThrough = outcome.letsFlowThrough
+            let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()
+            switch outcome {
+            case .allowed: observe(.allowed)
+            case .blocked: observe(.blocked)
+            case .unanswered: observe(.unfiltered)
+            }
             guard let self else { return verdict }
-            // Every outcome but a block lets the flow through, so its bytes
-            // are reported (#467). A dropped flow moves nothing.
-            let reported = decision == .blocked ? verdict : self.reportingBytes(verdict)
+            // A flow let through has its bytes reported (#467). A dropped
+            // flow moves nothing.
+            let reported = letThrough ? self.reportingBytes(verdict) : verdict
             return self.reportingLateDestination(reported, for: flow, port: conn.remotePort,
                                                  destinationKnown: destinationKnown)
         })
