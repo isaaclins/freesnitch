@@ -76,18 +76,50 @@ struct InsightsView: View {
     /// full-width segmented control.
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Picker("Section", selection: $model.section) {
-                ForEach(InsightsSection.allCases) { section in
-                    Text(segmentLabel(section)).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .onChange(of: model.section) { _ in model.reload() }
+            FittedSegmentedControl(items: InsightsSection.allCases.map { .init(value: $0, label: segmentLabel($0)) },
+                                   selection: $model.section,
+                                   accessibilityLabel: String(localized: "Section"))
+                .onChange(of: model.section) { _ in model.reload() }
 
             Spacer(minLength: 12)
 
+            // Both words stay whole: a squeezed bar broke "Record history"
+            // into "Rec / ord his- / tory" and cut "Delete History…" short.
+            // Where the labels don't fit, Delete History falls back to an
+            // icon first and the switch drops its label only after that, with
+            // their names kept for VoiceOver and the tooltip, instead of
+            // pushing the window wider (#443).
+            ViewThatFits(in: .horizontal) {
+                trailingControls(iconDelete: false, labelledSwitch: true)
+                trailingControls(iconDelete: true, labelledSwitch: true)
+                trailingControls(iconDelete: true, labelledSwitch: false)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    // A switch is named for what it does, not for the state it is in, and
+    // deleting history is called deleting history. "Recording" and "Purge…"
+    // were the developer's words for both (#136).
+    private var recordToggle: some View {
+        Toggle("Record history", isOn: Binding(get: { model.recordingEnabled ?? false },
+                                               set: { model.setRecording($0) }))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            // Unknown is not on: when the helper can't read the setting the
+            // switch can't claim either state, so it waits for a read that
+            // works (#267).
+            .disabled(model.recordingEnabled == nil || model.recordingChangePending)
+            .help(model.recordingUnreadable
+                  ? Text("FreeSnitch could not read whether history is being recorded.")
+                  : Text("Record connection history. Rules and blocking are unaffected."))
+    }
+
+    /// The controls that scope what the section shows, with Delete History as
+    /// a button or an icon and the switch with or without its label.
+    private func trailingControls(iconDelete: Bool, labelledSwitch: Bool) -> some View {
+        HStack(spacing: 10) {
             Picker("Range", selection: $model.range) {
                 ForEach(InsightsRange.allCases) { range in
                     Text(range.label).tag(range)
@@ -98,20 +130,11 @@ struct InsightsView: View {
             .fixedSize()
             .onChange(of: model.range) { _ in model.reload() }
 
-            // A switch is named for what it does, not for the state it is in,
-            // and deleting history is called deleting history. "Recording" and
-            // "Purge…" were the developer's words for both (#136).
-            Toggle("Record history", isOn: Binding(get: { model.recordingEnabled ?? false },
-                                                   set: { model.setRecording($0) }))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                // Unknown is not on: when the helper can't read the setting the
-                // switch can't claim either state, so it waits for a read that
-                // works (#267).
-                .disabled(model.recordingEnabled == nil || model.recordingChangePending)
-                .help(model.recordingUnreadable
-                      ? Text("FreeSnitch could not read whether history is being recorded.")
-                      : Text("Record connection history. Rules and blocking are unaffected."))
+            if labelledSwitch {
+                recordToggle.fixedSize()
+            } else {
+                recordToggle.labelsHidden()
+            }
 
             // The domains each app reached in this range, for an inventory or a
             // DNS filter elsewhere (#195). Every app, not just the loaded page.
@@ -127,12 +150,17 @@ struct InsightsView: View {
             .help("Export the domains each app reached in this range")
             .accessibilityLabel("Export domains")
             // Every app is one more helper query, so a long range can take a
-            // moment: say it is working instead of only greying out. Beside
-            // the menu, not in its label, which macOS draws as a static image.
-            if model.isExporting {
-                ProgressView()
-                    .controlSize(.small)
-                    .help("Collecting the domains for the export")
+            // moment: say it is working instead of only greying out. Over the
+            // menu, not in its label, which macOS draws as a static image, and
+            // not beside it, where it would widen the bar mid-export and could
+            // tip it into its icon-only form and back (#443).
+            .opacity(model.isExporting ? 0 : 1)
+            .overlay {
+                if model.isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .help("Collecting the domains for the export")
+                }
             }
 
             Button {
@@ -165,12 +193,21 @@ struct InsightsView: View {
                 .padding(14)
             }
 
-            Button("Delete History…", role: .destructive) {
-                model.confirmingPurge = true
+            if iconDelete {
+                Button(role: .destructive) {
+                    model.confirmingPurge = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help("Delete History…")
+                .accessibilityLabel("Delete History")
+            } else {
+                Button("Delete History…", role: .destructive) {
+                    model.confirmingPurge = true
+                }
+                .fixedSize()
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
     }
 
     /// D9's non-negotiable sentence, plus anything else this screen has to
