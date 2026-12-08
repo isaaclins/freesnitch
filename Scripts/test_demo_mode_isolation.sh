@@ -115,6 +115,9 @@ mutate_and_expect_failure uninstall-finish-acts "$UNINSTALL" \
 mutate_and_expect_failure changes-login-item Sources/GUI/Views/SettingsView.swift \
   $'        guard !DemoMode.isOn else { return }\n        do {' \
   $'        do {'
+mutate_and_expect_failure asks-helper-for-rules Sources/GUI/ViewModels/AppState.swift \
+  $'    func syncSharedRules() {\n        guard !DemoMode.isOn else { return }' \
+  $'    func syncSharedRules() {'
 
 # #296: FREESNITCH_DEMO=1 on a release build. The demo marks the helper
 # connected and enforcement on without either being true, so a release build
