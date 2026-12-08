@@ -55,7 +55,7 @@ exit(failures == 0 ? 0 : 1)
 SWIFT
 
 if xcrun swiftc -O -o "$WORK/check" "$ROOT"/Sources/Shared/*.swift \
-     "$ROOT/Sources/GUI/Views/InsightsDemoData.swift" "$WORK/main.swift" 2>"$WORK/build.log"; then
+     "$ROOT/Sources/GUI/App/DemoMode.swift" "$ROOT/Sources/GUI/Views/InsightsDemoData.swift" "$WORK/main.swift" 2>"$WORK/build.log"; then
   "$WORK/check"
 else
   cat "$WORK/build.log" >&2
