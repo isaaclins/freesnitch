@@ -614,7 +614,7 @@ harness_value() {
 # actually hold the flow. Read both of those out of the real files rather than
 # trusting a constant that could drift.
 MAX_LIFETIME="$(harness_value maxLifetime)"
-EXTENSION_TIMEOUT="$(rg -o 'private let askTimeout: TimeInterval = ([0-9]+)' -r '$1' "$ROOT/Sources/NetExt/FilterDataProvider.swift" | sed -n 1p)"
+EXTENSION_TIMEOUT="$(rg -o 'private static let askTimeout: TimeInterval = ([0-9]+)' -r '$1' "$ROOT/Sources/NetExt/FilterDataProvider.swift" | sed -n 1p)"
 HELPER_TIMEOUT="$(rg -o 'static let askTimeout: TimeInterval = ([0-9]+)' -r '$1' "$ROOT/Sources/Helper/HelperService.swift" | sed -n 1p)"
 
 [[ -n "$MAX_LIFETIME" && -n "$EXTENSION_TIMEOUT" && -n "$HELPER_TIMEOUT" ]] \
@@ -653,7 +653,11 @@ require_text "$HELPER" "XPCPeerValidator.isCLI(connection)" \
 require_text "$HELPER" "storedProfile = updated.appendToActiveProfile(rule).profile" \
   "the helper stores a remembered CLI answer in the active profile"
 # Fail open is still the extension's answer to an unanswered flow.
-require_text "$PROVIDER" "workQueue.asyncAfter(deadline: .now() + askTimeout) { resumeOnce(NEFilterNewFlowVerdict.allow(), .unfiltered) }" \
+# (PausedFlowResumer settles the ask with `timedOut` at the deadline;
+# Scripts/test_paused_flow_resume.sh runs that.)
+require_text "$PROVIDER" "}, timedOut: FlowDecision.unfiltered, verdict:" \
+  "an unanswered flow is still settled as let through, not decided"
+require_text "$PROVIDER" "let verdict: NEFilterNewFlowVerdict = decision == .blocked ? .drop() : .allow()" \
   "an unanswered flow still resumes with the fail-open allow verdict"
 # The app is still the only process that answers the extension.
 require_text "$APP_STATE" "registerPendingAlertWithHelper(alert)" \

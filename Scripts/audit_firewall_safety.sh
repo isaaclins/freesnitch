@@ -91,6 +91,7 @@ while IFS= read -r -d '' source_file; do
 done < <(cd "$ROOT" && find Sources -type f -print0)
 
 FILTER="$CODE_ROOT/Sources/NetExt/FilterDataProvider.swift"
+PAUSED_FLOWS="$CODE_ROOT/Sources/NetExt/PausedFlowResumer.swift"
 IP_BLOCKLIST="$CODE_ROOT/Sources/Shared/IPBlocklist.swift"
 BRIDGE="$CODE_ROOT/Sources/Shared/SharedRuleBridge.swift"
 SAVE_CYCLE="$CODE_ROOT/Sources/Shared/BootPolicySaveCycle.swift"
@@ -870,8 +871,15 @@ require_text "$FILTER" "private let identityWait: TimeInterval = 2" \
   "the wait for a flow's bundle identity has no explicit short bound"
 require_text "$FILTER" "queue.asyncAfter(deadline: wait.deadline) { finish(true); _ = wait }" \
   "the wait for a flow's bundle identity has no deadline that ends it"
-require_text "$FILTER" "case .now(let verdict): self.resume(context.flow, with: verdict, notBefore: earliest)" \
+# When and with what a paused flow is resumed lives in PausedFlowResumer,
+# which Scripts/test_paused_flow_resume.sh runs (#483); these only check the
+# extension still goes through it.
+require_text "$FILTER" "pausedFlows.decideOnceIdentityKnown(context.flow, waitForIdentity:" \
+  "a flow paused for its bundle identity is not resumed through PausedFlowResumer"
+require_text "$PAUSED_FLOWS" "case .now(let verdict): self.resume(flow, with: verdict, notBefore: earliest)" \
   "a flow paused for its bundle identity is never resumed"
+require_text "$FILTER" "pausedFlows.resumer = self" \
+  "PausedFlowResumer has nothing to resume paused flows with"
 require_text "$FILTER" "return promptAndResume(flow: flow, conn: conn, observe: observe, notBefore: notBefore)" \
   "a flow that waited for its identity and is then asked about can be resumed before its floor"
 
@@ -989,8 +997,14 @@ fi
 # A missing GUI must never leave a socket flow paused forever or turn a GUI
 # outage into a network outage. Keep this check tied to the actual branch that
 # handles the false result from promptUser, not only to a comment.
-require_text "$FILTER" "let asked = IPCConnection.shared.promptUser" \
+require_text "$FILTER" "IPCConnection.shared.promptUser(flowJSON: data) { allow, _ in answer(" \
   "the extension no longer asks the GUI through IPCConnection"
+require_text "$PAUSED_FLOWS" "guard ask({ pending.settle(\$0) }) else { return false }" \
+  "a flow nobody could be asked about is left for PausedFlowResumer to resume"
+require_text "$PAUSED_FLOWS" "scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(timedOut) }" \
+  "an Ask flow the GUI never answers is held without a deadline"
+require_text "$FILTER" "}, timedOut: FlowDecision.unfiltered, verdict:" \
+  "an Ask flow the GUI never answers is not let through at its deadline"
 require_text "$FILTER" "if !asked {" \
   "the no-GUI path is missing"
 require_text "$FILTER" "guard let snapshot = policy.snapshot else" \
@@ -1113,28 +1127,6 @@ if ! text_within_block "$HELPER" 'static func restoredDoHUpstream[(]' 'DoHUpstre
   fail "the helper restores a persisted DoH upstream without validating it"
 fi
 
-allow_within_block() {
-  local file="$1"
-  local start_regex="$2"
-  awk -v start="$start_regex" '
-    !active && $0 ~ start {
-      active = 1
-      depth = 0
-    }
-    active {
-      if ($0 ~ /resumeOnce\(NEFilterNewFlowVerdict\.allow\(\)(\)|, \.unfiltered\))/) {
-        found = 1
-        exit 0
-      }
-      n = gsub(/\{/, "{")
-      m = gsub(/\}/, "}")
-      depth += n - m
-      if (depth <= 0) active = 0
-    }
-    END { exit(found ? 0 : 1) }
-  ' "$file"
-}
-
 # With no GUI to ask, the allow is the verdict handleNewFlow returns (#487).
 # Resuming it there would come before the flow's pause was returned, which
 # Apple does not allow, and a resume macOS ignores holds the flow for good.
@@ -1147,7 +1139,9 @@ fi
 if ! text_within_block "$FILTER" 'guard let data = try[?] JSONEncoder[(][)].encode[(]conn[)] else' 'return .now(reportingLateDestination(reportingBytes(.allow())'; then
   fail "an Ask flow that cannot be described to the GUI is resumed before its pause was returned"
 fi
-require_text "$FILTER" "let notBefore = notBefore ?? DispatchTime.now() + resumeFloor" \
+require_text "$FILTER" "let asked = pausedFlows.askAndResume(flow, notBefore: notBefore, ask:" \
+  "an Ask flow is not resumed through PausedFlowResumer"
+require_text "$PAUSED_FLOWS" "let pending = Ask(flow: flow, notBefore: notBefore ?? floorForPauseNow()" \
   "the GUI's answer can resume an Ask flow before handleNewFlow returned its pause"
 
 # FreeSnitch, its helper, and loopback are safety-critical exemptions. They
@@ -1191,14 +1185,14 @@ if grep -Eq 'hasPrefix\([[:space:]]*"/|==[[:space:]]*"/"|"/[[:space:]]*==|Bundle
 fi
 
 # The interactive path also needs a timeout. This prevents a connected but
-# unresponsive GUI from wedging a flow indefinitely.
-require_text "$FILTER" "workQueue.asyncAfter" \
-  "interactive flow handling has no timeout"
-# The allow verdict may sit on the same line as the asyncAfter call, so the
-# matching line itself counts as evidence, not only the lines after it.
-if ! allow_within_block "$FILTER" 'workQueue\.asyncAfter'; then
-  fail "the interactive timeout does not fail open with an allow verdict"
-fi
+# unresponsive GUI from wedging a flow indefinitely. PausedFlowResumer settles
+# the ask with `timedOut` at the deadline (checked above, and run by
+# Scripts/test_paused_flow_resume.sh); the extension maps that, like every
+# outcome but a block, to an allow.
+grep -Eq 'private static let askTimeout: TimeInterval = 60[[:space:]]*$' "$FILTER" \
+  || fail "interactive flow handling has no explicit timeout"
+require_text "$FILTER" "let verdict: NEFilterNewFlowVerdict = decision == .blocked ? .drop() : .allow()" \
+  "the interactive timeout does not fail open with an allow verdict"
 
 require_text "$SYSTEM_EXTENSION_MANAGER" "@Published var status: Status = .idle" \
   "system extension status is not published"
