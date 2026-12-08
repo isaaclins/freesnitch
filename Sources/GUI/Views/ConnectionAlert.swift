@@ -4,12 +4,30 @@ import AppKit
 struct ConnectionAlertView: View {
     @EnvironmentObject var state: AppState
     let alert: AppState.PendingAlert
-    @State private var remember: Bool = true
-    /// The narrow answer is the default, because the wide one is the expensive
-    /// mistake. These two are read by `resolveAlert` and shape the rule; they
-    /// used to be decoration (#129).
-    @State private var scope: AppState.RememberScope = .thisHost
-    @State private var duration: AppState.RememberDuration = .forever
+    /// What the user picked under the question. The narrow answer is the
+    /// default, because the wide one is the expensive mistake. Scope and
+    /// duration are read by `resolveAlert` and shape the rule; they used to be
+    /// decoration (#129).
+    private struct Choices {
+        var remember = true
+        var scope: AppState.RememberScope = .thisHost
+        var duration: AppState.RememberDuration = .forever
+    }
+    /// Held per question: the view is reused for the next one in the queue,
+    /// and that one starts from the defaults, not from this one's picks (#558).
+    @State private var picked = PerQuestion(Choices())
+    private var choices: Choices { picked.value(for: alert.id) }
+    private var remember: Bool { choices.remember }
+    private var scope: AppState.RememberScope { choices.scope }
+    private var duration: AppState.RememberDuration { choices.duration }
+    private func choice<V>(_ path: WritableKeyPath<Choices, V>) -> Binding<V> {
+        Binding(get: { choices[keyPath: path] },
+                set: { value in
+                    var next = choices
+                    next[keyPath: path] = value
+                    picked.set(next, for: alert.id)
+                })
+    }
     /// Off for a moment after the question on screen is replaced by the next
     /// one. A question nobody answered closes by itself (#225), so the next
     /// one can appear under a click or a Return meant for it, and that must
@@ -54,10 +72,9 @@ struct ConnectionAlertView: View {
         alert.connection.availableRememberScopes
     }
 
-    /// The choice as this alert can have it. The view is reused for the next
-    /// alert in the queue, so a choice made for one with a port can still be
-    /// set when the next has none: it reads as "This host" then, in the
-    /// picker, the summary and the answer alike, from the first frame.
+    /// The choice as this alert can have it: "This address and port" is not
+    /// offered for a connection without a port, and reads as "This host"
+    /// there, in the picker, the summary and the answer alike.
     private var effectiveScope: AppState.RememberScope {
         availableScopes.contains(scope) ? scope : .thisHost
     }
@@ -182,11 +199,11 @@ struct ConnectionAlertView: View {
             // another, which is what a Mac dialog does and what three
             // hand-stacked rows never quite manage.
             Form {
-                Toggle("Remember this decision", isOn: $remember)
-                Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { scope = $0 })) {
+                Toggle("Remember this decision", isOn: choice(\.remember))
+                Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { choice(\.scope).wrappedValue = $0 })) {
                     ForEach(availableScopes) { s in Text(s.title).tag(s) }
                 }.disabled(!remember)
-                Picker("Expires", selection: $duration) {
+                Picker("Expires", selection: choice(\.duration)) {
                     ForEach(AppState.RememberDuration.allCases) { d in Text(d.title).tag(d) }
                 }.disabled(!remember)
                 // The rule in one sentence, so the answer can be checked before
