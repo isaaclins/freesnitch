@@ -464,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let blocklists = [
             BlocklistInfo(name: "FireHOL", url: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", enabled: true, entryCount: 3768),
             BlocklistInfo(name: "NoCoin", url: "https://raw.githubusercontent.com/hoshsadiq/adblock-nocoin-list/master/hosts.txt", enabled: true, entryCount: 313),
-            BlocklistInfo(name: "URLhaus", url: "https://urlhaus.abuse.ch/downloads/hostfile/", enabled: true, entryCount: 513),
+            BlocklistInfo(name: "URLhaus", url: "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt", enabled: true, entryCount: 513),
             BlocklistInfo(name: "Anti PopAds", url: "https://raw.githubusercontent.com/FadeMind/hosts.extras/master/add.2o7Net/hosts", enabled: true, entryCount: 755),
             BlocklistInfo(name: "Peter Lowe", url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts", enabled: true, entryCount: 3509),
             BlocklistInfo(name: "Ad Way", url: "https://adaway.org/hosts.txt", enabled: true, entryCount: 6540),

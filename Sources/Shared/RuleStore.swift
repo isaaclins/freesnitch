@@ -419,7 +419,10 @@ public final class RuleStore: @unchecked Sendable {
             // The GitLab mirror still publishes daily, in Adblock syntax, which
             // BlocklistManager already parses.
             BlocklistInfo(name: "HaGeZi Multi Light", url: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/light.txt"),
-            BlocklistInfo(name: "URLhaus", url: "https://urlhaus.abuse.ch/downloads/hostfile/"),
+            // The URLhaus hostfile answers 410 since 2026-10-21. The malware-filter
+            // mirror is built from the URLhaus API every 12 hours, in 0.0.0.0 hosts
+            // format, which BlocklistManager already parses.
+            BlocklistInfo(name: "URLhaus", url: "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt"),
             BlocklistInfo(name: "Anti-PopAds", url: "https://raw.githubusercontent.com/Yhonay/antipopads/master/hosts"),
             BlocklistInfo(name: "Peter Lowe", url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext")
         ]
