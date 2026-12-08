@@ -1555,9 +1555,9 @@ struct RulesManagerView: View {
     /// line of red text on the Profiles page nobody is looking at (#135). The
     /// helper answers with a whole snapshot, so nothing is written back locally.
     private func setBlocklist(_ blocklist: BlocklistInfo, usedInActiveProfile used: Bool) {
-        profileClient.setBlocklist(blocklist.id,
-                                   enabled: used,
-                                   profileName: activeProfileName) { ok, message in
+        profileClient.setBlocklistForActiveProfile(blocklist.id,
+                                                   enabled: used,
+                                                   seenActiveProfile: activeProfileName) { ok, message in
             guard !ok else { return }
             showError(String(localized: "Could not change \(blocklist.name)"),
                       message ?? String(localized: "The helper rejected the change and did not say why."))

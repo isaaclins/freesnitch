@@ -96,8 +96,13 @@ pass "no regex is used by any profile source"
 #    overwrote a download's newer entry count and time (#528).
 enable_body="$(awk '/func enableBlocklist\(/{f=1} f{print} f&&/^    }$/{exit}' "$ROOT/Sources/Helper/HelperService.swift")"
 [[ -n "$enable_body" ]] || fail "the helper no longer has enableBlocklist"
-grep -Fq 'store.setBlocklistEnabled(' <<<"$enable_body" \
-  || fail "the helper's blocklist switch no longer writes only the on/off state"
+grep -Fq 'store.setBlocklistEnabledForActiveProfile(' <<<"$enable_body" \
+  || fail "the helper's blocklist switch no longer writes only the on/off state for the active profile"
+# The active profile is read inside the write's transaction, never in a step
+# before it, or a network switch in between lands the change on the profile
+# just left (#552).
+grep -Fq 'readActiveProfileName' <<<"$enable_body" \
+  && fail "the helper's blocklist switch reads the active profile before the write again (#552)"
 grep -Fq 'store.updateBlocklist(' <<<"$enable_body" \
   && fail "the helper's blocklist switch writes back the whole list again"
 grep -Fq 'blocklists.refreshAll()' <<<"$enable_body" \
@@ -416,6 +421,82 @@ do {
            "a profile round trip changed a list's last download count or time")
 }
 pass("switching a list keeps its last download count and time")
+
+// MARK: - a switch meant for the active profile never lands on the one just left (#552)
+//
+// The race as it happened: the name of the active profile is read, a network
+// change switches profiles, and only then is the list switched. The CLI path
+// now resolves the active profile inside the write, and the app's path names
+// the profile it showed and is refused when that is no longer active.
+do {
+    func picks(_ profile: String, _ id: UUID) -> Bool {
+        do { return try store.selectedBlocklistIDs(profileName: profile).contains(id) }
+        catch { fail("could not read \(profile)'s blocklists: \(error)") }
+    }
+    let listID = stacked.first!
+    let left = store.activeProfileName()
+    let other = store.allProfiles().first { $0.name != left }!.name
+    let leftBefore = picks(left, listID)
+    let otherBefore = picks(other, listID)
+
+    // What the app showed as active, read before the switch.
+    let seen = left
+    _ = try coordinator.activate(profileName: other, reason: .network)
+
+    // The app's switch: refused, nothing written to either profile.
+    do {
+        try store.setBlocklistEnabledForActiveProfile(id: listID, enabled: !leftBefore, expectedProfileName: seen)
+        fail("a switch for a profile that is no longer active was saved")
+    } catch RuleStore.StoreError.activeProfileChanged(let expected, let now) {
+        expect(expected == left && now == other, "the refusal names \(expected) -> \(now), not \(left) -> \(other)")
+    }
+    expect(picks(left, listID) == leftBefore,
+           "a refused switch still changed the profile just left")
+    expect(picks(other, listID) == otherBefore,
+           "a refused switch changed the newly active profile")
+
+    // The same through the command service, the way the app sends it.
+    let stale = ProfileCommand.setBlocklistEnabled(blocklistID: listID, profileName: seen,
+                                                   enabled: !leftBefore, onlyIfActive: true)
+    let refused = service.handle(requestData: try ProfileTransportBoundary.encodeRequest(stale))
+    expect(refused.1?.contains(other) == true && refused.0.isEmpty,
+           "the app was not told that the profile it targeted is no longer active: \(refused.1 ?? "no message")")
+    expect(picks(left, listID) == leftBefore,
+           "the command service changed the profile just left")
+
+    // The CLI's switch resolves the profile inside the write: it lands on
+    // the profile that is active now, never on the one just left.
+    let changed = try store.setBlocklistEnabledForActiveProfile(id: listID, enabled: !otherBefore)
+    expect(changed == other, "the CLI switch reported \(changed) instead of the active \(other)")
+    expect(picks(other, listID) == !otherBefore,
+           "the CLI switch did not reach the active profile")
+    expect(picks(left, listID) == leftBefore,
+           "the CLI switch landed on the profile just left")
+    expect(store.allBlocklists().first { $0.id == listID }!.enabled == !otherBefore,
+           "the CLI switch did not reach the list's in-force state")
+
+    // A matching name still saves through the app's path.
+    let fresh = ProfileCommand.setBlocklistEnabled(blocklistID: listID, profileName: other,
+                                                   enabled: otherBefore, onlyIfActive: true)
+    let saved = service.handle(requestData: try ProfileTransportBoundary.encodeRequest(fresh))
+    expect(saved.1 == nil, "a switch for the profile still active was refused: \(saved.1 ?? "")")
+    expect(picks(other, listID) == otherBefore,
+           "a switch for the profile still active was not saved")
+
+    // An older app's request has no onlyIfActive: it still decodes and means
+    // the named profile, as before.
+    let olderShape = ProfileCommand.setBlocklistEnabled(blocklistID: listID, profileName: left, enabled: leftBefore)
+    let olderData = try ProfileTransportBoundary.encodeRequest(olderShape)
+    expect(!String(decoding: olderData, as: UTF8.self).contains("onlyIfActive"),
+           "a request without onlyIfActive no longer has the older app's shape")
+    guard case .setBlocklistEnabled(_, let name, _, let onlyIfActive) = try ProfileTransportBoundary.decodeRequest(olderData) else {
+        fail("an older app's list switch no longer decodes")
+    }
+    expect(name == left && onlyIfActive == nil, "an older app's list switch decoded differently")
+
+    _ = try coordinator.activate(profileName: left, reason: .user)
+}
+pass("a list switch meant for the active profile never lands on the profile just left (#552)")
 
 // MARK: - a profile change is a new policy generation (#438)
 //

@@ -7479,6 +7479,17 @@
         }
       }
     },
+    "The active profile changed from `%@` to `%@` before this was saved, so nothing was changed. Check the list for `%@` and switch it again if you want it there." : {
+      "comment" : "The values are the profile the user saw as active, then the profile active now, twice.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Активный профиль сменился с `%1$@` на `%2$@` до сохранения, поэтому ничего не изменено. Проверьте список для `%3$@` и переключите его снова, если он нужен там."
+          }
+        }
+      }
+    },
     "lsof %@, so the connection list is missing." : {
       "comment" : "lsof is a macOS tool name; the reason is from the system",
       "localizations" : {
