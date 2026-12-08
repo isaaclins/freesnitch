@@ -7531,6 +7531,16 @@
         }
       }
     },
+    "Restarting…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перезапуск…"
+          }
+        }
+      }
+    },
     "Rules don't apply to loopback connections (127.x.x.x and ::1), so a denied app can still reach services listening on this Mac at those addresses." : {
       "localizations" : {
         "ru" : {
@@ -12285,6 +12295,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Служба отклонила изменение записи."
+          }
+        }
+      }
+    },
+    "The helper did not answer the update restart within 15 seconds; Repair Helper is available again." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба не ответила на перезапуск после обновления за 15 секунд; кнопка «Восстановить службу» снова доступна."
           }
         }
       }

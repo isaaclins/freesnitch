@@ -69,6 +69,9 @@ final class AppState: ObservableObject {
     @Published var helperRepairState: HelperRepairState = .idle
     /// A Repair Helper attempt still holds the gate, so another click would do nothing (#216).
     @Published var helperRepairRunning: Bool = false
+    /// The automatic restart after an in-place update is under way, so Repair
+    /// Helper waits for it to report back (#547).
+    @Published var helperUpdateRestartRunning: Bool = false
     @Published var helperNeedsRepair: Bool = false
     /// The other FreeSnitch copy the helper is running from, when the helper
     /// reports one that isn't this app (#418). Nil when they match or when the
@@ -229,6 +232,16 @@ final class AppState: ObservableObject {
             + "Flushing it failed: pfctl: Operation not permitted. Loading an empty rule set failed: pfctl: Operation not permitted"
         enforcementToggle.statusArrived(active: true, onlyLeftover: true, changePending: false)
         applyEnforcementToggle()
+    }
+
+    /// The helper runs the build from before an in-place update and the
+    /// automatic restart is still waiting to report back (#547).
+    func showDemoHelperUpdateRestart() {
+        let helper = "1.1.0 (40)", installed = "1.2.0 (41)"
+        helperVersionState = .mismatch(helper: helper, app: installed)
+        helperRepairState = .manualRequired(HelperRecovery.restartingMessage(helper: helper, app: installed))
+        helperNeedsRepair = true
+        helperUpdateRestartRunning = true
     }
 
     /// pf holds the rules but the DNS proxy lost a 127.0.0.1 listener, so

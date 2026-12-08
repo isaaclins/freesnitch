@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Regression harness for overlapping Repair Helper attempts (issue #216).
+# Regression harness for overlapping Repair Helper attempts (issue #216) and
+# for a Repair Helper overlapping the automatic update restart (issue #547).
 #
 # The repair guard checked a flag that nothing ever set, so a second click on
 # Repair Helper while the first attempt was still prompting, registering or
@@ -61,6 +62,56 @@ gate.release(); state = .manualRequired("restart failed")
 click()
 expect(started == 5, "after a failed restart Repair Helper can be tried again")
 
+// #547: the automatic restart after an in-place update and a manual click.
+// Mirrors HelperClient.requestUpdateRestart: it starts through the gate and
+// its callbacks report only while it still owns the restart.
+gate = HelperRepairGate(); state = .idle; started = 0
+var banner = "stale"
+func automaticRestart() -> UUID? {
+    guard let id = gate.beginAutomaticRestart(state: state) else { return nil }
+    banner = "restarting"
+    return id
+}
+func automaticRecheck(_ id: UUID, stillStale: Bool) {
+    guard gate.endAutomaticRestart(id) else { return }
+    if stillStale { banner = "automatic restart failed" }
+}
+
+// The banner offers Repair Helper as soon as the mismatch shows; the user
+// clicks while the helper is restarting itself.
+let first = automaticRestart()
+expect(first != nil, "the automatic restart starts when nothing else runs")
+expect(gate.isAutomaticRestartRunning, "the banner learns the automatic restart is running")
+click()
+expect(started == 0, "a click during the automatic restart starts no privileged kickstart")
+expect(!gate.isHeld, "polling keeps running during the automatic restart")
+automaticRecheck(first!, stillStale: true)
+expect(banner == "automatic restart failed", "the automatic restart reports its own outcome")
+click()
+expect(started == 1, "once the automatic restart reported back, Repair Helper works")
+
+// The other way round: a manual repair is running when the helper answers
+// with the old build again. The automatic restart is skipped.
+expect(automaticRestart() == nil, "no automatic restart while a manual repair holds the gate")
+gate.release()            // registration returned, waiting for the helper
+expect(automaticRestart() == nil, "no automatic restart while a manual repair waits for the helper")
+expect(banner == "automatic restart failed", "a skipped automatic restart writes nothing to the banner")
+state = .idle
+
+// A late re-check from a restart that already ended (timed out, or the
+// helper came back with the installed build) reports nothing.
+let second = automaticRestart()!
+gate.endAnyAutomaticRestart()   // the installed build answered
+banner = "connected"
+automaticRecheck(second, stillStale: true)
+expect(banner == "connected", "a re-check after the helper came back reports nothing")
+expect(!gate.isAutomaticRestartRunning, "the button is back once the helper answered")
+let third = automaticRestart()!
+expect(gate.endAutomaticRestart(third), "the timeout ends a restart whose reply never came")
+banner = "timed out"
+automaticRecheck(third, stillStale: true)
+expect(banner == "timed out", "a reply after the timeout reports nothing")
+
 exit(failures == 0 ? 0 : 1)
 SWIFT
 
@@ -89,11 +140,27 @@ releases_after 'private func finishRepairFailure(' 3 || fail "a reported failure
 releases_after 'case .failure(.cancelled):' 1 || fail "a cancelled prompt releases the gate"
 releases_after 'DispatchQueue.main.asyncAfter(deadline: .now() + 1.5)' 2 || fail "a finished kickstart releases the gate"
 releases_after 'if installState == .requiresApproval {' 4 || fail "a returned registration releases the gate"
-grep -q 'didSet { state?.helperRepairRunning = repairGate.isHeld }' "$client" \
+grep -q 'state?.helperRepairRunning = repairGate.isHeld' "$client" \
   || fail "the banner learns when the gate is held"
+grep -q 'state?.helperUpdateRestartRunning = repairGate.isAutomaticRestartRunning' "$client" \
+  || fail "the banner learns when the automatic restart runs"
+grep -A6 'private func requestUpdateRestart(' "$client" | grep -q 'guard let restart = repairGate.beginAutomaticRestart(state: repairState) else { return }' \
+  || fail "the automatic restart starts through the gate"
+[ "$(grep -c 'repairGate.endAutomaticRestart(restart)' "$client")" -ge 4 ] \
+  || fail "every exit of the automatic restart ends it through the gate"
+grep -q 'guard let self, self.repairGate.ownsAutomaticRestart(restart) else { return }' "$client" \
+  || fail "the restart reply reports only while it owns the restart"
+grep -q 'self.repairGate.endAnyAutomaticRestart()' "$client" \
+  || fail "the installed build answering ends the automatic restart"
+grep -q 'updateRestartRunning: state.helperUpdateRestartRunning' "$banner" \
+  || fail "the banner reads the automatic restart state"
+grep -q 'action = .repair(running: repairInProgress, updateRestarting: updateRestartRunning)' "$banner" \
+  || fail "the version mismatch banner waits for the automatic restart"
+grep -q 'title: String(localized: "Restarting…"), isEnabled: false' "$banner" \
+  || fail "the automatic restart shows a disabled Restarting… button"
 grep -q 'let repairInProgress = repairRunning || repairState == .inProgress' "$banner" \
   || fail "the button stays disabled while the gate is held, whatever the state says"
-[ "$(grep -c 'action = .repair(running: repairInProgress)' "$banner")" = 2 ] \
+[ "$(grep -c 'action = .repair(running: repairInProgress' "$banner")" = 2 ] \
   || fail "both Repair Helper banners use the combined running state"
 grep -q 'state.helper.repairHelper()' "$banner" || fail "the banner still offers Repair Helper"
 [ "$(grep -c 'state.helper.repairHelper()' "$banner")" = 1 ] \
