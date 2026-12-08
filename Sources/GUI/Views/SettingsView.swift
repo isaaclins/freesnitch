@@ -307,6 +307,12 @@ struct SettingsView: View {
         guard state.helperConnected else {
             return (String(localized: "Unknown", comment: "Whether this Mac uses the DNS proxy"), String(localized: "The helper is not connected."))
         }
+        // Pointed at this Mac with a listener lost, the one that survived
+        // still answers, so the "nothing is listening" message below would be
+        // wrong (#500).
+        if EnforcementControl.showsDNSProxyLost(state), routesThroughProxy {
+            return DNSProxyLostMessage.usage(routesThroughProxy: true)
+        }
         // Pointed at this Mac with nothing listening, every lookup fails. That
         // is the one state here that breaks the network, so it comes first.
         if !state.dnsProxyEnabled, routesThroughProxy {
@@ -324,8 +330,7 @@ struct SettingsView: View {
         }
         guard state.dnsProxyEnabled else {
             if EnforcementControl.showsDNSProxyLost(state) {
-                return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
-                        String(localized: "The DNS proxy is not fully running, so some lookups aren't filtered. Turn enforcement off and on again in General to restart it."))
+                return DNSProxyLostMessage.usage(routesThroughProxy: false)
             }
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"), String(localized: "Enforcement is on, but the DNS proxy is not running."))
         }

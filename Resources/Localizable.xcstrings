@@ -15663,12 +15663,33 @@
         }
       }
     },
-    "The DNS proxy is not fully running, so some lookups aren't filtered. Turn enforcement off and on again in General to restart it." : {
+    "Partly" : {
+      "comment" : "Whether this Mac uses the DNS proxy, while one of its listeners failed",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS-прокси работает не полностью, поэтому часть запросов не фильтруется. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+            "value" : "Частично"
+          }
+        }
+      }
+    },
+    "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-сервер этого Mac — FreeSnitch, но DNS-прокси работает не полностью, поэтому часть запросов может не выполняться или не фильтроваться. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+          }
+        }
+      }
+    },
+    "The DNS proxy is not fully running. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси работает не полностью. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
           }
         }
       }

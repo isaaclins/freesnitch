@@ -14,7 +14,10 @@
 #      helper (#510), or from a helper that predates the list.
 #   3. The switch keeps showing on and keeps the user's saved choice while it
 #      happens, and follows the helper off once pf is unloaded.
-#   4. Settings, the DNS pane and the Rules sidebar read the state, and every
+#   4. The DNS pane says the proxy is partly in use when the Mac's DNS server
+#      is this Mac, never that names cannot be looked up, and that message
+#      comes before the one for a proxy that is fully down.
+#   5. Settings, the DNS pane and the Rules sidebar read the state, and every
 #      message is in the String Catalog with a translation.
 #
 # Nothing here starts a helper, binds a port or touches pf or DNS.
@@ -83,6 +86,17 @@ struct Check {
                              changePending: false)
         expect(!toggle.shown && !toggle.saved, "the switch did not follow a turn-off from the command line")
 
+        // 4. The DNS pane's wording for both resolver setups.
+        let routed = DNSProxyLostMessage.usage(routesThroughProxy: true)
+        expect(routed.status == "Partly", "with DNS set to this Mac the pane does not say the proxy is partly used")
+        expect(routed.detail.contains("not fully running") && routed.detail.contains("off and on again"),
+               "with DNS set to this Mac the pane does not say how to restart the proxy")
+        expect(!routed.detail.contains("cannot be looked up"),
+               "with DNS set to this Mac the pane says names cannot be looked up while a listener still answers")
+        let direct = DNSProxyLostMessage.usage(routesThroughProxy: false)
+        expect(direct.status == "No" && direct.detail.contains("off and on again"),
+               "with DNS elsewhere the pane does not say how to restart the proxy")
+
         if failures.isEmpty {
             print("dns proxy lost listener: \(passed) assertions PASS")
         } else {
@@ -94,18 +108,25 @@ struct Check {
 SWIFT
 xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library -o "$TMP/check" \
   "$ROOT/Sources/Shared/Models.swift" "$ROOT/Sources/Shared/ConnectionHistoryHealth.swift" \
-  "$ROOT/Sources/GUI/ViewModels/EnforcementToggle.swift" "$TMP/check.swift"
+  "$ROOT/Sources/GUI/ViewModels/EnforcementToggle.swift" "$ROOT/Sources/GUI/Views/DNSProxyLostMessage.swift" \
+  "$TMP/check.swift"
 "$TMP/check"
 
 fail() { printf 'dns proxy lost listener: FAIL: %s\n' "$1" >&2; exit 1; }
 
-# 4. The app reads the state from every status, and each place says it.
+# 4. The lost-listener answer wins over "nothing is listening" in the DNS pane.
+awk '/showsDNSProxyLost\(state\), routesThroughProxy/ { lost = NR }
+     /if !state.dnsProxyEnabled, routesThroughProxy/ { down = NR }
+     END { exit !(lost && down && lost < down) }' "$ROOT/Sources/GUI/Views/SettingsView.swift" \
+  || fail "the DNS pane checks for a fully stopped proxy before a lost listener"
+
+# 5. The app reads the state from every status, and each place says it.
 grep -qF 'let lostListeners = status.dnsProxyLostListeners' "$ROOT/Sources/GUI/ViewModels/AppState.swift" \
   || fail "AppState no longer takes the lost listeners from the helper status"
 grep -qF 'dnsProxyActive: dnsState.running,' "$ROOT/Sources/Helper/HelperService.swift" \
   && grep -qF 'dnsProxyFailedListeners: dnsState.failed,' "$ROOT/Sources/Helper/HelperService.swift" \
   || fail "the helper status no longer reports the proxy's running flag and failures together"
-[ "$(grep -c 'EnforcementControl.showsDNSProxyLost(state)' "$ROOT/Sources/GUI/Views/SettingsView.swift")" -ge 3 ] \
+[ "$(grep -c 'EnforcementControl.showsDNSProxyLost(state)' "$ROOT/Sources/GUI/Views/SettingsView.swift")" -ge 4 ] \
   || fail "Settings no longer shows the lost listener in General, the DNS status and the DNS usage"
 [ "$(grep -c 'EnforcementControl.showsDNSProxyLost(state)' "$ROOT/Sources/GUI/Views/RulesManager.swift")" -ge 2 ] \
   || fail "the Rules sidebar no longer shows the lost listener"
@@ -116,7 +137,9 @@ strings = json.load(open(sys.argv[1]))["strings"]
 keys = [
     "The DNS proxy is not fully running, so some lookups aren't filtered. Turn this off and on again to restart it.",
     "On, but the DNS proxy is not fully running. Turn this off and on again to restart it.",
-    "The DNS proxy is not fully running, so some lookups aren't filtered. Turn enforcement off and on again in General to restart it.",
+    "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it.",
+    "The DNS proxy is not fully running. Turn enforcement off and on again in General to restart it.",
+    "Partly",
     "Not fully running",
     "%@ on %@ failed: %@",
 ]
