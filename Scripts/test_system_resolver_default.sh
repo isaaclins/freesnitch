@@ -130,6 +130,40 @@ struct Verify {
         check(verdict(otherListener, [], .alert, sent: false) == .ask,
               "another process receiving on 5353 keeps the normal default")
 
+        // An app can hand the resolver its own encrypted DNS server
+        // (Network.framework's resolver configuration). The resolver sends
+        // that lookup and it is attributed to the app (#432). The default
+        // stays allow for it: the resolver's own encrypted lookups also go
+        // to servers no configuration lists (a designated resolver found by
+        // DDR, a DNS settings profile), and asking about those stalls DNS
+        // for the whole Mac. What the user wrote for the app still decides.
+        let appResolver = flow(path: safari, ip: "203.0.113.7", port: 443, host: "doh.example.net")
+        check(verdict(appResolver, [], .alert, sent: true) == .allow,
+              "an app's own encrypted resolver, reached through the system resolver, gets the resolver's default")
+        check(verdict(appResolver, [], .silentDeny, sent: true) == .allow,
+              "Silent deny does not cut an app's lookups through the system resolver either")
+        check(verdict(appResolver, [denySafari], .silentAllow, sent: true) == .deny,
+              "a deny rule for the app blocks its own encrypted resolver")
+        let denySafariResolver = Rule(processPath: safari, remoteHost: "doh.example.net", direction: .outgoing,
+                                      action: .deny, scope: .domain)
+        check(verdict(appResolver, [denySafariResolver], .alert, sent: true) == .deny,
+              "a deny rule for the app and that resolver's name blocks it")
+        check(verdict(flow(path: safari, ip: "203.0.113.8", port: 443, host: "www.example.net"),
+                      [denySafariResolver], .alert, sent: true) == .allow,
+              "that rule leaves the app's other lookups through the system resolver alone")
+        let denyResolverHost = Rule(remoteHost: "doh.example.net", direction: .outgoing, action: .deny, scope: .domain)
+        check(verdict(appResolver, [denyResolverHost], .alert, sent: true) == .deny,
+              "a deny rule for the resolver's name, for any app, blocks it")
+        let askSafari = Rule(processPath: safari, direction: .outgoing, action: .ask, scope: .process)
+        check(verdict(appResolver, [askSafari], .silentAllow, sent: true) == .ask,
+              "an ask rule for the app still asks about its own encrypted resolver")
+        check(verdict(appResolver, [], .alert, sent: false) == .ask,
+              "the same flow sent by the app itself is asked about like any of its connections")
+        // DDR: with 1.1.1.1 configured, the resolver may upgrade to an
+        // encrypted server at another address of the same operator.
+        check(verdict(flow(path: safari, ip: "1.0.0.1", port: 443), [], .alert, sent: true) == .allow,
+              "an encrypted resolver the Mac discovered at an address it was not configured with is let through")
+
         // Path AND signature (#30): the extension vouches only when both hold.
         check(!RuleMatcher.isSystemResolver(senderPath: resolver, passesRequirement: false),
               "the resolver's path without a passed signature check is not the resolver")

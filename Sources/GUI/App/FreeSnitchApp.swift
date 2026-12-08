@@ -50,6 +50,12 @@ struct FreeSnitchApp: App {
                 Button("Find") { delegate.windowManager?.focusSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
+            // View > Hide Map, the menu twin of the Monitor's toolbar button
+            // (#475), the way Finder pairs its sidebar button with View >
+            // Hide Sidebar so it works without the mouse.
+            CommandGroup(after: .sidebar) {
+                MonitorMapCommand(delegate: delegate)
+            }
             // The CLI was only findable by reading the repository (#423).
             // Help is where a Mac app keeps the way in to what it can do
             // beyond its windows.
@@ -57,6 +63,42 @@ struct FreeSnitchApp: App {
                 Button("Command-Line Tool…") { delegate.windowManager?.showCommandLineSettings() }
                 Link("Command-Line Guide", destination: CommandLineTool.guideURL)
             }
+        }
+    }
+}
+
+/// View > Hide Map / Show Map. It flips the same setting as the toolbar
+/// button, so the two always agree, and like that button it only does
+/// something on the page that has the map.
+///
+/// Control-Command-M: Finder's Hide Sidebar is Control-Command-S, and plain
+/// Command-M (Minimize) and Option-Command-M (Minimize All) are taken.
+struct MonitorMapCommand: View {
+    /// Observed because the window manager, and with it the model, only
+    /// exists once the app has finished launching.
+    @ObservedObject var delegate: AppDelegate
+
+    static let shortcut = KeyboardShortcut("m", modifiers: [.control, .command])
+
+    var body: some View {
+        if let model = delegate.windowManager?.mainModel {
+            MapToggle(model: model)
+        } else {
+            Button("Hide Map") {}
+                .keyboardShortcut(Self.shortcut)
+                .disabled(true)
+        }
+    }
+
+    private struct MapToggle: View {
+        @ObservedObject var model: MainWindowModel
+
+        var body: some View {
+            Button(model.isMonitorMapVisible ? LocalizedStringKey("Hide Map") : LocalizedStringKey("Show Map")) {
+                model.isMonitorMapVisible.toggle()
+            }
+            .keyboardShortcut(MonitorMapCommand.shortcut)
+            .disabled(!model.page.hasMap)
         }
     }
 }
@@ -99,7 +141,7 @@ struct SettingsSceneRedirect: NSViewRepresentable {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     let state: AppState
     let systemExtension: SystemExtensionManager
     var menubar: MenubarController!
@@ -157,6 +199,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Opened from the disk image or Downloads: offer to move into
         // Applications first, because nothing else can work from there (#370).
         if InstallLocation.offerMoveAtLaunch() { return }
+        // The View menu's map command waits for this (#475).
+        objectWillChange.send()
         windowManager = WindowManager(state: state, systemExtension: systemExtension)
         menubar = MenubarController(state: state, systemExtension: systemExtension, windows: windowManager)
         menubar.install()
