@@ -37,8 +37,11 @@ final class InsightsStore: @unchecked Sendable {
     /// mappings are recorded on their own queue, so one stamped before the
     /// delete can reach the store after it. Anything stamped at or before this
     /// moment is dropped, so it cannot make its destination known again.
-    /// Touched on `queue`; kept in memory, because after a restart nothing
-    /// from before the delete is still waiting to be written.
+    /// Touched on `queue` and kept in memory only: an observation from before
+    /// the delete that the extension still holds when the helper restarts in
+    /// those milliseconds is not caught. A clock set back right after a
+    /// delete leaves out new history for as long as the jump, until the
+    /// helper restarts; that only means alert mode asks, it never allows.
     private var deletedThrough: Date?
 
     init(path: String = InsightsStore.defaultPath, expectedUID: uid_t = 0,
@@ -483,13 +486,13 @@ final class InsightsStore: @unchecked Sendable {
         try pragmaIntLocked("page_count") * pragmaIntLocked("page_size") > maxDatabaseBytes
     }
 
-    /// Close first so SQLite releases WAL/SHM handles, remove all three files,
-    /// and reopen a clean schema.
     private func predatesDeleteLocked(_ observedAt: Date) -> Bool {
         guard let deletedThrough else { return false }
         return observedAt <= deletedThrough
     }
 
+    /// Close first so SQLite releases WAL/SHM handles, remove all three files,
+    /// and reopen a clean schema.
     func purge() throws {
         try onQueue {
             // Taken before the files go, so it is never earlier than the
