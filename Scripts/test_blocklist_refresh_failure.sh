@@ -22,6 +22,10 @@
 #      so an address change racing a finished download can never leave the
 #      old source's names saved under the new address. A download that
 #      cannot be stored counts as failed and keeps the saved copy blocking.
+#   7. The hand edits are applied inside that same transaction (#535): a name
+#      added by hand after the download's names were fetched, while the
+#      download finishes, is in the saved copy, so Settings lists it and a
+#      later failed download keeps blocking it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -172,7 +176,7 @@ struct Verify {
         let oldURL = "https://example.com/delta-old.txt", newURL = "https://example.com/delta-new.txt"
         let deltaBefore = store.blocklist(id: delta.id)
         let refused = try? store.storeBlocklistDownload(id: delta.id, fromURL: newURL,
-                                                        domains: ["wrong.example"], at: Date())
+                                                        sourceDomains: ["wrong.example"], at: Date())
         expect(refused == false, "a download of an address the list does not have must be refused")
         expect(store.blocklistEntries(blocklistID: delta.id, search: "", offset: 0, limit: 10).total == 0,
                "a refused download must store no names")
@@ -180,7 +184,7 @@ struct Verify {
                "a refused download must not look like an update")
         let stamp = Date(timeIntervalSince1970: 1_800_000_000)
         let accepted = try? store.storeBlocklistDownload(id: delta.id, fromURL: oldURL,
-                                                         domains: ["d1.example", "d2.example"], at: stamp)
+                                                         sourceDomains: ["d1.example", "d2.example"], at: stamp)
         expect(accepted == true, "a download of the list's own address must be stored")
         expect(store.blocklist(id: delta.id)?.entryCount == 2, "a stored download must record its count")
         expect(store.blocklist(id: delta.id)?.lastUpdated == stamp, "a stored download must record its time")
@@ -197,7 +201,7 @@ struct Verify {
         // A download that cannot be stored is a failed one: named, retried,
         // and the saved copy keeps blocking. Another connection holding the
         // write lock makes the store's transaction fail at once.
-        _ = try? store.storeBlocklistDownload(id: delta.id, fromURL: newURL, domains: ["saved.example"], at: Date())
+        _ = try? store.storeBlocklistDownload(id: delta.id, fromURL: newURL, sourceDomains: ["saved.example"], at: Date())
         answers.set("Delta", ["fresh.example"])
         var blocker: OpaquePointer?
         guard sqlite3_open(path, &blocker) == SQLITE_OK,
@@ -231,7 +235,62 @@ struct Verify {
                "the next download must store normally once the lock is gone, got \(result.failureMessage ?? "nil")")
         expect(published.contains("fresh.example") && !published.contains("saved.example"),
                "the next stored download must replace the saved copy")
+
+        // 7. Hand edits are applied in the store's own transaction (#535).
+        // The download's names are fetched; then, before they are stored, the
+        // user adds a name and removes one. The saved copy must carry both.
+        guard let eps = try? store.addCustomBlocklist(name: "Epsilon", url: "https://example.com/eps.txt", profileName: profile) else {
+            failures.append("could not add Epsilon"); return finish()
+        }
+        let fetched: Set<String> = ["e1.example", "e2.example"]
+        _ = try? store.addBlocklistEntries(id: eps.id, domains: ["late-hand.example"])
+        _ = try? store.removeBlocklistEntries(id: eps.id, domains: ["e2.example"])
+        let saved = try? store.storeBlocklistDownload(id: eps.id, fromURL: "https://example.com/eps.txt",
+                                                      sourceDomains: fetched, at: Date())
+        expect(saved == true, "a download with hand edits made meanwhile must be stored")
+        expect(Set(store.blocklistEntries(blocklistID: eps.id, search: "", offset: 0, limit: 10).entries)
+                   == ["e1.example", "late-hand.example"],
+               "the saved copy must have the hand edits made while the download finished")
+        expect(store.blocklist(id: eps.id)?.entryCount == 2, "the saved count must include the hand edits")
+        // The same, as a real race, many times: whichever lands first, a name
+        // added by hand is always in the saved copy afterwards.
+        let handTrials = 2000
+        let lost = handEditRaceLosses(store, id: eps.id, url: "https://example.com/eps.txt", trials: handTrials)
+        expect(lost == 0, "a hand edit made while a download finished was missing from the saved copy in \(lost) of \(handTrials) races")
+        // And through the manager: a hand edit landing while the source is
+        // still downloading ends up both blocked and saved.
+        answers.set("Epsilon", ["e1.example"])
+        m.domainListFetcher = { list in
+            if list.name == "Epsilon" { _ = try? store.addBlocklistEntries(id: eps.id, domains: ["mid-download.example"]) }
+            return answers.answer(list)
+        }
+        _ = await m.refresh()
+        expect(published.contains("mid-download.example"), "a hand edit made during a download must block")
+        expect(store.blocklistEntries(blocklistID: eps.id, search: "mid-download", offset: 0, limit: 10).total == 1,
+               "a hand edit made during a download must be in the saved copy")
         finish()
+    }
+
+    static func handEditRaceLosses(_ store: RuleStore, id: UUID, url: String, trials: Int) -> Int {
+        var lost = 0
+        for trial in 0..<trials {
+            let name = "race-\(trial).example"
+            let start = DispatchSemaphore(value: 0)
+            let group = DispatchGroup()
+            DispatchQueue.global().async(group: group) {
+                start.wait()
+                _ = try? store.storeBlocklistDownload(id: id, fromURL: url, sourceDomains: ["e1.example"], at: Date())
+            }
+            DispatchQueue.global().async(group: group) {
+                start.wait()
+                _ = try? store.addBlocklistEntries(id: id, domains: [name])
+            }
+            start.signal(); start.signal()
+            group.wait()
+            if store.blocklistEntries(blocklistID: id, search: name, offset: 0, limit: 10).total != 1 { lost += 1 }
+            try? store.clearBlocklistEdits(id: id)
+        }
+        return lost
     }
 
     /// Synchronous on purpose: the two sides race on plain threads.
@@ -245,7 +304,7 @@ struct Verify {
             DispatchQueue.global().async(group: group) {
                 start.wait()
                 _ = try? store.storeBlocklistDownload(id: id, fromURL: oldURL,
-                                                      domains: ["old-source.example"], at: Date())
+                                                      sourceDomains: ["old-source.example"], at: Date())
             }
             DispatchQueue.global().async(group: group) {
                 start.wait()

@@ -1762,13 +1762,18 @@ public final class RuleStore: @unchecked Sendable {
 
     /// Stores a finished download without touching whether the list is on.
     /// A download takes seconds; the user may switch the list in that time,
-    /// and only they decide that (#491). The address check, the count and
-    /// time, and the names are one transaction: an address changed between
-    /// a separate check and write would get the old source's names (#529).
+    /// and only they decide that (#491). The address check, the hand edits,
+    /// the count and time, and the names are one transaction: an address
+    /// changed between a separate check and write would get the old source's
+    /// names (#529), and a name added by hand between a separate read of the
+    /// edits and the write would be missing from the saved copy (#535).
+    /// `sourceDomains` is what the source carried; the list's hand edits are
+    /// applied here. Throws when the edits cannot be read, so the download is
+    /// not saved without them (#647).
     /// Returns false, and stores nothing, for a list that no longer exists or
     /// whose address is no longer the one downloaded.
     @discardableResult
-    public func storeBlocklistDownload(id: UUID, fromURL url: String, domains: [String], at date: Date) throws -> Bool {
+    public func storeBlocklistDownload(id: UUID, fromURL url: String, sourceDomains: Set<String>, at date: Date) throws -> Bool {
         try queue.sync {
             try execLocked("BEGIN IMMEDIATE;")
             do {
@@ -1776,12 +1781,13 @@ public final class RuleStore: @unchecked Sendable {
                     try execLocked("ROLLBACK;")
                     return false
                 }
+                let domains = try blocklistEditsLocked(id: id).applied(to: sourceDomains)
                 try executeLocked("UPDATE blocklists SET last_updated=?, entry_count=? WHERE id=?;") { stmt in
                     sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
                     sqlite3_bind_int(stmt, 2, Int32(domains.count))
                     sqlite3_bind_text(stmt, 3, id.uuidString, -1, SQLITE_TRANSIENT)
                 }
-                try replaceBlocklistEntriesLocked(blocklistID: id, domains: domains)
+                try replaceBlocklistEntriesLocked(blocklistID: id, domains: Array(domains))
                 try execLocked("COMMIT;")
                 return true
             } catch {

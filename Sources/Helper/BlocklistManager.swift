@@ -319,44 +319,33 @@ final class BlocklistManager: @unchecked Sendable {
                                 "blocklist \(list.name) was not refreshed; its saved entries stay in effect")
                     continue
                 }
-                // Hand edits are reapplied after every download, which is the
-                // whole reason they are stored apart from the entries (#97).
-                // Edits that cannot be read are not "no edits": saving the
-                // download without them would drop the names added by hand.
-                // The list is named as unsaved and its saved copy, edits
-                // applied, keeps blocking (#647).
-                let edits: BlocklistEdits
-                do {
-                    edits = try store.blocklistEdits(id: list.id)
-                } catch {
-                    unsaved.append(list.name)
-                    PSLog.error(PSLog.helper,
-                                "hand edits of blocklist \(list.name) could not be read; its saved entries stay in effect: \(error: error)")
-                    continue
-                }
-                let set = BlocklistManager.applying(edits, to: source)
                 // Only the download's own fields are written, never `enabled`:
                 // with downloads on a schedule (#491) the user may switch the
                 // list off while one runs, and a stale copy would switch it
                 // back on.
                 // Kept per list, on disk, so the GUI can ask what is on a list
-                // without anyone holding one in memory (#79). A list deleted
-                // meanwhile, or whose address changed while this downloaded
-                // the old one, keeps nothing of this download; the check and
-                // the write are one transaction so no change can slip between
-                // them (#529). A download that could not be stored counts as
-                // failed: the list is named as unsaved (not as a failed
-                // download, #278), blocks from its saved copy and is retried
-                // on the failure schedule.
+                // without anyone holding one in memory (#79). Hand edits are
+                // reapplied after every download, which is the whole reason
+                // they are stored apart from the entries (#97). The store
+                // reads them in the same transaction that saves the download,
+                // so a name added by hand while this one finishes is in the
+                // saved copy (#535). A list deleted meanwhile, or whose
+                // address changed while this downloaded the old one, keeps
+                // nothing of this download (#529). A download that could not
+                // be stored, including one whose hand edits could not be read
+                // (saving it without them would drop the names added by hand,
+                // #647), counts as failed: the list is named as unsaved (not
+                // as a failed download, #278), blocks from its saved copy and
+                // is retried on the failure schedule.
                 do {
                     guard try self.store.storeBlocklistDownload(id: list.id, fromURL: list.url,
-                                                                domains: Array(set), at: Date()) else {
+                                                                sourceDomains: source, at: Date()) else {
                         continue
                     }
                 } catch {
                     unsaved.append(list.name)
                     PSLog.error(PSLog.helper,
-                                "blocklist entries for \(list.name) could not be stored: \(error: error)")
+                                "blocklist entries for \(list.name) could not be stored; its saved entries stay in effect: \(error: error)")
                     continue
                 }
                 downloaded[list.id] = (list.url, source)
@@ -371,7 +360,7 @@ final class BlocklistManager: @unchecked Sendable {
         for list in store.allBlocklists() where list.enabled {
             if let fresh = downloaded[list.id], fresh.url == list.url,
                let edits = try? store.blocklistEdits(id: list.id) {
-                merged.formUnion(BlocklistManager.applying(edits, to: fresh.names))
+                merged.formUnion(edits.applied(to: fresh.names))
             } else {
                 // Also when the edits can no longer be read: the saved copy
                 // still has the last good edits applied, so it never drops a
@@ -382,13 +371,6 @@ final class BlocklistManager: @unchecked Sendable {
         queue.sync { self.domains = merged }
         onUpdate?(merged.count)
         return DomainRefreshResult(failedLists: failed, unsavedLists: unsaved)
-    }
-
-    private static func applying(_ edits: BlocklistEdits, to source: Set<String>) -> Set<String> {
-        var set = source
-        set.formUnion(edits.added)
-        set.subtract(edits.removed)
-        return set
     }
 
     /// Rebuilds the matching set from what is already stored, without touching
