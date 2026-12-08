@@ -290,6 +290,12 @@ final class DNSProxy: @unchecked Sendable {
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
+    /// Told on the proxy's queue when a listener starts accepting (failure
+    /// nil) or fails (the reason), with its transport ("udp" or "tcp") and
+    /// address. Set it before `start`. The DoH harness waits on it instead of
+    /// probing the port, since a probe that binds the port can take it from
+    /// the listener that is still starting (#716).
+    var onListenerState: ((_ transport: String, _ address: String, _ failure: String?) -> Void)?
 
     private let stats = DNSStats()
 
@@ -391,10 +397,21 @@ final class DNSProxy: @unchecked Sendable {
         let failed: (DNSListenerFailure) -> Void = { [weak self] failure in
             self?.listenerFailed(failure, primary: primary, generation: generation)
         }
+        let observed: (String) -> (NWListener.State) -> Void = { [weak self] proto in
+            let handle = Self.listenerStateHandler(proto, host: host, onFailure: failed)
+            return { state in
+                handle(state)
+                switch state {
+                case .ready: self?.onListenerState?(proto, "\(host)", nil)
+                case .failed(let err): self?.onListenerState?(proto, "\(host)", Self.failureReason(err))
+                default: break
+                }
+            }
+        }
         udp.newConnectionHandler = { [weak self] conn in self?.handleUDP(conn) }
-        udp.stateUpdateHandler = Self.listenerStateHandler("udp", host: host, onFailure: failed)
+        udp.stateUpdateHandler = observed("udp")
         tcp.newConnectionHandler = { [weak self] conn in self?.handleTCP(conn) }
-        tcp.stateUpdateHandler = Self.listenerStateHandler("tcp", host: host, onFailure: failed)
+        tcp.stateUpdateHandler = observed("tcp")
         udp.start(queue: queue)
         tcp.start(queue: queue)
         return [udp, tcp]
