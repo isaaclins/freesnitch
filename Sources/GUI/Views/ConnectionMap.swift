@@ -50,6 +50,17 @@ struct ConnectionMapPane: View {
             .onChange(of: inputFingerprint) { _, _ in refresh() }
             .onChange(of: tier) { _, _ in refresh() }
             .onChange(of: home.point) { _, _ in refresh() }
+            // A place that went quiet must lose its "talking right now"
+            // emphasis even when no connection changes, so recluster once
+            // when the earliest one runs out, not on a timer (#571).
+            .task(id: model.result.nextIntensityChange) {
+                guard let fade = model.result.nextIntensityChange else { return }
+                let wait = fade.timeIntervalSinceNow
+                if wait > 0 {
+                    do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
+                }
+                refresh()
+            }
         }
     }
 
@@ -261,7 +272,7 @@ struct ConnectionMapPane: View {
 
     private func refresh() {
         model.submit(connections: connections,
-                     request: MapClusterRequest(tier: tier, home: home.point))
+                     request: MapClusterRequest(tier: tier, home: home.point, now: Date()))
         onSummaryChange?(Self.attributionText(hiddenCount: model.result.hiddenNodeCount,
                                               aggregated: model.result.isAggregated))
     }
