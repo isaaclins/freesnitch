@@ -653,7 +653,7 @@ require_text "$HELPER" "XPCPeerValidator.isCLI(connection)" \
 require_text "$HELPER" "storedProfile = updated.appendToActiveProfile(rule).profile" \
   "the helper stores a remembered CLI answer in the active profile"
 # Fail open is still the extension's answer to an unanswered flow.
-# (PausedFlowResumer settles the ask with `timedOut` at the deadline;
+# (PausedFlowResumer settles the ask as `.unanswered` at the deadline;
 # Scripts/test_paused_flow_resume.sh runs that.)
 require_text "$PROVIDER" "case .unanswered: observe(.unfiltered)" \
   "an unanswered flow is still recorded as let through, not decided"

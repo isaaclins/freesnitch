@@ -1186,9 +1186,9 @@ fi
 
 # The interactive path also needs a timeout. This prevents a connected but
 # unresponsive GUI from wedging a flow indefinitely. PausedFlowResumer settles
-# the ask with `timedOut` at the deadline (checked above, and run by
-# Scripts/test_paused_flow_resume.sh); the extension maps that, like every
-# outcome but a block, to an allow.
+# the ask as `.unanswered` at the deadline, and `AskOutcome.letsFlowThrough`
+# lets every outcome but a block through (checked above, and run by
+# Scripts/test_paused_flow_resume.sh); the extension maps that to an allow.
 grep -Eq 'private static let askTimeout: TimeInterval = 60[[:space:]]*$' "$FILTER" \
   || fail "interactive flow handling has no explicit timeout"
 require_text "$FILTER" "let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()" \
