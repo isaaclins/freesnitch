@@ -103,6 +103,12 @@ final class HelperClient: NSObject, ObservableObject {
     }
 
     private var connection: NSXPCConnection?
+    /// The connection whose own status reply said its helper answers
+    /// `refreshBlocklistsOutcome` (#505). Tied to that connection, so a
+    /// helper replaced by an older one is never asked on the strength of the
+    /// previous one's answer: a reconnect starts without it until the new
+    /// helper's status says so.
+    private var refreshOutcomeConnection: NSXPCConnection?
     private var pollTimer: Timer?
     private var repairGate = HelperRepairGate() {
         didSet { state?.helperRepairRunning = repairGate.isHeld }
@@ -467,6 +473,7 @@ final class HelperClient: NSObject, ObservableObject {
             Task { @MainActor in
                 guard let self, self.connection === conn else { return }
                 self.connection = nil
+                self.refreshOutcomeConnection = nil
                 self.setConnected(false)
             }
         }
@@ -645,9 +652,15 @@ final class HelperClient: NSObject, ObservableObject {
     /// change, because the enforcement toggle shows what the helper reports,
     /// not what the GUI last asked for (#80).
     func refreshStatus() {
+        let asked = connection
         remote?.getStatus { [weak self] data in
             let status = try? FreeSnitchWireCodec.decode(HelperStatus.self, from: data)
             Task { @MainActor in
+                // Only a reply on the connection still in use speaks for the
+                // helper behind it.
+                if let self, let asked, self.connection === asked {
+                    self.refreshOutcomeConnection = status?.answersRefreshOutcome == true ? asked : nil
+                }
                 self?.status = status
                 if let status {
                     self?.state?.helperOtherCopyPath = AppBundleIdentity.otherCopy(
@@ -1086,9 +1099,36 @@ final class HelperClient: NSObject, ObservableObject {
             completion(false, String(localized: "The FreeSnitch helper is not connected."))
             return
         }
+        // A helper that has the outcome call says which lists failed, so the
+        // message is built here in the app's language (#505). Any other
+        // helper gets the call every version has and answers in English: an
+        // NSXPC proxy claims every optional method of the local interface,
+        // and a helper without this one drops the request without ever
+        // answering, which would leave Refresh Lists running for good.
+        if Self.helperAnswersRefreshOutcome(current: connection, confirmed: refreshOutcomeConnection), let outcome = proxy.refreshBlocklistsOutcome {
+            outcome { data, message in
+                Task { @MainActor in
+                    guard let result = try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: data) else {
+                        completion(false, message ?? String(localized: "The helper did not say why the download failed."))
+                        return
+                    }
+                    completion(result.isComplete, result.localizedFailureMessage)
+                }
+            }
+            return
+        }
         proxy.refreshBlocklists { ok, message in
             Task { @MainActor in completion(ok, message) }
         }
+    }
+
+    /// Only a helper whose status, on this very connection, said it has
+    /// `refreshBlocklistsOutcome` is asked for it. The version label is no
+    /// proof: two builds can carry the same one, and a helper without the
+    /// call would leave the app waiting.
+    nonisolated static func helperAnswersRefreshOutcome(current: AnyObject?, confirmed: AnyObject?) -> Bool {
+        guard let current else { return false }
+        return current === confirmed
     }
 
     /// The IP and CIDR feeds and what they block now (#209). A helper too old
