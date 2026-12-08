@@ -44,6 +44,13 @@ final class BlocklistManager: @unchecked Sendable {
     /// toggles waiting for a refresh newer than their own change to publish.
     private var ipPublishedGeneration = 0
     private var ipPublishWaiters: [(after: Int, resume: CheckedContinuation<Void, Never>)] = []
+    /// The feeds that failed in the download that is enforced now, so a
+    /// refresh another one overtook answers with what is really published
+    /// instead of its own discarded result (#497).
+    private var ipPublishedFailedFeeds: [FailedFeed] = []
+    /// Whether the feed settings of the enforced download could not be
+    /// saved (#628), for the same answer.
+    private var ipPublishedFeedsSaveFailed = false
 
     /// Called after every IP feed refresh with the newly built set. Wiring
     /// this is what pushes address blocking into pf.
@@ -113,13 +120,48 @@ final class BlocklistManager: @unchecked Sendable {
     /// Downloads the domain lists and the address feeds side by side. This is
     /// what "Refresh Lists", `freesnitch blocklists refresh` and a profile's
     /// blocklist change all mean: both kinds of list (#491). The answer is the
-    /// domain lists' result plus whether the feed settings were saved (#628);
-    /// a feed's download failure is shown on the feed itself.
+    /// domain lists' result plus the address feeds that could not be
+    /// downloaded (#497) and whether the feed settings were saved (#628).
     @discardableResult
     func refreshAll() async -> DomainRefreshResult {
         let done = await refresh(domains: true, feeds: true)
         var result = done.domains ?? DomainRefreshResult(failedLists: [])
+        result.failedFeeds = done.failedFeeds
         result.feedsNotSaved = !done.feedsSaved
+        // A newer refresh or a toggle overtook this download, so its result
+        // was dropped and says nothing about what is enforced (#497). When a
+        // bare toggle overtook it and nothing newer was published, it
+        // downloads again, at most twice, so two refreshes can't keep
+        // overtaking each other and the reply never waits on a download
+        // that may not come. Otherwise the answer is the download that is
+        // enforced now, with its failed feeds and whether it was saved.
+        var overtaken = done.overtakenFeedGeneration
+        var retries = 0
+        while let generation = overtaken {
+            let newerPublished = queue.sync { ipPublishedGeneration > generation }
+            if !newerPublished && retries < 2 {
+                retries += 1
+                let again = await downloadIPFeeds()
+                if again.published {
+                    result.failedFeeds = again.failed
+                    result.feedsNotSaved = result.feedsNotSaved || !again.saved
+                    break
+                }
+                overtaken = again.generation
+                continue
+            }
+            // Read under the publish lock, so a download that is being
+            // published is read only once its save result is known.
+            let enforced: (failed: [FailedFeed], saveFailed: Bool) = ipPublishLock.withLock {
+                queue.sync {
+                    let enabled = Set((ipFeedsCache ?? []).filter(\.enabled).map(\.name))
+                    return (ipPublishedFailedFeeds.filter { enabled.contains($0.name) }, ipPublishedFeedsSaveFailed)
+                }
+            }
+            result.failedFeeds = enforced.failed
+            result.feedsNotSaved = result.feedsNotSaved || enforced.saveFailed
+            break
+        }
         return result
     }
 
@@ -145,13 +187,13 @@ final class BlocklistManager: @unchecked Sendable {
     }
 
     @discardableResult
-    private func refresh(domains: Bool, feeds: Bool) async -> (domains: DomainRefreshResult?, feedsRead: Bool, feedsSaved: Bool) {
+    private func refresh(domains: Bool, feeds: Bool) async -> (domains: DomainRefreshResult?, failedFeeds: [FailedFeed], overtakenFeedGeneration: Int?, feedsSaved: Bool) {
         queue.sync {
             if domains { domainSchedule.running = true }
             if feeds { feedSchedule.running = true }
         }
         async let domainResult: DomainRefreshResult? = domains ? refresh() : nil
-        async let feedDownload: (published: Bool, allRead: Bool, saved: Bool)? = feeds ? downloadIPFeeds() : nil
+        async let feedDownload: (published: Bool, generation: Int, failed: [FailedFeed], saved: Bool)? = feeds ? downloadIPFeeds() : nil
         let (domainDone, feedsDone) = await (domainResult, feedDownload)
         let finished = clock()
         queue.sync {
@@ -163,8 +205,13 @@ final class BlocklistManager: @unchecked Sendable {
             // applyIPEntries; one a toggle overtook leaves that to the newer one.
             if feeds { feedSchedule.running = false }
         }
-        return (domainDone, feedsDone?.allRead ?? true, feedsDone?.saved ?? true)
+        let overtaken = feedsDone.flatMap { $0.published ? nil : $0.generation }
+        return (domainDone, feedsDone?.failed ?? [], overtaken, feedsDone?.saved ?? true)
     }
+
+    /// An enabled address feed whose download failed in a refresh (#497).
+    /// Shared with the app, like the rest of the refresh result (#505).
+    typealias FailedFeed = FailedAddressFeed
 
     /// What one download round did. A list whose source could not be read,
     /// or whose download could not be saved, is named here, so a caller never
@@ -506,9 +553,10 @@ final class BlocklistManager: @unchecked Sendable {
     }
 
     /// The feed download itself. Besides whether its result was published, it
-    /// says whether every enabled feed could be read, which the download
-    /// schedule backs off on (#491) even when a toggle overtook it.
-    private func downloadIPFeeds() async -> (published: Bool, allRead: Bool, saved: Bool) {
+    /// names every enabled feed that could not be read, for the refresh's
+    /// answer (#497); the download schedule backs off on any of them (#491)
+    /// even when a toggle overtook it.
+    private func downloadIPFeeds() async -> (published: Bool, generation: Int, failed: [FailedFeed], saved: Bool) {
         _ = ipFeeds()
         let (generation, snapshot, lastGood): (Int, [IPBlocklistFeed], [UUID: (url: String, entries: [String])]) = queue.sync {
             ipRefreshGeneration += 1
@@ -517,11 +565,11 @@ final class BlocklistManager: @unchecked Sendable {
         var feeds = snapshot
         let enabled = feeds.enumerated().filter { $0.element.enabled }
         guard !enabled.isEmpty else {
-            let applied = applyIPEntries([], to: feeds, lastGood: [:], generation: generation, allRead: true)
-            return (applied.published, true, applied.saved)
+            let applied = applyIPEntries([], to: feeds, lastGood: [:], generation: generation, failed: [])
+            return (applied.published, generation, [], applied.saved)
         }
 
-        var allRead = true
+        var failed: [FailedFeed] = []
         var bodies: [Int: IPFeedFetchResult] = [:]
         await withTaskGroup(of: (Int, IPFeedFetchResult).self) { group in
             for (index, feed) in enabled {
@@ -559,18 +607,18 @@ final class BlocklistManager: @unchecked Sendable {
                         : IPFeedFailure.rangeLimitReachedPartway.helperText
                 }
             case .some(.failure(let reason)):
-                allRead = false
                 keepLastDownload(of: feed, at: index, reason: reason, lastGood: lastGood,
                                  into: &entries, feeds: &feeds, kept: &keptGood)
+                failed.append(FailedFeed(name: feed.name, keptLastDownload: feeds[index].keptLastDownload == true))
             case .none:
-                allRead = false
                 keepLastDownload(of: feed, at: index, reason: IPFeedFailure.notRead.helperText, lastGood: lastGood,
                                  into: &entries, feeds: &feeds, kept: &keptGood)
+                failed.append(FailedFeed(name: feed.name, keptLastDownload: feeds[index].keptLastDownload == true))
             }
         }
 
-        let applied = applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, allRead: allRead)
-        return (applied.published, allRead, applied.saved)
+        let applied = applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, failed: failed)
+        return (applied.published, generation, failed, applied.saved)
     }
 
     /// A feed whose download failed. With a good download at the same
@@ -658,7 +706,7 @@ final class BlocklistManager: @unchecked Sendable {
 
     private func applyIPEntries(_ entries: [String], to feeds: [IPBlocklistFeed],
                                 lastGood: [UUID: (url: String, entries: [String])],
-                                generation: Int, allRead: Bool) -> (published: Bool, saved: Bool) {
+                                generation: Int, failed: [FailedFeed]) -> (published: Bool, saved: Bool) {
         let set = IPBlocklistSet(entries: entries)
         let finished = clock()
         ipPublishLock.lock()
@@ -677,17 +725,19 @@ final class BlocklistManager: @unchecked Sendable {
             ipFeedsCache = feeds
             ipLastGoodDownload = lastGood
             ipPublishedGeneration = generation
+            ipPublishedFailedFeeds = failed
             return (feeds, copiesToSave)
         }
         guard let published else { return (false, true) }
         let saved = storeIPFeeds(published.feeds)
+        queue.sync { if ipPublishedGeneration == generation { ipPublishedFeedsSaveFailed = !saved } }
         // The schedule follows the result that is enforced, whichever path
         // downloaded it: a toggle's download that failed brings the retry
         // forward to an hour, and an older clean download dropped above
         // cannot push it back out to a day (#491). It is recorded once the
         // save is known, so feed settings that could not be saved are retried
         // after an hour like a failed download (#628).
-        queue.sync { feedSchedule.record(at: finished, succeeded: allRead && saved) }
+        queue.sync { feedSchedule.record(at: finished, succeeded: failed.isEmpty && saved) }
         saveIPFeedCopies(published.copiesToSave, of: published.feeds, from: lastGood)
         onIPBlocklistUpdate?(set, published.feeds)
         // Released once pf has the set, so a waiting toggle answers with what

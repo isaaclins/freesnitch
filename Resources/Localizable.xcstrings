@@ -12,6 +12,50 @@
         }
       }
     },
+    "Could not download the address feed %@. It blocks nothing until it downloads." : {
+      "comment" : "The value is one address feed name.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить источник адресов %@. Он ничего не блокирует, пока не загрузится."
+          }
+        }
+      }
+    },
+    "Could not download the address feed %@. It still blocks the addresses from its last download." : {
+      "comment" : "The value is one address feed name.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить источник адресов %@. Он по-прежнему блокирует адреса из последней загрузки."
+          }
+        }
+      }
+    },
+    "Could not download the address feeds %@. They block nothing until they download." : {
+      "comment" : "The value is several address feed names.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить источники адресов %@. Они ничего не блокируют, пока не загрузятся."
+          }
+        }
+      }
+    },
+    "Could not download the address feeds %@. They still block the addresses from their last download." : {
+      "comment" : "The value is several address feed names.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить источники адресов %@. Они по-прежнему блокируют адреса из последней загрузки."
+          }
+        }
+      }
+    },
     "Downloaded %@ but could not save it." : {
       "comment" : "The value is one blocklist name.",
       "localizations" : {
@@ -15758,6 +15802,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не начато"
+          }
+        }
+      }
+    },
+    "The DNS proxy is not fully running, so some lookups aren't filtered. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси работает не полностью, поэтому часть запросов не фильтруется. Выключите и снова включите этот переключатель, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "On, but the DNS proxy is not fully running. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено, но DNS-прокси работает не полностью. Выключите и снова включите, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "%@ on %@ failed: %@" : {
+      "comment" : "A DNS proxy listener that failed: transport (UDP or TCP), loopback address, the system's reason",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ на %@ не работает: %@"
+          }
+        }
+      }
+    },
+    "Not fully running" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работает не полностью"
+          }
+        }
+      }
+    },
+    "Partly" : {
+      "comment" : "Whether this Mac uses the DNS proxy, while one of its listeners failed",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Частично"
+          }
+        }
+      }
+    },
+    "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-сервер этого Mac — FreeSnitch, но DNS-прокси работает не полностью, поэтому часть запросов может не выполняться или не фильтроваться. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+          }
+        }
+      }
+    },
+    "The DNS proxy is not fully running. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси работает не полностью. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+          }
+        }
+      }
+    },
+    "The DNS proxy is not running, so lookups aren't filtered. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси не работает, поэтому запросы не фильтруются. Выключите и снова включите этот переключатель, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "On, but the DNS proxy is not running. Turn this off and on again to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено, но DNS-прокси не работает. Выключите и снова включите, чтобы перезапустить его."
+          }
+        }
+      }
+    },
+    "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В качестве DNS-сервера этого Mac указан сам Mac, но DNS-прокси FreeSnitch не работает. Если там не отвечает другое DNS-приложение, имена не будут разрешаться. Чтобы перезапустить прокси, выключите и снова включите применение правил в разделе «Основные» или верните прежний DNS-сервер в Системных настройках > Сеть."
+          }
+        }
+      }
+    },
+    "The DNS proxy is not running. Turn enforcement off and on again in General to restart it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-прокси не работает. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
           }
         }
       }

@@ -1186,9 +1186,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     func refreshBlocklists(reply: @escaping (Bool, String?) -> Void) {
         Task {
-            // A list that could not be downloaded keeps blocking what was
-            // saved for it, but the caller hears about it instead of a plain
-            // success (#252).
+            // A list or address feed that could not be downloaded keeps
+            // blocking what was saved for it (a feed that never downloaded
+            // blocks nothing), but the caller hears which one failed instead
+            // of a plain success (#252, #497).
             let result = await self.blocklists.refreshAll()
             reply(result.isComplete, result.failureMessage)
         }

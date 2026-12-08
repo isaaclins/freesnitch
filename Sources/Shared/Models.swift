@@ -133,6 +133,10 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
     /// so it can only ever make a deny rule match: claiming another app's id
     /// can get a binary blocked, never let through.
     public var claimedBundleId: String?
+    /// The socket's own address, as `NetMonitor.normalizedAddress` spells
+    /// it. Nil when the source does not know it (the network extension, rows
+    /// saved before #469). Two sockets of one process can differ only here.
+    public var localAddress: String?
     public var localPort: Int
     public var remoteHost: String
     public var remoteIP: String
@@ -165,6 +169,7 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
         processBundleId: String? = nil,
         processTeamId: String? = nil,
         claimedBundleId: String? = nil,
+        localAddress: String? = nil,
         localPort: Int = 0,
         remoteHost: String = "",
         remoteIP: String = "",
@@ -189,6 +194,7 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
         self.processBundleId = processBundleId
         self.processTeamId = processTeamId
         self.claimedBundleId = claimedBundleId
+        self.localAddress = localAddress
         self.localPort = localPort
         self.remoteHost = remoteHost
         self.remoteIP = remoteIP
@@ -212,20 +218,27 @@ extension Connection {
     /// One row per socket: the latest. The helper saves every open connection
     /// again on each poll, under a new id and with the bytes that socket had
     /// moved by then, so summing saved rows counted one socket once per poll
-    /// (#466). Order follows the first row seen for each socket.
+    /// (#466). Two sockets that differ only in their local address stay two
+    /// (#469). Order follows the first row seen for each socket.
     public static func latestPerSocket(_ connections: [Connection]) -> [Connection] {
         struct Key: Hashable {
             let pid: Int32
+            let localAddress: String?
             let localPort: Int
             let remoteIP: String
             let remotePort: Int
             let protocolName: String
             let direction: RuleDirection
+            var withoutLocalAddress: Key {
+                Key(pid: pid, localAddress: nil, localPort: localPort, remoteIP: remoteIP,
+                    remotePort: remotePort, protocolName: protocolName, direction: direction)
+            }
         }
         var order: [Key] = []
         var latest: [Key: Connection] = [:]
         for connection in connections {
-            let key = Key(pid: connection.pid, localPort: connection.localPort, remoteIP: connection.remoteIP,
+            let key = Key(pid: connection.pid, localAddress: connection.localAddress,
+                          localPort: connection.localPort, remoteIP: connection.remoteIP,
                           remotePort: connection.remotePort, protocolName: connection.protocolName,
                           direction: connection.direction)
             guard let kept = latest[key] else {
@@ -238,7 +251,13 @@ extension Connection {
                 : connection.bytesIn + connection.bytesOut > kept.bytesIn + kept.bytesOut
             if newer { latest[key] = connection }
         }
-        return order.compactMap { latest[$0] }
+        // A row saved before #469 has no local address. When the same socket
+        // also has rows with one (it stayed open across the update), the old
+        // row is an earlier snapshot of it, not another socket.
+        let addressed = Set(order.compactMap { $0.localAddress == nil ? nil : $0.withoutLocalAddress })
+        return order
+            .filter { $0.localAddress != nil || !addressed.contains($0.withoutLocalAddress) }
+            .compactMap { latest[$0] }
     }
 }
 
@@ -488,6 +507,17 @@ public struct HelperStatus: Codable, Sendable {
     /// The GUI shows that, but must not save it as the user's choice: the next
     /// reconnect would then turn enforcement on for real (#510).
     public var enforcementIsOnlyLeftover: Bool { pfctlActive && pfctlLeftover == true && !dnsProxyActive }
+    /// The 127.0.0.1 listeners that failed while pf still holds this
+    /// helper's rules, so enforcement reads as on but the DNS proxy is not
+    /// fully running (#500). A failed `127.0.0.1` listener is the only thing
+    /// that leaves the proxy not running with failures listed: a proxy that
+    /// was stopped on purpose starts a new generation with none. Empty when
+    /// pf is not loaded, when it only holds rules left over from an earlier
+    /// helper (#510), or from helpers that predate the list.
+    public var dnsProxyLostListeners: [DNSListenerFailure] {
+        guard pfctlActive, pfctlLeftover != true, !dnsProxyActive else { return [] }
+        return dnsProxyFailedListeners ?? []
+    }
     /// Whether the running pf ruleset sends packets through FreeSnitch's
     /// anchor. False when the anchor holds the rules but pf only attaches it
     /// after the next restart (#485). Nil while enforcement is off, when it

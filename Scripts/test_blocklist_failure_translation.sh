@@ -108,6 +108,23 @@ let wire = try! FreeSnitchWireCodec.encode(outcome)
 expect((try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: wire)) == outcome, "the outcome must survive the trip to the app")
 print("  refresh: \(refreshRU)")
 
+// Address feeds that failed in the same refresh (#497) read in Russian too,
+// split by whether they still block their last download.
+let feedsDown = BlocklistRefreshOutcome(failedLists: [], failedFeeds: [
+    FailedAddressFeed(name: "Spamhaus DROP", keptLastDownload: true),
+    FailedAddressFeed(name: "FireHOL Level 1", keptLastDownload: false),
+    FailedAddressFeed(name: "Emerging Threats", keptLastDownload: false),
+])
+expect(!feedsDown.isComplete, "a refresh with failed feeds is not complete")
+expect(feedsDown.failureMessage == "Could not download the address feed Spamhaus DROP. It still blocks the addresses from its last download. Could not download the address feeds Emerging Threats, FireHOL Level 1. They block nothing until they download.",
+       "the English feed sentences changed: \(feedsDown.failureMessage ?? "nil")")
+let feedsRU = feedsDown.localizedFailureMessage ?? ""
+let feedNames = ["Spamhaus DROP", "FireHOL Level 1", "Emerging Threats"]
+for name in feedNames { expect(feedsRU.contains(name), "the Russian feed sentences lost \(name): \(feedsRU)") }
+expect(englishWords(in: feedNames.reduce(feedsRU) { $0.replacingOccurrences(of: $1, with: "") }).isEmpty,
+       "the feed sentences still mix in English: \(feedsRU)")
+print("  feeds: \(feedsRU)")
+
 // The flag the app asks by: an older helper's status has no such key.
 let olderStatus = try! FreeSnitchWireCodec.encode(HelperStatus(version: "1.5.0", running: true, pfctlActive: false, dnsProxyActive: false, dnsProxyPort: 0, activeRules: 0, blockedToday: 0))
 expect(!(String(data: olderStatus, encoding: .utf8) ?? "").contains("answersRefreshOutcome"), "an older status must not carry the flag")

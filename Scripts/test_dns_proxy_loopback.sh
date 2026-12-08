@@ -159,9 +159,58 @@ func sendUDP(_ host: NWEndpoint.Host, _ port: NWEndpoint.Port) {
     conn.cancel()
 }
 
+/// Squats `proto` on host:port without address reuse; nil if it can't.
+func squat(_ proto: String, _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> NWListener? {
+    let params: NWParameters = proto == "udp" ? .udp : .tcp
+    params.requiredLocalEndpoint = .hostPort(host: host, port: port)
+    guard let l = try? NWListener(using: params) else { return nil }
+    let ready = DispatchSemaphore(value: 0)
+    l.newConnectionHandler = { $0.cancel() }
+    l.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+    l.start(queue: DispatchQueue(label: "squat"))
+    guard ready.wait(timeout: .now() + 5) == .success else { l.cancel(); return nil }
+    return l
+}
+/// Cancels `l` and waits until it has let go of its port.
+func release(_ l: NWListener) -> Bool {
+    let gone = DispatchSemaphore(value: 0)
+    l.stateUpdateHandler = { if case .cancelled = $0 { gone.signal() } }
+    l.cancel()
+    return gone.wait(timeout: .now() + 5) == .success
+}
+/// True when nothing holds `proto` on host:port anymore: a squatter
+/// without address reuse can bind it. A cancelled listener lets go of
+/// its socket on its own queue, so a quick failure is tried again
+/// for up to 3 s; a squat that hangs uses its own 5 s timeout once.
+func isFree(_ proto: String, _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> Bool {
+    let deadline = DispatchTime.now() + 3
+    repeat {
+        if let l = squat(proto, host, port) { _ = release(l); return true }
+        Thread.sleep(forTimeInterval: 0.05)
+    } while DispatchTime.now() < deadline
+    return false
+}
+/// True when udp and tcp on every loopback address can bind `port`.
+func allFree(_ port: NWEndpoint.Port) -> Bool {
+    DNSProxy.loopbackHosts.allSatisfy { host in ["udp", "tcp"].allSatisfy { isFree($0, host, port) } }
+}
+
+/// A random high port that nothing on this Mac holds on any loopback address,
+/// for udp or tcp. A random port alone collides now and then with a socket of
+/// something else on a busy Mac, which would look like a failed bind or start
+/// (#506). Each candidate is squatted once per address and transport and let
+/// go again. If 50 candidates in a row are taken, the run stops and says so
+/// instead of testing on a port it could not check.
 func freePort() -> NWEndpoint.Port {
-    // A random high port; collisions only make a bind fail, which the harness reports.
-    NWEndpoint.Port(rawValue: UInt16.random(in: 40000...60000))!
+    for _ in 0..<50 {
+        let port = NWEndpoint.Port(rawValue: UInt16.random(in: 40000...60000))!
+        let free = DNSProxy.loopbackHosts.allSatisfy { host in
+            ["udp", "tcp"].allSatisfy { proto in squat(proto, host, port).map(release) ?? false }
+        }
+        if free { return port }
+    }
+    print("  FAIL no port in 40000-60000 was free for udp and tcp on every loopback address after 50 tries")
+    exit(1)
 }
 
 @main
@@ -337,25 +386,6 @@ struct Main {
         }
 
         print("a real proxy started on a taken port (#490)")
-        /// Squats `proto` on host:port without address reuse; nil if it can't.
-        func squat(_ proto: String, _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> NWListener? {
-            let params: NWParameters = proto == "udp" ? .udp : .tcp
-            params.requiredLocalEndpoint = .hostPort(host: host, port: port)
-            guard let l = try? NWListener(using: params) else { return nil }
-            let ready = DispatchSemaphore(value: 0)
-            l.newConnectionHandler = { $0.cancel() }
-            l.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-            l.start(queue: DispatchQueue(label: "squat"))
-            guard ready.wait(timeout: .now() + 5) == .success else { l.cancel(); return nil }
-            return l
-        }
-        /// Cancels `l` and waits until it has let go of its port.
-        func release(_ l: NWListener) -> Bool {
-            let gone = DispatchSemaphore(value: 0)
-            l.stateUpdateHandler = { if case .cancelled = $0 { gone.signal() } }
-            l.cancel()
-            return gone.wait(timeout: .now() + 5) == .success
-        }
         /// True once `proxy.running` equals `want` within `seconds`.
         func settles(_ proxy: DNSProxy, to want: Bool, within seconds: Double) -> Bool {
             let deadline = DispatchTime.now() + seconds
@@ -431,28 +461,9 @@ struct Main {
         } catch { checks.expect(false, "status round trip: \(error)") }
 
         print("overlapping start and stop calls (#501)")
-        /// True when nothing holds `proto` on host:port anymore: a squatter
-        /// without address reuse can bind it. A cancelled listener lets go of
-        /// its socket on its own queue, so a quick failure is tried again
-        /// for up to 3 s; a squat that hangs uses its own 5 s timeout once.
-        func isFree(_ proto: String, _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> Bool {
-            let deadline = DispatchTime.now() + 3
-            repeat {
-                if let l = squat(proto, host, port) { _ = release(l); return true }
-                Thread.sleep(forTimeInterval: 0.05)
-            } while DispatchTime.now() < deadline
-            return false
-        }
-        func allFree(_ port: NWEndpoint.Port) -> Bool {
-            DNSProxy.loopbackHosts.allSatisfy { host in ["udp", "tcp"].allSatisfy { isFree($0, host, port) } }
-        }
         let callers = 32
         for round in 1...5 {
-            // A random port can collide with a socket of something else on
-            // this Mac, which would look like a failed start. Take one that
-            // is free on every address first.
-            var racePort = freePort()
-            for _ in 0..<20 where !allFree(racePort) { racePort = freePort() }
+            let racePort = freePort()
             let proxy = DNSProxy()
             // Every caller starts at the same moment on its own queue.
             let gate = DispatchGroup(); gate.enter()

@@ -105,6 +105,20 @@ public enum IPFeedFailure: Equatable, Sendable {
     }
 }
 
+/// An enabled address feed whose download failed in a refresh (#497).
+public struct FailedAddressFeed: Codable, Sendable, Equatable {
+    public var name: String
+    /// Whether it still blocks the addresses of its last good download.
+    /// One that never downloaded, or whose address changed, blocks
+    /// nothing until it downloads (fail open).
+    public var keptLastDownload: Bool
+
+    public init(name: String, keptLastDownload: Bool) {
+        self.name = name
+        self.keptLastDownload = keptLastDownload
+    }
+}
+
 /// What one domain list download round left undone: the lists that could not
 /// be downloaded or saved, and whether the address feed settings were saved.
 /// The helper sends it encoded to an app that asks for it, and as English text
@@ -117,20 +131,24 @@ public struct BlocklistRefreshOutcome: Codable, Sendable, Equatable {
     /// (#278). Nothing of that download blocks: the saved copy, count and
     /// time stay as they were, and that saved copy is what blocks.
     public var unsavedLists: [String]
+    /// Enabled address feeds whose download failed (#497).
+    public var failedFeeds: [FailedAddressFeed]
     /// The address feeds' settings (switches, counts, update times) could
     /// not be saved (#628). What is enforced now is right, but after a
     /// restart the feeds come back as they were last saved.
     public var feedsNotSaved: Bool
 
-    public init(failedLists: [String], unsavedLists: [String] = [], feedsNotSaved: Bool = false) {
+    public init(failedLists: [String], unsavedLists: [String] = [], failedFeeds: [FailedAddressFeed] = [],
+                feedsNotSaved: Bool = false) {
         self.failedLists = failedLists
         self.unsavedLists = unsavedLists
+        self.failedFeeds = failedFeeds
         self.feedsNotSaved = feedsNotSaved
     }
 
-    public var isComplete: Bool { failedLists.isEmpty && unsavedLists.isEmpty && !feedsNotSaved }
+    public var isComplete: Bool { failedLists.isEmpty && unsavedLists.isEmpty && failedFeeds.isEmpty && !feedsNotSaved }
 
-    /// One or two English sentences for the command-line tool and older apps,
+    /// A few short English sentences for the command-line tool and older apps,
     /// or nil when every enabled list downloaded and was saved.
     public var failureMessage: String? {
         guard !isComplete else { return nil }
@@ -149,6 +167,22 @@ public struct BlocklistRefreshOutcome: Codable, Sendable, Equatable {
             parts.append(count == 1
                 ? "Its last saved entries are still blocked."
                 : "Their last saved entries are still blocked.")
+        }
+        // One sentence for the feeds that still block their last download
+        // and one for those that block nothing, so the user can tell which
+        // addresses are still covered.
+        let (kept, empty) = Self.feedNames(failedFeeds)
+        if !kept.isEmpty {
+            let names = kept.joined(separator: ", ")
+            parts.append(kept.count == 1
+                ? "Could not download the address feed \(names). It still blocks the addresses from its last download."
+                : "Could not download the address feeds \(names). They still block the addresses from their last download.")
+        }
+        if !empty.isEmpty {
+            let names = empty.joined(separator: ", ")
+            parts.append(empty.count == 1
+                ? "Could not download the address feed \(names). It blocks nothing until it downloads."
+                : "Could not download the address feeds \(names). They block nothing until they download.")
         }
         if feedsNotSaved {
             parts.append("The address feed settings could not be saved, so after a restart the feeds come back as they were last saved.")
@@ -180,9 +214,33 @@ public struct BlocklistRefreshOutcome: Codable, Sendable, Equatable {
                 ? String(localized: "Its last saved entries are still blocked.")
                 : String(localized: "Their last saved entries are still blocked."))
         }
+        let (kept, empty) = Self.feedNames(failedFeeds)
+        if !kept.isEmpty {
+            let names = list(kept)
+            parts.append(kept.count == 1
+                ? String(localized: "Could not download the address feed \(names). It still blocks the addresses from its last download.",
+                         comment: "The value is one address feed name.")
+                : String(localized: "Could not download the address feeds \(names). They still block the addresses from their last download.",
+                         comment: "The value is several address feed names."))
+        }
+        if !empty.isEmpty {
+            let names = list(empty)
+            parts.append(empty.count == 1
+                ? String(localized: "Could not download the address feed \(names). It blocks nothing until it downloads.",
+                         comment: "The value is one address feed name.")
+                : String(localized: "Could not download the address feeds \(names). They block nothing until they download.",
+                         comment: "The value is several address feed names."))
+        }
         if feedsNotSaved {
             parts.append(String(localized: "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved."))
         }
         return parts.joined(separator: " ")
+    }
+
+    /// Failed feed names, sorted: those still blocking their last download,
+    /// then those blocking nothing.
+    private static func feedNames(_ feeds: [FailedAddressFeed]) -> (kept: [String], empty: [String]) {
+        (feeds.filter(\.keptLastDownload).map(\.name).sorted(),
+         feeds.filter { !$0.keptLastDownload }.map(\.name).sorted())
     }
 }
