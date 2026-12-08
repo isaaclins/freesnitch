@@ -17,6 +17,9 @@
 #     failure is logged: the failure this fixes, replayed
 #   - with the extension's entitlements, all three resolve to their signed
 #     ids, and the kernel's code hash is readable for each
+# The real extension runs as root. When passwordless sudo works (it does on
+# GitHub's macOS runners), both checks run a second time as root; without it
+# the root pass is skipped and said so.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +52,7 @@ func bytes(_ hex: String) -> Data {
 // Arguments: pairs of <executable path> <audit token as hex>.
 let sandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
 print("sandboxed \(sandboxed)")
+print("uid \(getuid())")
 var i = 1
 while i + 1 < CommandLine.arguments.count {
     let path = CommandLine.arguments[i]
@@ -143,8 +147,9 @@ cp -R "$SYSTEM" "$HOMECOPY/Calculator.app"
 cp -R "$SYSTEM" "$TMP/apps/Calculator.app"
 TARGETS=(/Applications/Safari.app/Contents/MacOS/Safari "$HOMECOPY/Calculator.app/Contents/MacOS/Calculator" "$TMP/apps/Calculator.app/Contents/MacOS/Calculator")
 
-run() {  # run <tool name>: prints the tool's report, its log in $TMP/<name>.err
-  "$TMP/launcher" "$TMP/$1.app/Contents/MacOS/tool" "${TARGETS[@]}" 2>"$TMP/$1.err"
+run() {  # run <tool name> [command prefix...]: prints the tool's report, its log in $TMP/<name>.err
+  local name="$1"; shift
+  "$@" "$TMP/launcher" "$TMP/$name.app/Contents/MacOS/tool" "${TARGETS[@]}" 2>"$TMP/$name.err"
 }
 
 if ! plain="$(run plain)" || ! grep -qx 'sandboxed true' <<<"$plain"; then
@@ -154,25 +159,43 @@ if ! plain="$(run plain)" || ! grep -qx 'sandboxed true' <<<"$plain"; then
   printf 'SKIP: this shell cannot start sandboxed processes; run it from a login session\n'
   exit 0
 fi
-extension="$(run extension)"
-printf 'sandbox alone:\n%s\nwith the extension entitlements:\n%s\n' "$plain" "$extension"
-
 expect() {  # expect <report> <path> <field=value>
-  grep -F "$2"$'\t' <<<"$1" | grep -Fq "$3" || fail "$2: expected $3"
+  grep -F "$2"$'\t' <<<"$1" | grep -Fq "$3" || fail "$WHO: $2: expected $3"
 }
 calc=com.apple.calculator/apple
-# The failure this fixes: the sandbox alone refuses the copies, and says so.
-expect "$plain" "${TARGETS[0]}" "id=com.apple.Safari/apple"
-expect "$plain" "${TARGETS[1]}" "id=unavailable"
-expect "$plain" "${TARGETS[2]}" "id=unavailable"
-grep -q 'could not read a code signature to verify a bundle id' "$TMP/plain.err" || \
-  fail "a refused signature check was not logged"
-# With the extension's entitlements every copy resolves.
-grep -qx 'sandboxed true' <<<"$extension" || fail "the tool with the extension entitlements did not run sandboxed"
-expect "$extension" "${TARGETS[0]}" "id=com.apple.Safari/apple"
-for t in "${TARGETS[@]:1}"; do expect "$extension" "$t" "id=$calc"; done
-for t in "${TARGETS[@]}"; do expect "$extension" "$t" "hash=ok"; done
-if grep -q 'could not read a code signature' "$TMP/extension.err"; then
-  cat "$TMP/extension.err"; fail "the extension still logs a refused signature check"
+check() {  # check <plain report> <extension report>: both runs as expected
+  local plain="$1" extension="$2"
+  printf '%s, sandbox alone:\n%s\n%s, with the extension entitlements:\n%s\n' "$WHO" "$plain" "$WHO" "$extension"
+  # The failure this fixes: the sandbox alone refuses the copies, and says so.
+  expect "$plain" "${TARGETS[0]}" "id=com.apple.Safari/apple"
+  expect "$plain" "${TARGETS[1]}" "id=unavailable"
+  expect "$plain" "${TARGETS[2]}" "id=unavailable"
+  grep -q 'could not read a code signature to verify a bundle id' "$TMP/plain.err" || \
+    fail "$WHO: a refused signature check was not logged"
+  # With the extension's entitlements every copy resolves.
+  grep -qx 'sandboxed true' <<<"$extension" || fail "$WHO: the tool with the extension entitlements did not run sandboxed"
+  expect "$extension" "${TARGETS[0]}" "id=com.apple.Safari/apple"
+  for t in "${TARGETS[@]:1}"; do expect "$extension" "$t" "id=$calc"; done
+  for t in "${TARGETS[@]}"; do expect "$extension" "$t" "hash=ok"; done
+  if grep -q 'could not read a code signature' "$TMP/extension.err"; then
+    cat "$TMP/extension.err"; fail "$WHO: the extension still logs a refused signature check"
+  fi
+}
+
+WHO="as $(id -un)"
+check "$plain" "$(run extension)"
+
+# The extension itself runs as root.
+if sudo -n true 2>/dev/null; then
+  WHO="as root"
+  plain="$(run plain sudo -n)" || { printf '%s\n' "$plain"; cat "$TMP/plain.err"; fail "as root: the sandboxed tool did not run"; }
+  grep -qx 'sandboxed true' <<<"$plain" || { printf '%s\n' "$plain"; cat "$TMP/plain.err"; fail "as root: the tool did not run sandboxed"; }
+  grep -qx 'uid 0' <<<"$plain" || fail "as root: the tool did not run as root"
+  extension="$(run extension sudo -n)"
+  grep -qx 'uid 0' <<<"$extension" || fail "as root: the tool with the extension entitlements did not run as root"
+  check "$plain" "$extension"
+  printf 'PASS: the sandboxed extension reads signatures outside the system folders, as %s and as root\n' "$(id -un)"
+else
+  printf 'SKIP (root): no passwordless sudo, so only the %s run was checked\n' "$(id -un)"
+  printf 'PASS: the sandboxed extension reads signatures outside the system folders\n'
 fi
-printf 'PASS: the sandboxed extension reads signatures outside the system folders\n'
