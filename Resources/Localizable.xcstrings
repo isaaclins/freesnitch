@@ -1,6 +1,39 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Could not download %@." : {
+      "comment" : "The value is one or more blocklist names.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить %@."
+          }
+        }
+      }
+    },
+    "Downloaded %@ but could not save it." : {
+      "comment" : "The value is one blocklist name.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Список %@ загружен, но сохранить его не удалось."
+          }
+        }
+      }
+    },
+    "Downloaded %@ but could not save them." : {
+      "comment" : "The value is several blocklist names.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Списки %@ загружены, но сохранить их не удалось."
+          }
+        }
+      }
+    },
     "FreeSnitch can't tell which builds these are" : {
       "localizations" : {
         "ru" : {
@@ -7196,6 +7229,16 @@
         }
       }
     },
+    "Its last saved entries are still blocked." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Его последние сохранённые записи по-прежнему блокируются."
+          }
+        }
+      }
+    },
     "Its rules, blocklist choices and network bindings move with the name." : {
       "localizations" : {
         "ru" : {
@@ -7302,6 +7345,82 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Открывать FreeSnitch при входе"
+          }
+        }
+      }
+    },
+    "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сохранить настройки источников адресов, поэтому после перезапуска источники вернутся к последнему сохранённому состоянию."
+          }
+        }
+      }
+    },
+    "the address limit was reached partway through this feed" : {
+      "comment" : "Why only part of an address feed was loaded; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "лимит адресов был достигнут посреди этого источника"
+          }
+        }
+      }
+    },
+    "the download did not finish" : {
+      "comment" : "Why an address feed failed; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "загрузка не завершилась"
+          }
+        }
+      }
+    },
+    "the feed address does not start with https://" : {
+      "comment" : "Why an address feed failed; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "адрес источника не начинается с https://"
+          }
+        }
+      }
+    },
+    "the feed is larger than the %@ limit" : {
+      "comment" : "Why an address feed failed; follows a colon. The value is a size such as 33.6 MB.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "источник больше допустимых %@"
+          }
+        }
+      }
+    },
+    "the feed is not plain text in UTF-8" : {
+      "comment" : "Why an address feed failed; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "источник не является текстом в UTF-8"
+          }
+        }
+      }
+    },
+    "the feeds above it already fill the address limit" : {
+      "comment" : "Why an address feed was not loaded; follows a colon.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "источники выше уже заполнили лимит адресов"
           }
         }
       }
@@ -8264,12 +8383,33 @@
         }
       }
     },
+    "the server answered with HTTP error %lld" : {
+      "comment" : "Why an address feed failed; follows a colon. The number is an HTTP status code such as 404.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "сервер ответил ошибкой HTTP %lld"
+          }
+        }
+      }
+    },
     "The traffic monitor isn't collecting app data" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Монитор трафика не собирает данные приложений"
+          }
+        }
+      }
+    },
+    "Their last saved entries are still blocked." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Их последние сохранённые записи по-прежнему блокируются."
           }
         }
       }

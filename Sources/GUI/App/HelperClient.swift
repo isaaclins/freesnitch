@@ -1086,6 +1086,20 @@ final class HelperClient: NSObject, ObservableObject {
             completion(false, String(localized: "The FreeSnitch helper is not connected."))
             return
         }
+        // A helper that knows #505 says which lists failed, so the message is
+        // built here in the app's language; an older one only has English.
+        if let outcome = proxy.refreshBlocklistsOutcome {
+            outcome { data, message in
+                Task { @MainActor in
+                    guard let result = try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: data) else {
+                        completion(false, message ?? String(localized: "The helper did not say why the download failed."))
+                        return
+                    }
+                    completion(result.isComplete, result.localizedFailureMessage)
+                }
+            }
+            return
+        }
         proxy.refreshBlocklists { ok, message in
             Task { @MainActor in completion(ok, message) }
         }

@@ -1193,6 +1193,19 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
+    func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void) {
+        Task {
+            let result = await self.blocklists.refreshAll()
+            do {
+                reply(try FreeSnitchWireCodec.encode(result), nil)
+            } catch {
+                // The refresh itself ran; only its answer could not be put
+                // into words the app reads, so it gets the English ones.
+                reply(Data(), result.failureMessage ?? "The refresh result could not be encoded: \(error.localizedDescription)")
+            }
+        }
+    }
+
     /// The address feeds as the user should see them. Whether they block
     /// anything depends on the pf anchor actually being loaded, so that is what
     /// the report is told, not the preference (#22, #209).

@@ -168,48 +168,9 @@ final class BlocklistManager: @unchecked Sendable {
 
     /// What one download round did. A list whose source could not be read,
     /// or whose download could not be saved, is named here, so a caller never
-    /// reports a partial refresh as done.
-    struct DomainRefreshResult: Sendable, Equatable {
-        /// Enabled lists whose download failed. Their last saved entries are
-        /// still what blocks for them.
-        var failedLists: [String]
-        /// Enabled lists that downloaded but whose names could not be saved
-        /// (#278). Nothing of that download blocks: the saved copy, count and
-        /// time stay as they were, and that saved copy is what blocks.
-        var unsavedLists: [String] = []
-        /// The address feeds' settings (switches, counts, update times) could
-        /// not be saved (#628). What is enforced now is right, but after a
-        /// restart the feeds come back as they were last saved.
-        var feedsNotSaved = false
-
-        var isComplete: Bool { failedLists.isEmpty && unsavedLists.isEmpty && !feedsNotSaved }
-
-        /// One or two sentences for the app and the command-line tool, or nil
-        /// when every enabled list downloaded and was saved.
-        var failureMessage: String? {
-            guard !isComplete else { return nil }
-            var parts: [String] = []
-            if !failedLists.isEmpty {
-                parts.append("Could not download \(failedLists.sorted().joined(separator: ", ")).")
-            }
-            if !unsavedLists.isEmpty {
-                let names = unsavedLists.sorted().joined(separator: ", ")
-                parts.append(unsavedLists.count == 1
-                    ? "Downloaded \(names) but could not save it."
-                    : "Downloaded \(names) but could not save them.")
-            }
-            let count = failedLists.count + unsavedLists.count
-            if count > 0 {
-                parts.append(count == 1
-                    ? "Its last saved entries are still blocked."
-                    : "Their last saved entries are still blocked.")
-            }
-            if feedsNotSaved {
-                parts.append("The address feed settings could not be saved, so after a restart the feeds come back as they were last saved.")
-            }
-            return parts.joined(separator: " ")
-        }
-    }
+    /// reports a partial refresh as done. Shared with the app, which shows it
+    /// in its own language (#505).
+    typealias DomainRefreshResult = BlocklistRefreshOutcome
 
     /// Test seam. When set, domain lists are read through this instead of the
     /// network; `nil` means the download failed.
@@ -594,8 +555,8 @@ final class BlocklistManager: @unchecked Sendable {
                 feeds[index].loadedEntryCount = loaded
                 if built.acceptedEntries.count > remaining {
                     feeds[index].lastError = loaded == 0
-                        ? "combined IP blocklist range limit reached by earlier feeds; this feed was not loaded"
-                        : "combined IP blocklist range limit reached; feed tail was not loaded"
+                        ? IPFeedFailure.rangeLimitReachedBefore.helperText
+                        : IPFeedFailure.rangeLimitReachedPartway.helperText
                 }
             case .some(.failure(let reason)):
                 allRead = false
@@ -603,7 +564,7 @@ final class BlocklistManager: @unchecked Sendable {
                                  into: &entries, feeds: &feeds, kept: &keptGood)
             case .none:
                 allRead = false
-                keepLastDownload(of: feed, at: index, reason: "feed was not read", lastGood: lastGood,
+                keepLastDownload(of: feed, at: index, reason: IPFeedFailure.notRead.helperText, lastGood: lastGood,
                                  into: &entries, feeds: &feeds, kept: &keptGood)
             }
         }
@@ -793,7 +754,7 @@ final class BlocklistManager: @unchecked Sendable {
     private func fetchIPFeed(_ feed: IPBlocklistFeed) async -> IPFeedFetchResult {
         if let ipFeedFetcher { return await ipFeedFetcher(feed) }
         guard let url = URL(string: feed.url), url.scheme == "https" else {
-            return .failure("feed URL is not an https URL")
+            return .failure(IPFeedFailure.notHTTPS.helperText)
         }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("FreeSnitch/0.1", forHTTPHeaderField: "User-Agent")
@@ -804,18 +765,18 @@ final class BlocklistManager: @unchecked Sendable {
             // becomes an unbounded allocation.
             let (bytes, response) = try await URLSession.shared.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                return .failure("HTTP \(http.statusCode)")
+                return .failure(IPFeedFailure.http(status: http.statusCode).helperText)
             }
             var data = Data()
             data.reserveCapacity(min(IPBlocklistLimits.maxFeedBytes, 1 * 1024 * 1024))
             for try await byte in bytes {
                 guard data.count < IPBlocklistLimits.maxFeedBytes else {
-                    return .failure("feed is larger than the \(IPBlocklistLimits.maxFeedBytes) byte limit")
+                    return .failure(IPFeedFailure.tooLarge(byteLimit: IPBlocklistLimits.maxFeedBytes).helperText)
                 }
                 data.append(byte)
             }
             guard let text = String(data: data, encoding: .utf8) else {
-                return .failure("feed body is not UTF-8")
+                return .failure(IPFeedFailure.notUTF8.helperText)
             }
             return .body(text)
         } catch {

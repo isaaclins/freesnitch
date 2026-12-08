@@ -47,6 +47,11 @@ import Foundation
     func enableBlocklist(idString: String, enabled: Bool, reply: @escaping (Bool, String?) -> Void)
     func listBlocklists(reply: @escaping (Data) -> Void)
     func refreshBlocklists(reply: @escaping (Bool, String?) -> Void)
+    /// The same refresh, answered with an encoded `BlocklistRefreshOutcome`
+    /// so the app can say what failed in its own language (#505). Optional so
+    /// an older helper simply does not answer it; the app then falls back to
+    /// `refreshBlocklists` and its English text.
+    @objc optional func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void)
     /// One bounded page of a blocklist's entries, searched in the helper.
     /// Optional so an older helper simply does not answer it rather than
     /// breaking the connection (#79).
