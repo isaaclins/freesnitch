@@ -40,6 +40,8 @@ done
 
 grep -q '\.task(id: model.result.nextIntensityChange)' "$VIEW" \
   || fail "ConnectionMap.swift no longer reclusters when the active-now emphasis runs out"
+grep -q 'refresh(at: max(Date(), fade))' "$VIEW" \
+  || fail "the fade pass can run before the fade and keep the arc bright again"
 grep -q 'timeIntervalSinceNow' "$ENGINE" \
   && fail "MapClustering.swift reads the wall clock inside the pass again; use request.now"
 printf 'connection map active fade verification: PASS: the view reclusters on the reported fade time and the pass uses its own clock\n'

@@ -59,7 +59,10 @@ struct ConnectionMapPane: View {
                 if wait > 0 {
                     do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
                 }
-                refresh()
+                // Never measure before the fade, even if the sleep woke a
+                // hair early or the clock moved back: the same fade time
+                // would come back and the task would not run again.
+                refresh(at: max(Date(), fade))
             }
         }
     }
@@ -270,9 +273,9 @@ struct ConnectionMapPane: View {
         MapClusterEngine.inputFingerprint(connections)
     }
 
-    private func refresh() {
+    private func refresh(at now: Date = Date()) {
         model.submit(connections: connections,
-                     request: MapClusterRequest(tier: tier, home: home.point, now: Date()))
+                     request: MapClusterRequest(tier: tier, home: home.point, now: now))
         onSummaryChange?(Self.attributionText(hiddenCount: model.result.hiddenNodeCount,
                                               aggregated: model.result.isAggregated))
     }
