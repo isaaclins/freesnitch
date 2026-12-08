@@ -400,7 +400,11 @@ public struct RuleImportPlan: Sendable {
         guard Set(plan.confirmedIDs) == confirmedIDs else {
             throw RuleImportConflict()
         }
-        try RuleTransportBoundary.validate(rules: plan.resulting)
+        // What the file brings is checked in full; the stored rules it keeps
+        // are only bounded, so a row saved before a newer content check
+        // (#57, #488) cannot refuse every import.
+        try RuleTransportBoundary.validate(rules: imported)
+        try RuleTransportBoundary.validateBounds(rules: plan.resulting)
         draft.rules = plan.resulting
         return plan
     }

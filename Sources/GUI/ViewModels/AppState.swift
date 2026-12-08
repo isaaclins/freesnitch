@@ -231,6 +231,14 @@ final class AppState: ObservableObject {
         applyEnforcementToggle()
     }
 
+    /// pf holds the rules but the DNS proxy lost a 127.0.0.1 listener, so
+    /// enforcement stays on while lookups are only partly filtered (#500).
+    /// The switch keeps showing on: pf is loaded and the listener that
+    /// survived still answers, and the user never turned it off. Settings and
+    /// the Rules sidebar say so and how to restart the proxy. Cleared by the
+    /// next status once pf is unloaded or the proxy runs again.
+    @Published var dnsProxyLostListeners: [DNSListenerFailure] = []
+
     /// The toggle reads on only because of old pf rules a helper start could
     /// not clear; the user's current rules are not in force (#510).
     @Published private(set) var enforcementOnlyLeftover = false
@@ -282,6 +290,8 @@ final class AppState: ObservableObject {
         dnsProxyPort = status.dnsProxyPort
         pfctlFailure = status.pfctlError
         pfAnchorWaitsForRestart = status.pfAnchorWaitsForRestart
+        let lostListeners = status.dnsProxyLostListeners
+        if lostListeners != dnsProxyLostListeners { dnsProxyLostListeners = lostListeners }
         let monitorFailures = status.running ? (status.monitorSourceFailures ?? []) : []
         if monitorFailures != monitorSourceFailures { monitorSourceFailures = monitorFailures }
         // Old pf rules a helper start could not clear read as on; they are

@@ -507,6 +507,17 @@ public struct HelperStatus: Codable, Sendable {
     /// The GUI shows that, but must not save it as the user's choice: the next
     /// reconnect would then turn enforcement on for real (#510).
     public var enforcementIsOnlyLeftover: Bool { pfctlActive && pfctlLeftover == true && !dnsProxyActive }
+    /// The 127.0.0.1 listeners that failed while pf still holds this
+    /// helper's rules, so enforcement reads as on but the DNS proxy is not
+    /// fully running (#500). A failed `127.0.0.1` listener is the only thing
+    /// that leaves the proxy not running with failures listed: a proxy that
+    /// was stopped on purpose starts a new generation with none. Empty when
+    /// pf is not loaded, when it only holds rules left over from an earlier
+    /// helper (#510), or from helpers that predate the list.
+    public var dnsProxyLostListeners: [DNSListenerFailure] {
+        guard pfctlActive, pfctlLeftover != true, !dnsProxyActive else { return [] }
+        return dnsProxyFailedListeners ?? []
+    }
     /// Whether the running pf ruleset sends packets through FreeSnitch's
     /// anchor. False when the anchor holds the rules but pf only attaches it
     /// after the next restart (#485). Nil while enforcement is off, when it
@@ -514,7 +525,12 @@ public struct HelperStatus: Codable, Sendable {
     public var pfAnchorAttached: Bool?
     /// The anchor is loaded but packets do not pass through it yet.
     public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil) {
+    /// True when this helper answers `refreshBlocklistsOutcome` (#505). A
+    /// helper without that call drops it unanswered, so the app asks only a
+    /// helper that says it has it. Nil from helpers that predate it.
+    public var answersRefreshOutcome: Bool?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil) {
+        self.answersRefreshOutcome = answersRefreshOutcome
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.monitorSourceFailures = monitorSourceFailures
         self.pfctlLeftover = pfctlLeftover

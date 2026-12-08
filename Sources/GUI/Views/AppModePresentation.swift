@@ -63,5 +63,20 @@ enum EnforcementControl {
 
     static let restartCaption = String(localized: "On. IP blocklists start after you restart this Mac.")
 
+    /// Which listeners failed and why, one per line, under the warning.
+    static func dnsProxyLostDetail(_ failures: [DNSListenerFailure]) -> String {
+        failures.map { failure in
+            String(localized: "\(failure.transport.uppercased()) on \(failure.address) failed: \(failure.reason)",
+                   comment: "A DNS proxy listener that failed: transport (UDP or TCP), loopback address, the system's reason")
+        }.joined(separator: "\n")
+    }
+
+    /// Whether the warning applies: enforcement reads as on, no change is in
+    /// flight, the helper is connected and reports a lost listener.
+    @MainActor static func showsDNSProxyLost(_ state: AppState) -> Bool {
+        state.helperConnected && state.enforcementEnabled && !state.enforcementChangePending
+            && !state.enforcementOnlyLeftover && !state.dnsProxyLostListeners.isEmpty
+    }
+
     static let explanation = String(localized: "Off by default. Turning this on lets FreeSnitch load a pf firewall anchor and run a DNS proxy, which changes how this Mac resolves names and filters packets. With it off, blocklists and pf rules do nothing, though decisions you make in Alert mode still apply to new connections.")
 }
