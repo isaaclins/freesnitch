@@ -372,7 +372,7 @@ if build_and_run "$TMP/broken.swift" "$TMP/broken" >"$TMP/broken.log" 2>&1; then
   echo "paused flow harness: FAIL: a resumer that ignores the floor passed" >&2
   exit 1
 fi
-grep -q "resumed no sooner than the floor" "$TMP/broken.log"
+grep -q "FAIL: .*resumed no sooner than the floor" "$TMP/broken.log"
 echo "paused flow harness: ok: a resumer that ignores the floor is caught"
 
 # Settle every outcome instead of only the first: the harness must fail.
@@ -386,6 +386,6 @@ if build_and_run "$TMP/twice.swift" "$TMP/twice" >"$TMP/twice.log" 2>&1; then
   echo "paused flow harness: FAIL: a resumer that resumes a flow twice passed" >&2
   exit 1
 fi
-grep -q "resumed exactly once" "$TMP/twice.log"
+grep -q "FAIL: .*resumed exactly once" "$TMP/twice.log"
 echo "paused flow harness: ok: a resumer that resumes a flow twice is caught"
 echo "paused flow harness: all checks passed"
