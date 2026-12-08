@@ -1368,6 +1368,49 @@ struct IPBlocklistHarness {
         checks.expect(feedsBack.isComplete && feedsBack.failureMessage == nil,
                       "a refresh where every feed downloaded must read as clean again: \(feedsBack.failureMessage ?? "nil")")
         fresh.setIPFeedEnabled(idString: neverID, enabled: false)
+
+        // A refresh another one overtook answers with what was published,
+        // not with its own dropped result (#497): the first download fails
+        // slowly, a newer one downloads the feed meanwhile and publishes, so
+        // Refresh Lists must not say the feed failed.
+        final class SlowFirstFetch: @unchecked Sendable {
+            private let lock = NSLock()
+            private var calls = 0
+            let started = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            func next() -> Int { lock.lock(); defer { lock.unlock() }; calls += 1; return calls }
+        }
+        let slowFirst = SlowFirstFetch()
+        fresh.ipFeedFetcher = { _ in
+            guard slowFirst.next() == 1 else { return .body("198.51.100.0/24\n203.0.113.0/24\n") }
+            slowFirst.started.signal()
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().async { slowFirst.release.wait(); done.resume() }
+            }
+            return .failure("simulated network unreachable")
+        }
+        let overtakenRefresh = Task { await fresh.refreshAll() }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async { slowFirst.started.wait(); done.resume() }
+        }
+        let newerPublished = await fresh.refreshIPBlocklists()
+        slowFirst.release.signal()
+        let overtaken = await overtakenRefresh.value
+        checks.expect(newerPublished, "the newer feed download must publish")
+        checks.expect(overtaken.failedFeeds.isEmpty && overtaken.isComplete,
+                      "an overtaken refresh must answer with the published download, not its dropped failure: \(overtaken.failureMessage ?? "nil")")
+        // Overtaken by a switch that no download follows, the refresh
+        // downloads again instead of waiting for one that never comes.
+        let bareToggleCalls = DownloadCounter()
+        fresh.ipFeedFetcher = { _ in
+            bareToggleCalls.bump()
+            guard bareToggleCalls.count == 1 else { return .body("198.51.100.0/24\n203.0.113.0/24\n") }
+            _ = fresh.toggleIPFeed(idString: feedID, enabled: true)
+            return .failure("simulated network unreachable")
+        }
+        let afterBareToggle = await fresh.refreshAll()
+        checks.expect(afterBareToggle.isComplete && bareToggleCalls.count == 2,
+                      "a refresh a bare switch overtook must download again and answer with that: \(afterBareToggle.failureMessage ?? "nil"), \(bareToggleCalls.count) downloads")
         fresh.ipFeedFetcher = { _ in .body("203.0.113.0/24\n") }
         await fresh.refreshIPBlocklists()
         fresh.setIPFeedEnabled(idString: feedID, enabled: false)
