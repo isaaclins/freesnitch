@@ -98,6 +98,10 @@ public final class RuleStore: @unchecked Sendable {
         /// edits": an edit built on that would save over the real ones, and a
         /// refresh would stop matching the names added by hand (#647).
         case blocklistEditsReadFailed(String)
+        /// A change meant for the active profile arrived after another
+        /// profile became active. Nothing was written: the user made the
+        /// change for `expected`, not for the profile now in use (#552).
+        case activeProfileChanged(expected: String, now: String)
 
         public var errorDescription: String? {
             switch self {
@@ -113,6 +117,8 @@ public final class RuleStore: @unchecked Sendable {
             case .tooManyBlocklistEntries(let limit): return String(localized: "A hand-edited list holds at most \(limit) entries.")
             case .policyReadFailed(let reason): return String(localized: "The saved rules could not be read: \(reason)")
             case .blocklistEditsReadFailed(let reason): return String(localized: "The hand edits of this blocklist could not be read: \(reason)")
+            case .activeProfileChanged(let expected, let now):
+                return String(localized: "The active profile changed from `\(expected)` to `\(now)` before this was saved, so nothing was changed. Check the list for `\(now)` and switch it again if you want it there.")
             }
         }
     }
@@ -1384,23 +1390,49 @@ public final class RuleStore: @unchecked Sendable {
         // One transaction, so a selection change whose global sync cannot read
         // the selection back is rolled back instead of half saved (#522).
         try inTransaction {
-            guard try profileLocked(named: profileName) != nil else {
-                throw StoreError.profileNotFound(profileName)
-            }
-            guard blocklistExistsLocked(id: id) else { throw StoreError.blocklistNotFound(id) }
-            if enabled {
-                try executeLocked("INSERT OR IGNORE INTO profile_blocklists(profile_name,blocklist_id) VALUES(?,?);") { stmt in
-                    sqlite3_bind_text(stmt, 1, profileName, -1, SQLITE_TRANSIENT)
-                    sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
-                }
-            } else {
-                try executeLocked("DELETE FROM profile_blocklists WHERE profile_name=? AND blocklist_id=?;") { stmt in
-                    sqlite3_bind_text(stmt, 1, profileName, -1, SQLITE_TRANSIENT)
-                    sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
-                }
-            }
-            try syncGlobalBlocklistEnabledLocked()
+            try setBlocklistEnabledLocked(id: id, profileName: profileName, enabled: enabled)
         }
+    }
+
+    /// Switches a list for whichever profile is active, read in the same
+    /// transaction as the write, so a profile switch in between (a network
+    /// change) can never land the change on the profile just left (#552).
+    /// With `expectedProfileName`, the caller saw that profile as active and
+    /// meant it: if another one is active now, nothing is written and
+    /// `activeProfileChanged` says so. Answers the profile that was changed.
+    @discardableResult
+    public func setBlocklistEnabledForActiveProfile(
+        id: UUID,
+        enabled: Bool,
+        expectedProfileName: String? = nil
+    ) throws -> String {
+        try inTransaction {
+            let active = try activeProfileNameLocked() ?? Profile.defaultName
+            if let expectedProfileName, expectedProfileName != active {
+                throw StoreError.activeProfileChanged(expected: expectedProfileName, now: active)
+            }
+            try setBlocklistEnabledLocked(id: id, profileName: active, enabled: enabled)
+            return active
+        }
+    }
+
+    private func setBlocklistEnabledLocked(id: UUID, profileName: String, enabled: Bool) throws {
+        guard try profileLocked(named: profileName) != nil else {
+            throw StoreError.profileNotFound(profileName)
+        }
+        guard blocklistExistsLocked(id: id) else { throw StoreError.blocklistNotFound(id) }
+        if enabled {
+            try executeLocked("INSERT OR IGNORE INTO profile_blocklists(profile_name,blocklist_id) VALUES(?,?);") { stmt in
+                sqlite3_bind_text(stmt, 1, profileName, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+            }
+        } else {
+            try executeLocked("DELETE FROM profile_blocklists WHERE profile_name=? AND blocklist_id=?;") { stmt in
+                sqlite3_bind_text(stmt, 1, profileName, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+            }
+        }
+        try syncGlobalBlocklistEnabledLocked()
     }
 
     public func setProfileBlocklists(profileName: String, blocklistIDs: Set<UUID>) throws {

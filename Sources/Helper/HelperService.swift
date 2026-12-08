@@ -1181,9 +1181,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         // way the app's switch does it. Writing back the whole list as it was
         // read could overwrite a download's newer entry count and time, and
         // the profile sync would undo a direct write to the global column
-        // (#528).
+        // (#528). The active profile is read in the same transaction as the
+        // write, so a network switch in between cannot land it on the profile
+        // just left (#552).
         do {
-            try store.setBlocklistEnabled(id: id, profileName: store.readActiveProfileName(), enabled: enabled)
+            try store.setBlocklistEnabledForActiveProfile(id: id, enabled: enabled)
         } catch {
             // The message the app shows, not the enum case (#673).
             reply(false, error.localizedDescription); return

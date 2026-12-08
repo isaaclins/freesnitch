@@ -10,7 +10,11 @@ public enum ProfileCommand: Codable, Sendable {
     case deleteProfile(name: String)
     case setActiveProfile(name: String)
     case undoSwitch
-    case setBlocklistEnabled(blocklistID: UUID, profileName: String, enabled: Bool)
+    /// With `onlyIfActive`, `profileName` is the profile the app showed as
+    /// active: the helper writes only if it still is, and refuses with a
+    /// message otherwise (#552). Optional so an older app's request, which
+    /// lacks it, still decodes and means the named profile.
+    case setBlocklistEnabled(blocklistID: UUID, profileName: String, enabled: Bool, onlyIfActive: Bool? = nil)
     case addCustomBlocklist(name: String, url: String, profileName: String?)
     case updateBlocklistURL(blocklistID: UUID, url: String)
     case removeBlocklist(blocklistID: UUID)
@@ -193,8 +197,13 @@ public final class ProfileCommandService: @unchecked Sendable {
             _ = try coordinator.activate(profileName: name, reason: .user)
         case .undoSwitch:
             _ = try coordinator.undoLastSwitch()
-        case .setBlocklistEnabled(let id, let profileName, let enabled):
-            try store.setBlocklistEnabled(id: id, profileName: profileName, enabled: enabled)
+        case .setBlocklistEnabled(let id, let profileName, let enabled, let onlyIfActive):
+            if onlyIfActive == true {
+                try store.setBlocklistEnabledForActiveProfile(id: id, enabled: enabled,
+                                                              expectedProfileName: profileName)
+            } else {
+                try store.setBlocklistEnabled(id: id, profileName: profileName, enabled: enabled)
+            }
             onBlocklistsChanged?()
         case .addCustomBlocklist(let name, let url, let profileName):
             _ = try store.addCustomBlocklist(name: name, url: url, profileName: profileName)

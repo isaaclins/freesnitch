@@ -115,7 +115,11 @@ final class ProfileClient: ObservableObject {
                 return RuleStore.StoreError.profileNotFound(name).localizedDescription
             }
             snapshot.activeProfile = name
-        case .setBlocklistEnabled(let id, let profileName, let enabled):
+        case .setBlocklistEnabled(let id, let profileName, let enabled, let onlyIfActive):
+            if onlyIfActive == true, profileName != snapshot.activeProfile {
+                return RuleStore.StoreError.activeProfileChanged(expected: profileName,
+                                                                 now: snapshot.activeProfile).localizedDescription
+            }
             if let index = snapshot.blocklists.firstIndex(where: { $0.id == id }) {
                 snapshot.blocklists[index].enabled = enabled
             }
@@ -225,6 +229,19 @@ final class ProfileClient: ObservableObject {
                       profileName: String,
                       completion: ((Bool, String?) -> Void)? = nil) {
         send(.setBlocklistEnabled(blocklistID: id, profileName: profileName, enabled: enabled),
+             completion: completion)
+    }
+
+    /// The switch for the profile the user sees as active. The helper writes
+    /// only while `seenActiveProfile` is still the active one; if a network
+    /// change switched profiles first, it refuses and says so instead of
+    /// changing a profile the user did not pick (#552).
+    func setBlocklistForActiveProfile(_ id: UUID,
+                                      enabled: Bool,
+                                      seenActiveProfile: String,
+                                      completion: ((Bool, String?) -> Void)? = nil) {
+        send(.setBlocklistEnabled(blocklistID: id, profileName: seenActiveProfile,
+                                  enabled: enabled, onlyIfActive: true),
              completion: completion)
     }
 
