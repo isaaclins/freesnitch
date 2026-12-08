@@ -158,7 +158,7 @@ enum LegacyPureSnitch {
     /// taken out.
     @MainActor
     static func offerRemovalAtLaunch(then continueStartup: @escaping @MainActor () -> Void) {
-        let demoPreview = ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
+        let demoPreview = DemoMode.isOn
         let demoWindow = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"]
         if demoPreview {
             guard demoWindow == "puresnitch" || demoWindow == "puresnitch-extension" else { return continueStartup() }
