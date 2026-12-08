@@ -16,15 +16,20 @@ final class InsightsStore: @unchecked Sendable {
     let path: String
     /// The hard ceiling on the database file (#228). Injected only by tests.
     let maxDatabaseBytes: Int64
+    /// How many grouped rows one Changed page may read (#574). Injected only
+    /// by tests.
+    let maxFindingsScanRows: Int
     /// How often a write hit the ceiling and was retried after trimming.
     /// Read by tests only; touched on `queue`.
     private(set) var fullRetryCount = 0
 
     init(path: String = InsightsStore.defaultPath, expectedUID: uid_t = 0,
-         maxDatabaseBytes: Int64 = InsightsLimits.maxDatabaseBytes) throws {
+         maxDatabaseBytes: Int64 = InsightsLimits.maxDatabaseBytes,
+         maxFindingsScanRows: Int = InsightsLimits.maxFindingsScanRows) throws {
         self.path = URL(fileURLWithPath: path).standardizedFileURL.path
         self.expectedUID = expectedUID
         self.maxDatabaseBytes = maxDatabaseBytes
+        self.maxFindingsScanRows = max(1, maxFindingsScanRows)
         try open()
     }
 
@@ -908,6 +913,7 @@ extension InsightsStore {
                        findings: [InsightsBehaviourFinding],
                        overview: InsightsOverview?,
                        hasMore: Bool)
+            var incomplete = false
             switch query.kind {
             case .apps:
                 let result = try appsLocked(query, source: source)
@@ -924,6 +930,7 @@ extension InsightsStore {
             case .findings:
                 let result = try findingsLocked(query, source: source)
                 page = ([], [], [], [], result.rows, nil, result.hasMore)
+                incomplete = result.incomplete
             case .overview:
                 page = ([], [], [], [], [], try overviewLocked(recordingEnabled: recording), false)
             }
@@ -942,7 +949,8 @@ extension InsightsStore {
                                   proposals: page.proposals,
                                   findings: page.findings,
                                   overview: page.overview,
-                                  destinationKey: query.destinationKey)
+                                  destinationKey: query.destinationKey,
+                                  incomplete: incomplete)
         }
     }
 
@@ -1412,41 +1420,115 @@ extension InsightsStore {
     // MARK: Changed-after-update findings
 
     private func findingsLocked(_ query: InsightsQuery,
-                               source: InsightsDataSource) throws -> (rows: [InsightsBehaviourFinding], hasMore: Bool) {
+                               source: InsightsDataSource)
+        throws -> (rows: [InsightsBehaviourFinding], hasMore: Bool, incomplete: Bool) {
         // Versioned raw observations retain process names and first-seen times.
         // A year-old rollup deliberately cannot manufacture those details, so
         // it yields no finding rather than guessing an app build.
-        struct Group {
-            let app: String
-            let name: String
-            let version: String?
-            let destination: String
-            let first: Date
-            let count: Int
+        //
+        // The rows arrive ordered by app, then first seen, then destination,
+        // which is also the order of the findings. So they are worked through
+        // as they come and the read stops once the page is full (#574). A
+        // fixed cap on the rows read used to drop everything past 10,000
+        // pairs without a word. An app's baseline always comes before the
+        // rows compared with it, so stopping early never makes an old
+        // destination look new. Only if the far larger scan bound is reached
+        // before the page fills is the list marked incomplete.
+        let offset = min(query.offset, InsightsLimits.maxQueryOffset)
+        let wanted = offset + query.limit + 1
+        var produced = 0
+        var page: [InsightsBehaviourFinding] = []
+        var scanned = 0
+        var incomplete = false
+
+        var app: String?
+        var baseline = Set<String>()
+        var currentVersion: String?
+        var updateVersion: String?
+        var oldVersion: String?
+
+        func take(_ finding: InsightsBehaviourFinding) {
+            if produced >= offset { page.append(finding) }
+            produced += 1
         }
-        var groups: [Group] = []
+
+        // Returns false once nothing more is needed.
+        func consume(app rowApp: String, name: String, version: String?,
+                     destination: String, first: Date, count: Int) -> Bool {
+            scanned += 1
+            if scanned > maxFindingsScanRows {
+                incomplete = true
+                return false
+            }
+            if rowApp != app {
+                app = rowApp
+                baseline = []
+                currentVersion = nil
+                updateVersion = nil
+                oldVersion = nil
+            }
+            if let version {
+                if version != currentVersion {
+                    if !baseline.isEmpty {
+                        updateVersion = version
+                        oldVersion = currentVersion
+                    }
+                    currentVersion = version
+                }
+                if let updateVersion, updateVersion == version,
+                   !baseline.contains(destination) {
+                    take(InsightsBehaviourFinding(
+                        appIdentity: rowApp,
+                        displayName: name,
+                        oldVersion: oldVersion,
+                        newVersion: version,
+                        destination: destination,
+                        firstSeen: first,
+                        connectionCount: count,
+                        versionKnown: true))
+                }
+            } else if let currentVersion, !baseline.contains(destination) {
+                // An unknown build never starts or replaces a baseline. It
+                // may be shown as unknown when it adds a destination after
+                // a reliable build, but no version is guessed.
+                take(InsightsBehaviourFinding(
+                    appIdentity: rowApp,
+                    displayName: name,
+                    oldVersion: currentVersion,
+                    newVersion: nil,
+                    destination: destination,
+                    firstSeen: first,
+                    connectionCount: count,
+                    versionKnown: false))
+            }
+            baseline.insert(destination)
+            return produced < wanted
+        }
+
+        // One row past the bound tells a cut read from one that ended.
+        let scanLimit = Int32(clamping: maxFindingsScanRows + 1)
         if source == .rawEvents {
-        let sql = """
-            SELECT \(Self.appIdentitySQL) AS app, MAX(process_name), process_version,
-                   \(Self.destinationSQL) AS destination, MIN(observed_at), COUNT(*)
-            FROM flow_observations
-            WHERE observed_at >= ? AND observed_at <= ?
-            GROUP BY app, process_version, destination
-            ORDER BY app ASC, MIN(observed_at) ASC, destination ASC
-            LIMIT ?;
-            """
-        try queryLocked(sql, bind: { statement in
-            try self.bindRawRange(statement, query: query)
-            try self.bindInt(statement, index: 3, value: Int32(InsightsLimits.maxContactCount + 1))
-        }) { statement in
-            guard let app = self.columnText(statement, index: 0), !app.isEmpty,
-                  let name = self.columnText(statement, index: 1),
-                  let destination = self.columnText(statement, index: 3),
-                  let first = self.columnDate(statement, index: 4) else { return }
-            let version = self.columnText(statement, index: 2)
-            groups.append(Group(app: app, name: name, version: version, destination: destination,
-                                 first: first, count: Int(self.columnInt64(statement, index: 5))))
-        }
+            let sql = """
+                SELECT \(Self.appIdentitySQL) AS app, MAX(process_name), process_version,
+                       \(Self.destinationSQL) AS destination, MIN(observed_at), COUNT(*)
+                FROM flow_observations
+                WHERE observed_at >= ? AND observed_at <= ?
+                GROUP BY app, process_version, destination
+                ORDER BY app ASC, MIN(observed_at) ASC, destination ASC
+                LIMIT ?;
+                """
+            try queryLockedWhile(sql, bind: { statement in
+                try self.bindRawRange(statement, query: query)
+                try self.bindInt(statement, index: 3, value: scanLimit)
+            }, whileRow: { statement in
+                guard let app = self.columnText(statement, index: 0), !app.isEmpty,
+                      let name = self.columnText(statement, index: 1),
+                      let destination = self.columnText(statement, index: 3),
+                      let first = self.columnDate(statement, index: 4) else { return true }
+                return consume(app: app, name: name, version: self.columnText(statement, index: 2),
+                               destination: destination, first: first,
+                               count: Int(self.columnInt64(statement, index: 5)))
+            })
         }
         if source == .dailyRollups {
             let rollupSQL = """
@@ -1457,76 +1539,25 @@ extension InsightsStore {
                 ORDER BY app_identity ASC, MIN(utc_day) ASC, destination_key ASC
                 LIMIT ?;
                 """
-            try queryLocked(rollupSQL, bind: { statement in
+            try queryLockedWhile(rollupSQL, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindInt(statement, index: 3, value: Int32(InsightsLimits.maxContactCount + 1))
-            }) { statement in
+                try self.bindInt(statement, index: 3, value: scanLimit)
+            }, whileRow: { statement in
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let version = self.columnText(statement, index: 1), !version.isEmpty,
                       let destination = self.columnText(statement, index: 2),
                       let day = self.columnText(statement, index: 3),
-                      let first = self.date(fromUTCDay: day) else { return }
-                groups.append(Group(app: app, name: Self.fallbackName(for: app), version: version,
-                                    destination: destination, first: first,
-                                    count: Int(self.columnInt64(statement, index: 4))))
-            }
+                      let first = self.date(fromUTCDay: day) else { return true }
+                return consume(app: app, name: Self.fallbackName(for: app), version: version,
+                               destination: destination, first: first,
+                               count: Int(self.columnInt64(statement, index: 4)))
+            })
         }
 
-        var findings: [InsightsBehaviourFinding] = []
-        let byApp = Dictionary(grouping: groups, by: \.app)
-        for (app, appGroups) in byApp {
-            let ordered = appGroups.sorted { $0.first < $1.first }
-            var baseline = Set<String>()
-            var currentVersion: String?
-            var updateVersion: String?
-            var oldVersion: String?
-            for group in ordered {
-                if let version = group.version {
-                    if version != currentVersion {
-                        if !baseline.isEmpty {
-                            updateVersion = version
-                            oldVersion = currentVersion
-                        }
-                        currentVersion = version
-                    }
-                    if let updateVersion, updateVersion == version,
-                       !baseline.contains(group.destination) {
-                        findings.append(InsightsBehaviourFinding(
-                            appIdentity: app,
-                            displayName: group.name,
-                            oldVersion: oldVersion,
-                            newVersion: version,
-                            destination: group.destination,
-                            firstSeen: group.first,
-                            connectionCount: group.count,
-                            versionKnown: true))
-                    }
-                } else if let currentVersion, !baseline.contains(group.destination) {
-                    // An unknown build never starts or replaces a baseline. It
-                    // may be shown as unknown when it adds a destination after
-                    // a reliable build, but no version is guessed.
-                    findings.append(InsightsBehaviourFinding(
-                        appIdentity: app,
-                        displayName: group.name,
-                        oldVersion: currentVersion,
-                        newVersion: nil,
-                        destination: group.destination,
-                        firstSeen: group.first,
-                        connectionCount: group.count,
-                        versionKnown: false))
-                }
-                baseline.insert(group.destination)
-            }
-        }
-        findings.sort {
-            if $0.appIdentity != $1.appIdentity { return $0.appIdentity < $1.appIdentity }
-            if $0.firstSeen != $1.firstSeen { return $0.firstSeen < $1.firstSeen }
-            return $0.destination < $1.destination
-        }
         // Findings are derived in memory, so the page is cut here: without the
         // offset every "next page" returned the first one again (#231).
-        let offset = min(query.offset, InsightsLimits.maxQueryOffset)
-        return trim(Array(findings.dropFirst(offset)), limit: query.limit)
+        let trimmed = trim(page, limit: query.limit)
+        return (trimmed.rows, trimmed.hasMore, incomplete)
     }
 
     // MARK: Overview
@@ -1606,6 +1637,16 @@ extension InsightsStore {
     private func queryLocked(_ sql: String,
                              bind: ((OpaquePointer?) throws -> Void)? = nil,
                              row: (OpaquePointer?) throws -> Void) throws {
+        try queryLockedWhile(sql, bind: bind, whileRow: { statement in
+            try row(statement)
+            return true
+        })
+    }
+
+    /// Steps until the rows end or `whileRow` returns false.
+    private func queryLockedWhile(_ sql: String,
+                             bind: ((OpaquePointer?) throws -> Void)? = nil,
+                             whileRow: (OpaquePointer?) throws -> Bool) throws {
         var statement: OpaquePointer?
         defer { if let statement { sqlite3_finalize(statement) } }
         try prepareLocked(sql, statement: &statement)
@@ -1614,7 +1655,7 @@ extension InsightsStore {
             let result = sqlite3_step(statement)
             if result == SQLITE_DONE { return }
             guard result == SQLITE_ROW else { throw storeError(sqliteMessage()) }
-            try row(statement)
+            if try !whileRow(statement) { return }
         }
     }
 

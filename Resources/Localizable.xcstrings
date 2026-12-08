@@ -8830,6 +8830,16 @@
         }
       }
     },
+    "This range has more apps and destinations than FreeSnitch reads for this list, so some changes may be missing. Choose a shorter range to see them all." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом периоде больше приложений и адресов назначения, чем FreeSnitch читает для этого списка, поэтому некоторые изменения могут отсутствовать. Выберите более короткий период, чтобы увидеть их все."
+          }
+        }
+      }
+    },
     "No changed destinations in this range." : {
       "localizations" : {
         "ru" : {

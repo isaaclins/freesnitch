@@ -55,6 +55,12 @@ public enum InsightsLimits {
     public static let maxQueryPageSize = 200
     public static let maxQueryOffset = 100_000
     public static let maxQueryRangeDays = 366
+    /// The most grouped app, version and destination rows one page of the
+    /// Changed list reads (#574). The rows are worked through as they come
+    /// and the read stops once the page is full, so this only bounds the
+    /// work for a range with more pairs than any real Mac records. Reaching
+    /// it marks the report incomplete instead of dropping rows silently.
+    public static let maxFindingsScanRows = 200_000
     public static let maxQueryRequestBytes = 8 * 1024
     public static let maxReportBytes = 1024 * 1024
     public static let maxReportRowCount = maxQueryPageSize + 1
@@ -1193,11 +1199,15 @@ public struct InsightsReport: Codable, Sendable {
     /// helper from before that filter never sets it, which is how the app
     /// tells an unfiltered list from a narrowed one (#435).
     public let destinationKey: String?
+    /// True when the helper stopped reading before the end of the range, so
+    /// the rows may not be all there are (#574). A helper from before that
+    /// never sends it.
+    public let incomplete: Bool
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, generatedAt, rangeStart, rangeEnd, source, recordingEnabled,
              limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview,
-             destinationKey
+             destinationKey, incomplete
     }
 
     public init(from decoder: Decoder) throws {
@@ -1219,6 +1229,7 @@ public struct InsightsReport: Codable, Sendable {
         findings = try c.decodeIfPresent([InsightsBehaviourFinding].self, forKey: .findings) ?? []
         overview = try c.decodeIfPresent(InsightsOverview.self, forKey: .overview)
         destinationKey = try c.decodeIfPresent(String.self, forKey: .destinationKey)
+        incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1240,6 +1251,7 @@ public struct InsightsReport: Codable, Sendable {
         try c.encode(findings, forKey: .findings)
         try c.encodeIfPresent(overview, forKey: .overview)
         try c.encodeIfPresent(destinationKey, forKey: .destinationKey)
+        try c.encode(incomplete, forKey: .incomplete)
     }
 
     public init(kind: InsightsQueryKind,
@@ -1257,8 +1269,10 @@ public struct InsightsReport: Codable, Sendable {
                 proposals: [InsightsProposedRule] = [],
                 findings: [InsightsBehaviourFinding] = [],
                 overview: InsightsOverview? = nil,
-                destinationKey: String? = nil) {
+                destinationKey: String? = nil,
+                incomplete: Bool = false) {
         self.schemaVersion = InsightsLimits.schemaVersion
+        self.incomplete = incomplete
         self.destinationKey = destinationKey
         self.kind = kind
         self.generatedAt = generatedAt
