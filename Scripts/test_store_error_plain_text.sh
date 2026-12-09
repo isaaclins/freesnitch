@@ -39,6 +39,10 @@ struct Verify {
         if notFound != "Profile “Cafe” was not found." {
             failures.append("profileNotFound reads \(notFound.debugDescription)")
         }
+        let renameDefault = RuleStore.StoreError.cannotRenameDefaultProfile.localizedDescription
+        if renameDefault != "The default profile cannot be renamed." {
+            failures.append("cannotRenameDefaultProfile reads \(renameDefault.debugDescription)")
+        }
         let changed = RuleStore.StoreError.activeProfileChanged(expected: "Cafe", now: "Home").localizedDescription
         if !changed.contains("from “Cafe” to “Home”") || !changed.contains("list for “Home”") {
             failures.append("activeProfileChanged lost a name: \(changed)")
@@ -72,4 +76,9 @@ if bad:
     for k, lang in bad: print(f"FAIL: {lang} translation of {k!r} shows backticks")
     sys.exit(1)
 print(f"PASS: {len(keys)} catalog entries carry no backticks in any language")
+rename = strings.get("The default profile cannot be renamed.", {}).get("localizations", {}).get("ru", {}).get("stringUnit", {})
+if rename.get("state") != "translated" or not rename.get("value"):
+    print("FAIL: the refusal to rename the default profile has no Russian translation")
+    sys.exit(1)
+print("PASS: the refusal to rename the default profile is translated")
 PY
