@@ -1158,6 +1158,122 @@ struct InsightsHarness {
             check(false, "a page that fills before the bound: \(error)")
         }
 
+        // MARK: an update on the day the old version was first seen (#739)
+        // Year ranges read daily rollups, which only know the day. Two
+        // versions first seen on one day used to interleave by destination
+        // name, so a new version sorting first ("10.0" before "9.0", and
+        // "a.zed..." before the rest) made the old version's destinations
+        // look new. Everything is on one UTC day, noon yesterday.
+        var sameDayUTC = Calendar(identifier: .gregorian)
+        sameDayUTC.timeZone = TimeZone(identifier: "UTC")!
+        let sameDayNoon = sameDayUTC.date(bySettingHour: 12, minute: 0, second: 0,
+                                          of: now.addingTimeInterval(-24 * 3600))!
+        let yearSince = now.addingTimeInterval(-300 * day)
+        func zed(_ host: String, _ ip: String, _ offset: TimeInterval, _ version: String) -> FlowObservation {
+            observation(app: "Zed", bundle: "com.zed.sameday", path: "/Applications/Zed.app",
+                        host: host, ip: ip, at: sameDayNoon.addingTimeInterval(offset), version: version)
+        }
+        let sameDaySupport = root.appendingPathComponent("Same Day Support")
+        try! FileManager.default.createDirectory(at: sameDaySupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        do {
+            let sameDay = try InsightsStore(path: sameDaySupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                            expectedUID: getuid())
+            try sameDay.record([
+                zed("b.zed.example.com", "192.0.2.110", 0, "9.0"),
+                zed("z.zed.example.com", "192.0.2.111", 10, "9.0"),
+                // The update: the new build reuses one old destination,
+                // adds one, and the old process still reaches another old
+                // one before it quits.
+                zed("b.zed.example.com", "192.0.2.110", 600, "10.0"),
+                zed("new.zed.example.com", "192.0.2.112", 610, "10.0"),
+                zed("c.zed.example.com", "192.0.2.113", 620, "9.0"),
+                zed("a.zed.example.com", "192.0.2.114", 630, "10.0"),
+            ])
+            let report = try sameDay.report(for: InsightsQuery(kind: .findings, since: yearSince, limit: 50))
+            equal(report.source, .dailyRollups, "a year range reads the daily rollups")
+            equal(report.findings.map(\.destination).sorted(), ["a.zed.example.com", "new.zed.example.com"],
+                  "a same-day update lists only the destinations the new version added")
+            check(report.findings.allSatisfy { $0.oldVersion == "9.0" && $0.newVersion == "10.0" },
+                  "the same-day update reads 9.0 to 10.0, not the other way round")
+            let raw = try sameDay.report(for: InsightsQuery(kind: .findings, since: now.addingTimeInterval(-2 * day),
+                                                            limit: 50))
+            // The old build reaching c.zed... after the update used to read
+            // as a 10.0 to 9.0 change on the raw path (#774).
+            equal(raw.findings.map(\.destination).sorted(), ["a.zed.example.com", "new.zed.example.com"],
+                  "14 days: an old build still running after the update adds no change")
+            check(raw.findings.allSatisfy { $0.oldVersion == "9.0" && $0.newVersion == "10.0" },
+                  "14 days: no change reads from the new version back to the old one")
+        } catch {
+            check(false, "a same-day update on the rollup path: \(error)")
+        }
+
+        // A destination the new version reached first is a change, even when
+        // the old build, still running, reaches it later that day or a day
+        // later.
+        let crossDaySupport = root.appendingPathComponent("Cross Day Support")
+        try! FileManager.default.createDirectory(at: crossDaySupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        do {
+            let crossDay = try InsightsStore(path: crossDaySupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                             expectedUID: getuid())
+            try crossDay.record([
+                zed("b.zed.example.com", "192.0.2.110", -2 * day, "9.0"),
+                zed("x.zed.example.com", "192.0.2.115", -day, "10.0"),
+                zed("x.zed.example.com", "192.0.2.115", 0, "9.0"),
+                zed("y.zed.example.com", "192.0.2.116", -day + 100, "10.0"),
+                zed("y.zed.example.com", "192.0.2.116", -day + 400, "9.0"),
+            ])
+            for (label, since) in [("year", yearSince), ("14 days", now.addingTimeInterval(-5 * day))] {
+                let report = try crossDay.report(for: InsightsQuery(kind: .findings, since: since, limit: 50))
+                equal(report.findings.map(\.destination).sorted(), ["x.zed.example.com", "y.zed.example.com"],
+                      "\(label): the new version's own destination stays a change when the old build reaches it later")
+            }
+        } catch {
+            check(false, "a destination the new version reached first: \(error)")
+        }
+
+        // A store from before #739 has rollup rows with no first-seen time.
+        // On a shared day such a version can only be the older one.
+        let preTimeSupport = root.appendingPathComponent("Pre Time Support")
+        try! FileManager.default.createDirectory(at: preTimeSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let preTimePath = preTimeSupport.appendingPathComponent("Insights/insights.sqlite").path
+        var preTimeDB: OpaquePointer?
+        check(sqlite3_open(preTimePath, &preTimeDB) == SQLITE_OK, "a pre-#739 store can be created")
+        let sameDayKey = sameDayUTC.dateComponents([.year, .month, .day], from: sameDayNoon)
+        let sameDayText = String(format: "%04d-%02d-%02d", sameDayKey.year!, sameDayKey.month!, sameDayKey.day!)
+        let preTimeSQL = """
+            CREATE TABLE versioned_rollups (app_identity TEXT NOT NULL, app_version TEXT NOT NULL,
+                destination_key TEXT NOT NULL, utc_day TEXT NOT NULL, connection_count INTEGER NOT NULL,
+                PRIMARY KEY(app_identity, app_version, destination_key, utc_day));
+            INSERT INTO versioned_rollups VALUES ('com.zed.sameday', '9.0', 'b.zed.example.com', '\(sameDayText)', 3);
+            INSERT INTO versioned_rollups VALUES ('com.zed.sameday', '9.0', 'z.zed.example.com', '\(sameDayText)', 2);
+            """
+        check(sqlite3_exec(preTimeDB, preTimeSQL, nil, nil, nil) == SQLITE_OK, "the pre-#739 store was seeded")
+        sqlite3_close(preTimeDB)
+        chmod(preTimePath, 0o600)
+        do {
+            let upgraded = try InsightsStore(path: preTimePath, expectedUID: getuid())
+            try upgraded.record([
+                zed("a.zed.example.com", "192.0.2.114", 600, "10.0"),
+                zed("b.zed.example.com", "192.0.2.110", 610, "10.0"),
+                // The old build reaches its old destinations again after the
+                // update. Its rows must not take on that later time.
+                zed("b.zed.example.com", "192.0.2.110", 620, "9.0"),
+                zed("z.zed.example.com", "192.0.2.111", 630, "9.0"),
+            ])
+            let report = try upgraded.report(for: InsightsQuery(kind: .findings, since: yearSince, limit: 50))
+            equal(report.findings.map(\.destination), ["a.zed.example.com"],
+                  "rows from before first-seen times count as the older version on a shared day")
+            equal(report.findings.first?.oldVersion, "9.0", "the upgraded store still reads 9.0 to 10.0")
+        } catch {
+            check(false, "a pre-#739 store opens and orders same-day versions: \(error)")
+        }
+
         try? FileManager.default.removeItem(at: root)
         if failures > 0 {
             FileHandle.standardError.write(Data("insights harness: \(failures) failure(s)\n".utf8))
