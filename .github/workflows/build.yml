@@ -32,6 +32,23 @@ jobs:
       - name: Audit fail-open firewall invariants
         run: bash Scripts/audit_firewall_safety.sh
 
+  # The harnesses below run on macOS only right before a merge, so a harness
+  # that stops compiling because an app file it compiles started using another
+  # app file would only show up on the next pull request merged (#728). This
+  # cheap check runs on every push and names the missing file straight away.
+  harness-sources:
+    name: Harness source lists
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Check that every harness compiles the files it needs
+        run: python3 Scripts/check_harness_sources.py
+
+      - name: Check the checker
+        run: bash Scripts/test_harness_sources.sh
+
   harness:
     name: Test harnesses (group ${{ matrix.group }} of 4)
     # macOS runners are few and shared, a run here takes five of them, and a
