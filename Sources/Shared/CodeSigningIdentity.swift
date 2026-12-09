@@ -266,7 +266,7 @@ public enum CodeSigningIdentity {
         let first = reported.insert(status).inserted
         reportedLock.unlock()
         guard first else { return }
-        NSLog("FreeSnitch: could not read a code signature to verify a bundle id (OSStatus %d); it is checked again", status)
+        PSLog.error(PSLog.app, "could not read a code signature to verify a bundle id (OSStatus \(public: status)); it is checked again")
     }
 
     /// Only called once the signature passed `distributionRequirement`.
