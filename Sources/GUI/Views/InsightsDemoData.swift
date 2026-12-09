@@ -12,15 +12,6 @@ enum InsightsDemoData {
         DemoMode.isOn
     }
 
-    /// `FREESNITCH_DEMO_INSIGHTS_SECTION=findings` opens Insights on that
-    /// section, so a screenshot run can show it without a click.
-    static var initialSection: InsightsSection {
-        guard isEnabled,
-              let raw = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_SECTION"],
-              let section = InsightsSection(rawValue: raw) else { return .apps }
-        return section
-    }
-
     /// `FREESNITCH_DEMO_INSIGHTS_INCOMPLETE=1`: the helper stopped reading the
     /// range before its end, for reviewing what the Changed list says then
     /// (#574).

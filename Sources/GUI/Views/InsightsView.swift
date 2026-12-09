@@ -1053,6 +1053,15 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
+    /// `FREESNITCH_DEMO_INSIGHTS_SECTION=findings` opens a demo on that
+    /// section, so a screenshot run can show it without a click.
+    static var initial: InsightsSection {
+        guard InsightsDemoData.isEnabled,
+              let raw = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_SECTION"],
+              let section = InsightsSection(rawValue: raw) else { return .apps }
+        return section
+    }
+
     var label: String {
         switch self {
         case .apps: return String(localized: "Apps")
@@ -1087,7 +1096,7 @@ final class InsightsViewModel: ObservableObject {
     private static let maximumPages = 10
 
     @Published var range: InsightsRange = .week
-    @Published var section: InsightsSection = InsightsDemoData.initialSection
+    @Published var section: InsightsSection = InsightsSection.initial
     @Published var apps: [InsightsAppSummary] = []
     @Published var destinations: [InsightsDestinationSummary] = []
     @Published var unresolved: [InsightsUnresolvedDestination] = []
