@@ -98,8 +98,8 @@ struct ProfilesSettingsView: View {
             // The network's profile is not in force even though the user
             // chose it for this network, so this is said where they look (#269).
             noticeText(pending.profileName.isEmpty
-                       ? String(localized: "FreeSnitch could not switch to this network's profile: \(pending.problem). It keeps trying, and \(profileClient.activeProfileName) stays active until it works.")
-                       : String(localized: "FreeSnitch could not switch to \(pending.profileName) on this network: \(pending.problem). It keeps trying, and \(profileClient.activeProfileName) stays active until it works."),
+                       ? String(localized: "FreeSnitch could not switch to this network's profile: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works.")
+                       : String(localized: "FreeSnitch could not switch to \(Profile.quoted(pending.profileName)) on this network: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works."),
                        tint: .orange)
         }
         if let message = profileClient.errorMessage {
@@ -436,7 +436,7 @@ struct ProfilesSettingsView: View {
                 .disabled(!profileClient.isAvailable || profileClient.snapshot?.currentGatewayMAC == nil)
                 .help(profileClient.snapshot?.currentGatewayMAC == nil
                       ? "FreeSnitch cannot see this network's gateway yet."
-                      : "Switch to \(profile.name) automatically on this network.")
+                      : "Switch to \(Profile.quoted(profile.name)) automatically on this network.")
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(gatewayLabel).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -650,7 +650,7 @@ struct RuleAppliesToPicker: View {
             Picker("Applies to", selection: $profileName) {
                 Text("Always").tag(Profile.alwaysName)
                 ForEach(options, id: \.self) { name in
-                    Text(name == activeProfileName ? "Only in \(name), which is active" : "Only in \(name)")
+                    Text(name == activeProfileName ? "Only in “\(name)”, which is active" : "Only in “\(name)”")
                         .tag(name)
                 }
             }
@@ -675,9 +675,9 @@ struct RuleAppliesToPicker: View {
             return String(localized: "Applies in every profile. Almost every rule belongs here.")
         }
         if profileName == activeProfileName {
-            return String(localized: "Applies only while \(profileName) is the active profile, which it is now.")
+            return String(localized: "Applies only while \(Profile.quoted(profileName)) is the active profile, which it is now.")
         }
-        return String(localized: "Applies only while \(profileName) is the active profile. \(activeProfileName) is active, so this rule stays dormant for now.")
+        return String(localized: "Applies only while \(Profile.quoted(profileName)) is the active profile. \(Profile.quoted(activeProfileName)) is active, so this rule stays dormant for now.")
     }
 }
 

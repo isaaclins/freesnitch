@@ -573,7 +573,7 @@ struct RulesManagerView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(!profileClient.isAvailable)
-            .help("Use \(b.name) while \(activeProfileName) is the active profile.")
+            .help("Use “\(b.name)” while “\(activeProfileName)” is the active profile.")
             // The checkbox's own label is hidden for the layout, so VoiceOver
             // needs the list's name on it or it reads an unnamed checkbox.
             .accessibilityLabel(Text(verbatim: b.name))
@@ -1237,16 +1237,16 @@ struct RulesManagerView: View {
     private func appliesToDetail(_ r: Rule) -> String {
         guard r.profile != Profile.alwaysName else { return String(localized: "Always", comment: "The rule layer that applies in every profile") }
         return r.appliesNow(in: activeProfileName)
-            ? String(localized: "Only in \(r.profile), which is active")
-            : String(localized: "Only in \(r.profile), which is not active")
+            ? String(localized: "Only in “\(r.profile)”, which is active")
+            : String(localized: "Only in “\(r.profile)”, which is not active")
     }
 
     private func appliesToHelp(_ r: Rule) -> String {
         if r.profile == Profile.alwaysName { return String(localized: "Applies in every profile.") }
         if r.appliesNow(in: activeProfileName) {
-            return String(localized: "\(r.profile) is the active profile, so this rule applies now.")
+            return String(localized: "\(Profile.quoted(r.profile)) is the active profile, so this rule applies now.")
         }
-        return String(localized: "Dormant until \(r.profile) is the active profile.")
+        return String(localized: "Dormant until \(Profile.quoted(r.profile)) is the active profile.")
     }
 
     private func ruleHost(_ r: Rule) -> String {
@@ -1477,7 +1477,7 @@ struct RulesManagerView: View {
         guard let plan = pendingImportPlan else {
             return String(localized: "Importing \(pendingImportRules.count) rules.")
         }
-        let profiles = Self.list(plan.replacedProfiles.map(Self.profileLabel))
+        let profiles = Self.list(plan.replacedProfiles.map { Profile.quoted(Self.profileLabel($0)) })
         var lines = [pendingImportRules.count == 1
                      ? String(localized: "Importing 1 rule replaces the rules in \(profiles).")
                      : String(localized: "Importing \(pendingImportRules.count) rules replaces the rules in \(profiles).")]
@@ -1505,13 +1505,13 @@ struct RulesManagerView: View {
         let existing = Set(profileClient.profiles.map(\.name)).union([Profile.alwaysName])
         let missing = plan.replacedProfiles.filter { !existing.contains($0) }
         if !missing.isEmpty, !profileClient.profiles.isEmpty {
-            let names = Self.list(missing.map { String(localized: "“\($0)”", comment: "A profile name in quotes") })
+            let names = Self.list(missing.map(Profile.quoted))
             lines.append(missing.count == 1
                          ? String(localized: "There is no profile named \(names) on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.")
                          : String(localized: "There is no profile named \(names) on this Mac. Their rules are imported but apply nowhere until you create a profile with that name."))
         }
         if !plan.kept.isEmpty {
-            let kept = Self.list(plan.keptByProfile.map { "\(Self.profileLabel($0.profile)) (\($0.count))" })
+            let kept = Self.list(plan.keptByProfile.map { "\(Profile.quoted(Self.profileLabel($0.profile))) (\($0.count))" })
             lines.append(plan.kept.count == 1
                          ? String(localized: "The file has no rules for \(kept), so that rule stays as it is.")
                          : String(localized: "The file has no rules for \(kept), so those \(plan.kept.count) rules stay as they are."))

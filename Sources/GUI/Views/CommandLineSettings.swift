@@ -103,11 +103,11 @@ struct CommandLineSettingsView: View {
     private var explanation: String {
         switch state {
         case .installed(let path) where path == CommandLineTool.linkPath:
-            return String(localized: "Type “freesnitch” in any Terminal window. “\(path)” is a link to the tool inside FreeSnitch.app, so it updates with the app. Uninstalling FreeSnitch removes it too.")
+            return String(localized: "Type `freesnitch` in any Terminal window. `\(path)` is a link to the tool inside FreeSnitch.app, so it updates with the app. Uninstalling FreeSnitch removes it too.")
         case .installed:
-            return String(localized: "Type “freesnitch” in any Terminal window. FreeSnitch did not make this link, so it leaves it as it is.")
+            return String(localized: "Type `freesnitch` in any Terminal window. FreeSnitch did not make this link, so it leaves it as it is.")
         case .notInstalled where canInstall:
-            return String(localized: "Install Command adds “\(CommandLineTool.linkPath)”, a link to the tool inside FreeSnitch.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeSnitch removes it too.")
+            return String(localized: "Install Command adds `\(CommandLineTool.linkPath)`, a link to the tool inside FreeSnitch.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeSnitch removes it too.")
         case .notInstalled:
             return String(localized: "FreeSnitch can set up the command once it runs from the Applications folder. Until then, use the full path below.")
         case .occupied(let detail):

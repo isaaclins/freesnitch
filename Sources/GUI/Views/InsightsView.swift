@@ -959,7 +959,7 @@ struct InsightsView: View {
                     .controlSize(.small)
                     .disabled(!state.helperConnected)
                     .help(state.helperConnected
-                          ? "Adds this rule to \(state.activeProfile)."
+                          ? "Adds this rule to \(Profile.quoted(state.activeProfile))."
                           : "Approve the FreeSnitch helper to add rules.")
 
                     if proposal.isDomainScoped {

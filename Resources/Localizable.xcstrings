@@ -7183,12 +7183,12 @@
         }
       }
     },
-    "Install Command adds “%@”, a link to the tool inside FreeSnitch.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeSnitch removes it too." : {
+    "Install Command adds `%@`, a link to the tool inside FreeSnitch.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeSnitch removes it too." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Установить команду» добавляет «%@», ссылку на инструмент внутри FreeSnitch.app. macOS один раз запросит пароль. Вы можете удалить её здесь в любое время, и удаление FreeSnitch тоже её удалит."
+            "value" : "«Установить команду» добавляет `%@`, ссылку на инструмент внутри FreeSnitch.app. macOS один раз запросит пароль. Вы можете удалить её здесь в любое время, и удаление FreeSnitch тоже её удалит."
           }
         }
       }
@@ -9333,7 +9333,7 @@
         }
       }
     },
-    "Only in %@" : {
+    "Only in “%@”" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -9343,7 +9343,7 @@
         }
       }
     },
-    "Only in %@, which is active" : {
+    "Only in “%@”, which is active" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -9353,7 +9353,7 @@
         }
       }
     },
-    "Only in %@, which is not active" : {
+    "Only in “%@”, which is not active" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -14137,22 +14137,22 @@
         }
       }
     },
-    "Type “freesnitch” in any Terminal window. FreeSnitch did not make this link, so it leaves it as it is." : {
+    "Type `freesnitch` in any Terminal window. FreeSnitch did not make this link, so it leaves it as it is." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введите «freesnitch» в любом окне Терминала. Эту ссылку создал не FreeSnitch, поэтому он её не трогает."
+            "value" : "Введите `freesnitch` в любом окне Терминала. Эту ссылку создал не FreeSnitch, поэтому он её не трогает."
           }
         }
       }
     },
-    "Type “freesnitch” in any Terminal window. “%@” is a link to the tool inside FreeSnitch.app, so it updates with the app. Uninstalling FreeSnitch removes it too." : {
+    "Type `freesnitch` in any Terminal window. `%@` is a link to the tool inside FreeSnitch.app, so it updates with the app. Uninstalling FreeSnitch removes it too." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введите «freesnitch» в любом окне Терминала. «%@» — это ссылка на инструмент внутри FreeSnitch.app, поэтому он обновляется вместе с приложением. При удалении FreeSnitch она тоже удаляется."
+            "value" : "Введите `freesnitch` в любом окне Терминала. `%@` — это ссылка на инструмент внутри FreeSnitch.app, поэтому он обновляется вместе с приложением. При удалении FreeSnitch она тоже удаляется."
           }
         }
       }
@@ -14418,7 +14418,7 @@
         }
       }
     },
-    "Use %@ while %@ is the active profile." : {
+    "Use “%@” while “%@” is the active profile." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {

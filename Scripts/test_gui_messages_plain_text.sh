@@ -4,8 +4,9 @@
 # The GUI shows helper and store messages with Text(String), which does not
 # render Markdown, so a command wrapped in backticks showed up as
 # Run `sudo launchctl kickstart -k …`, then retry. Commands and names are
-# quoted instead, in English and in every translation. Text("literal") keys
-# render Markdown, so they may keep backticks for monospace.
+# quoted instead, in English and in every translation. Text that the app
+# renders as Markdown (a Text("literal") key, or Text(LocalizedStringKey(...))
+# on the Command Line page) keeps its backticks, which show as monospace.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,11 +22,14 @@ bad = []
 for path in sorted((root / "Sources").rglob("*.swift")):
     if path.parts[-2] == "CLI":
         continue  # Terminal output, where backticks read fine
+    if path.name == "CommandLineSettings.swift":
+        continue  # shown with Text(LocalizedStringKey(...)), which renders Markdown
     for number, line in enumerate(path.read_text().splitlines(), 1):
         code = line.split("//", 1)[0] if line.lstrip().startswith("//") else line
         if line.lstrip().startswith("//") or "`" not in code:
             continue
-        if re.search(r'String\(localized:\s*"[^"]*`', code) or re.search(r'reply\(false, "[^"]*`', code) \
+        in_gui = path.parts[-3] == "GUI"  # every string literal the app itself builds
+        if (in_gui and re.search(r'"[^"\n]*`', code)) or re.search(r'String\(localized:\s*"[^"]*`', code) or re.search(r'reply\(false, "[^"]*`', code) \
                 or re.search(r'return "[^"]*`', code) or re.search(r'notes = "[^"]*`', code) \
                 or re.search(r'invalid remote IP `', code):
             bad.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
@@ -41,7 +45,10 @@ PY
 python3 - "$ROOT/Resources/Localizable.xcstrings" <<'PY'
 import json, sys
 strings = json.load(open(sys.argv[1]))["strings"]
-markdown_keys = {k for k in strings if k.startswith("Most of what FreeSnitch does can also be done from Terminal")}
+markdown_keys = {k for k in strings if k.startswith((
+    "Most of what FreeSnitch does can also be done from Terminal",
+    "Type `freesnitch` in any Terminal window.", "Install Command adds `"))}
+assert len(markdown_keys) == 4, f"expected 4 Markdown keys, found {len(markdown_keys)}"
 bad = []
 for key, entry in strings.items():
     if key in markdown_keys:
@@ -56,6 +63,7 @@ if bad:
     sys.exit(1)
 assert "Run “%@”, then retry." in strings, "the retry hint lost its quoted key"
 assert strings["Run “%@”, then retry."]["localizations"]["ru"]["stringUnit"]["value"] == "Выполните «%@», затем повторите попытку."
+assert strings["“%@”"]["localizations"]["ru"]["stringUnit"]["value"] == "«%@»", "a quoted profile name lost its Russian quotes"
 print(f"PASS: {len(strings) - len(markdown_keys)} catalog entries carry no backticks in any language")
 PY
 
@@ -69,6 +77,7 @@ struct Verify {
         var failures: [String] = []
         let gone = ProfileProblem.profileNotFound("Cafe").message
         if gone != "the profile “Cafe” no longer exists" { failures.append("profileNotFound reads \(gone.debugDescription)") }
+        if Profile.quoted("Cafe") != "“Cafe”" { failures.append("Profile.quoted reads \(Profile.quoted("Cafe").debugDescription)") }
         let duplicate = ProfileValidationError.duplicateName("Cafe").localizedDescription
         if duplicate != "A profile named “Cafe” already exists." { failures.append("duplicateName reads \(duplicate.debugDescription)") }
         if failures.isEmpty {
