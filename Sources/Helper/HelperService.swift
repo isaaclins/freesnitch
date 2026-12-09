@@ -871,7 +871,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             mode: policy.mode,
             policyGeneration: policy.generation,
             installedVersion: Self.installedVersion,
-            appPath: AppBundleIdentity.runningAppPath,
+            appPath: HelperBundleWatchdog.shared.currentAppPath ?? AppBundleIdentity.runningAppPath,
             dnsProxyFailedListeners: dnsState.failed,
             connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
             monitorSourceFailures: netmon.sourceFailures,

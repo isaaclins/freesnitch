@@ -18,7 +18,8 @@
 #      all inconclusive and never accumulate,
 #   6. an app moved to another folder (such as /Applications/Utilities) is
 #      followed and never stood down (#251), while one moved to the Trash or
-#      deleted after a move still is,
+#      deleted after a move still is, and the helper reports the moved app's
+#      new folder as its copy (#597) but never a Trash or update staging path,
 #   7. nothing on disk is deleted, in particular not the policy database.
 set -euo pipefail
 
@@ -365,8 +366,19 @@ struct BundleWatchdogHarness {
         let moving = HelperBundleWatchdog(bundleURL: appURL)
         let movingRecorder = StandDownRecorder()
         moving.start(standDown: movingRecorder.action)
+        failures.expect(moving.currentAppPath == appURL.path,
+                        "before any move the helper reports \(moving.currentAppPath ?? "nil"), expected \(appURL.path)")
         do { try fm.moveItem(at: appURL, to: movedApp) } catch { die("could not move the test bundle: \(error)") }
         ageParent(of: appURL)
+        // #597: the helper's status names where the app is now, so the moved
+        // copy is not told the helper belongs to another copy.
+        let reportedAfterMove = moving.currentAppPath
+        // F_GETPATH spells /var as /private/var; compare the folders, not the spelling.
+        let canonical: (String?) -> String? = { $0.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } }
+        failures.expect(canonical(reportedAfterMove) == canonical(movedApp.path),
+                        "after a move into a subfolder the helper reports \(reportedAfterMove ?? "nil"), expected \(movedApp.path)")
+        failures.expect(AppBundleIdentity.otherCopy(helperAppPath: reportedAfterMove, thisAppPath: movedApp.path) == nil,
+                        "the moved app was told the helper runs from another copy at \(reportedAfterMove ?? "nil")")
         for at in schedule(from: base, count: required * 2) {
             let outcome = moving.poll(at: at)
             if case .standingBy = outcome {} else {
@@ -381,6 +393,8 @@ struct BundleWatchdogHarness {
         // Moved on into the Trash: that is removing it, so it still counts.
         do { try fm.moveItem(at: movedApp, to: trashedApp) } catch { die("could not trash the test bundle: \(error)") }
         ageParent(of: appURL)
+        failures.expect(moving.currentAppPath == appURL.path,
+                        "an app moved to the Trash is reported at \(moving.currentAppPath ?? "nil"), expected its old path \(appURL.path)")
         let trashStart = base.addingTimeInterval(step * Double(required * 2))
         for at in schedule(from: trashStart, count: required) {
             _ = moving.poll(at: at)
@@ -410,6 +424,21 @@ struct BundleWatchdogHarness {
         try? fm.removeItem(at: utilities)
         try? fm.removeItem(at: trash)
 
+        // An update swaps a new bundle in at the same path while the old one
+        // sits elsewhere for a moment: the helper keeps reporting the path it
+        // was registered from, never the old bundle's temporary place (#597).
+        restoreBundle(appURL)
+        let updating = HelperBundleWatchdog(bundleURL: appURL)
+        let parked = stage.appendingPathComponent("Parked")
+        try? fm.createDirectory(at: parked, withIntermediateDirectories: true)
+        do { try fm.moveItem(at: appURL, to: parked.appendingPathComponent("FreeSnitch.app")) } catch {
+            die("could not park the test bundle: \(error)")
+        }
+        restoreBundle(appURL)
+        failures.expect(updating.currentAppPath == appURL.path,
+                        "after an in-place update the helper reports \(updating.currentAppPath ?? "nil"), expected \(appURL.path)")
+        try? fm.removeItem(at: parked)
+
         // --- 7. nothing was deleted ------------------------------------------
         restoreBundle(appURL)
         let policyDatabase = tmp.appendingPathComponent("support/freesnitch.sqlite")
@@ -434,6 +463,7 @@ struct BundleWatchdogHarness {
         print("bundle watchdog harness: a reappearing bundle cleared the evidence and the latch")
         print("bundle watchdog harness: staged installs, half-copied bundles and unreadable parents stayed inconclusive")
         print("bundle watchdog harness: an app moved into a subfolder was followed; moved to the Trash or deleted, it was not")
+        print("bundle watchdog harness: the helper reports a moved app's new folder, and its registered path after an update or a trip to the Trash")
         print("bundle watchdog harness: the policy database and every other file survived")
         print("bundle watchdog harness: PASS")
     }
