@@ -7,7 +7,8 @@
 # real bytes, that repeated or out-of-order reports never count twice, that a
 # report for a flow with no record changes nothing, and that the extension's
 # tally, its drain (no retry loop while the app is away) and the batch the counts
-# travel in stay bounded and backward compatible.
+# travel in stay bounded and backward compatible. A flow ID that arrives twice
+# counts once in every range, the rollups too (#793).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -140,6 +141,22 @@ struct FlowBytesHarness {
         let mail = try! store.report(for: InsightsQuery(kind: .apps, since: now.addingTimeInterval(-day), limit: 50))
             .apps.first { $0.appIdentity == "com.apple.mail" }
         equal(mail?.bytesIn, 0, "with recording off, byte counts are not stored")
+
+        // MARK: a flow sent twice (#793)
+        // The same flow ID arrives again, in a later batch and twice in one
+        // batch. The raw table keeps one row, so every range must count it once.
+        let twice = UUID()
+        let again = flow(id: twice, app: "Notes", bundle: "com.apple.notes", host: "notes.example.com",
+                         ip: "203.0.113.77", at: now.addingTimeInterval(-30))
+        try! store.record([again])
+        try! store.record([again])
+        try! store.record([again, again])
+        for (label, range) in [("24 hours", day), ("7 days", 7 * day), ("30 days", 30 * day), ("a year", 365 * day)] {
+            let report = try! store.report(for: InsightsQuery(kind: .destinations, appIdentity: "com.apple.notes",
+                                                              since: now.addingTimeInterval(-range), limit: 50))
+            equal(report.destinations.first { $0.destinationKey == "notes.example.com" }?.connectionCount, 1,
+                  "a flow sent twice counts once over \(label)")
+        }
 
         // MARK: the extension's tally
         let tally = FlowByteTally(capacity: 2)
