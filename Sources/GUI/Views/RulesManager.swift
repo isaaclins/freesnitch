@@ -2005,7 +2005,13 @@ struct RuleEditorView: View {
                 Spacer(minLength: 8)
                 Button("Remove") { self.app = nil }
             } else if keepsOriginalProcess, let rule = existingRule {
-                if let icon = AppIcon.resolve(bundleId: rule.processBundleId,
+                if rule.isWebContent {
+                    Image(systemName: "safari")
+                        .resizable()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .accessibilityHidden(true)
+                } else if let icon = AppIcon.resolve(bundleId: rule.processBundleId,
                                               path: rule.processPath,
                                               name: rule.processName) {
                     Image(nsImage: icon)
@@ -2182,10 +2188,7 @@ extension Rule {
     /// Safari, Mail and every app with a web view, not one app (#159).
     /// Only a rule saved for the process's path: a legacy rule naming it only
     /// by name applies to every app (#157) and is shown as that.
-    var isWebContent: Bool {
-        guard let processPath, !processPath.isEmpty else { return false }
-        return WebContentProcess.matches(processName: processName, path: processPath)
-    }
+    var isWebContent: Bool { WebContentProcess.matchesRule(processName: processName, path: processPath) }
 
     var displayProcessName: String {
         // Named for what it does, as in the alert and the Monitor (#159).

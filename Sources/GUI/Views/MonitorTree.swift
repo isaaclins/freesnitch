@@ -260,6 +260,14 @@ enum WebContentProcess {
         }
         return processName?.hasPrefix("com.apple.WebKit.Networking") == true
     }
+
+    /// For a rule, and for an alert whose answer saves one: only a path
+    /// counts. A legacy rule naming the process only by name applies to
+    /// every app (#157), so it is shown as that and not as web content.
+    static func matchesRule(processName: String?, path: String?) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        return matches(processName: processName, path: path)
+    }
 }
 
 /// How a process that does an app's networking for it is shown (#169).

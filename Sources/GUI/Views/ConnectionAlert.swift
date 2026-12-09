@@ -276,8 +276,7 @@ struct ConnectionAlertView: View {
     /// Only with a path, as in the Rules table: the rule an answer saves
     /// is for that path, and is shown there under the same name.
     private var isWebContent: Bool {
-        !alert.connection.processPath.isEmpty
-            && WebContentProcess.matches(processName: alert.connection.processName, path: alert.connection.processPath)
+        WebContentProcess.matchesRule(processName: alert.connection.processName, path: alert.connection.processPath)
     }
 
     private var processName: String {

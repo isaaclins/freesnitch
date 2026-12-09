@@ -684,6 +684,13 @@ check(!WebContentProcess.matches(processName: "com.apple.WebKit.Networking",
 check(WebContentProcess.matches(processName: nil,
                                 path: "/Library/Apple/System/Library/StagedFrameworks/Safari/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"),
       "the staged Safari WebKit is recognised")
+// A rule, and an alert whose answer saves one, count only by path.
+check(WebContentProcess.matchesRule(processName: "com.apple.WebKit.Networking", path: webKitPath),
+      "a rule saved for the WebKit process path is web content")
+check(!WebContentProcess.matchesRule(processName: "com.apple.WebKit.Networking", path: nil),
+      "a legacy rule naming the process only by name is not shown as web content")
+check(!WebContentProcess.matchesRule(processName: "com.apple.WebKit.Networking", path: ""),
+      "a connection without a path is not shown as web content")
 equal(MonitorAppPresentation.webContentTitle, WebContentProcess.title, "the Monitor uses the same title as the alert")
 check(MonitorAppPresentation.of(processName: "Simulator",
                                 path: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator") == nil,
