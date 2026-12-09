@@ -280,12 +280,24 @@ enum MapClusterEngine {
         private var representative: Connection?
         private var representativeBytes: Int64 = -1
         var representativePoint = MapPoint(latitude: 0, longitude: 0)
+        /// The city every connection so far shares, nil when none is known.
+        /// A cluster is only named after a city when all of it is in that city:
+        /// a country-wide node at world zoom is not "Zurich" just because Zurich
+        /// is its busiest address (#604).
+        private var sharedCity: String?
+        private var citiesDiffer = false
 
         init(key: String) { self.key = key }
 
         mutating func add(_ connection: Connection, latitude: Double, longitude: Double) {
             let traffic = connection.bytesIn &+ connection.bytesOut
             bytes &+= traffic
+            let city = Self.named(connection.city)
+            if connectionCount == 0 {
+                sharedCity = city
+            } else if city != sharedCity {
+                citiesDiffer = true
+            }
             connectionCount += 1
             lastSeen = max(lastSeen, connection.lastSeen)
             var hasher = Hasher()
@@ -328,19 +340,27 @@ enum MapClusterEngine {
 
         private var title: String {
             guard let representative else { return String(localized: "Unknown", comment: "Map location whose place is not known") }
-            if let city = representative.city, !city.isEmpty { return city }
-            if let country = representative.country, !country.isEmpty { return country }
-            if !representative.remoteHost.isEmpty { return representative.remoteHost }
-            if !representative.remoteIP.isEmpty { return representative.remoteIP }
+            if let city = commonCity { return city }
+            if let country = Self.named(representative.country) { return country }
+            if let city = Self.named(representative.city) { return city }
+            if let host = Self.named(representative.remoteHost) { return host }
+            if let address = Self.named(representative.remoteIP) { return address }
             return String(localized: "Unknown", comment: "Map location whose place is not known")
         }
 
         private var detail: String? {
             if locations.count > 1 { return String(localized: "\(locations.count) locations") }
-            guard let representative,
-                  let city = representative.city, !city.isEmpty,
-                  let country = representative.country, !country.isEmpty else { return nil }
-            return country
+            guard commonCity != nil, let representative else { return nil }
+            return Self.named(representative.country)
+        }
+
+        private var commonCity: String? { citiesDiffer ? nil : sharedCity }
+
+        /// A name worth showing: blank and whitespace-only values count as
+        /// unknown, so a label is never empty.
+        private static func named(_ value: String?) -> String? {
+            guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+            return trimmed
         }
     }
 }
