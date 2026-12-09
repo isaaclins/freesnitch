@@ -848,7 +848,8 @@ final class AppState: ObservableObject {
     }
 
     /// The helper reports how a registered alert finished. Only an answer from
-    /// the command line, and the registry's own overflow, change anything here.
+    /// the command line, the registry's own overflow and its expiry change
+    /// anything here.
     private func applyPendingAlertResolution(id: UUID, payload: Data, message: String?) {
         if let message, !message.isEmpty {
             appendLog(level: "error", message: String(localized: "The helper refused to index a connection alert: \(message)"))
@@ -858,8 +859,7 @@ final class AppState: ObservableObject {
             appendLog(level: "error", message: String(localized: "The helper returned an unreadable pending alert resolution."))
             return
         }
-        // Only an answer from the command line, the registry's own overflow
-        // and its expiry change anything here; a withdrawal was answered here.
+        // A withdrawal was answered here, so it changes nothing.
         guard let closing = AlertClosing(helperResolution: resolution) else { return }
         switch closing {
         case .unanswered:
@@ -874,7 +874,10 @@ final class AppState: ObservableObject {
                 unansweredAlerts.note(alert.connection.id)
             }
             closeAlert(id: id, because: closing)
-        case .answeredFromCommandLine, .answeredHere:
+        case .answeredFromCommandLine:
+            closeAlert(id: id, because: closing)
+        case .answeredHere:
+            // The helper never reports an answer given in this app.
             closeAlert(id: id, because: closing)
         }
     }
