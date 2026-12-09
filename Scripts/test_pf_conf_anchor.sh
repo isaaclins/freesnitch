@@ -356,22 +356,25 @@ struct Verify {
             }
         }
         /// Runs `callers` status calls while the stub holds their ruleset
-        /// read in flight, runs `during` once the stub says the read started,
-        /// then lets the read finish.
+        /// read in flight, runs `during` once every caller has made its call
+        /// and the stub says the read started, then lets the read finish.
         func held(_ pf: PFManager, callers: Int, during: () throws -> Void) throws -> [Bool?] {
             try? FileManager.default.removeItem(atPath: started)
             try "".write(toFile: pause, atomically: true, encoding: .utf8)
             let group = DispatchGroup()
             let answers = NSLock()
             nonisolated(unsafe) var results: [Bool?] = []
+            nonisolated(unsafe) var entered = 0
             for _ in 0..<callers {
                 group.enter()
                 DispatchQueue.global().async {
+                    answers.lock(); entered += 1; answers.unlock()
                     let answer = pf.isAnchorAttached
                     answers.lock(); results.append(answer); answers.unlock()
                     group.leave()
                 }
             }
+            waitUntil("every status call being made") { answers.lock(); defer { answers.unlock() }; return entered == callers }
             waitUntil("the held ruleset read starting") { FileManager.default.fileExists(atPath: started) }
             try during()
             try? FileManager.default.removeItem(atPath: pause)
