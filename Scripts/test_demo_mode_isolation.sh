@@ -61,8 +61,8 @@ mutate_and_expect_failure submits-extension-requests "$SEM" \
   $'        guard !demo else { return .absent }\n        return InstallLocation' \
   $'        return InstallLocation'
 mutate_and_expect_failure unreadable-activates "$SEM" \
-  $'then open it again."))\n            return' \
-  $'then open it again."))'
+  $'then open it again.")\n            return' \
+  $'then open it again.")'
 mutate_and_expect_failure unreadable-silent "$SEM" \
   $'        case .unreadable(let error):\n            fail(' \
   $'        case .unreadable(let error):\n            _ = ('

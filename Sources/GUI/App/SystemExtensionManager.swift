@@ -259,7 +259,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             status = .unsupported
             return
         case .unreadable(let error):
-            fail(String(localized: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again."))
+            fail(String(localized: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again."),
+                 logged: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again.")
             return
         }
         status = .activating
@@ -557,7 +558,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                                           unsavable: self.unsavableLogged ? self.state?.filterPersistenceUnsavable : nil)
                         }
                         if failActivation {
-                            self.failTurnOn(String(localized: "filter load: \(loadError.localizedDescription)"))
+                            self.failTurnOn(String(localized: "filter load: \(loadError.localizedDescription)"),
+                                            logged: "filter load: \(error: loadError)")
                         }
                     }
                     self.carryOut(next, removal: removalQueued)
@@ -672,7 +674,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 PSLog.info(self.log, "A cancelled boot policy save failed: \(saveError.sentence)")
                             }
                             if result.failActivation && completion == .failed {
-                                self.failTurnOn(String(localized: "filter save: \(saveError.localizedDescription)"))
+                                self.failTurnOn(String(localized: "filter save: \(saveError.localizedDescription)"),
+                                                logged: "filter save: \(error: saveError)")
                             }
                         } else {
                             if result.removedSavedPolicy {
@@ -1151,8 +1154,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
 
     /// Turning the filter on failed while the extension was running. Turning
     /// it on in System Settings afterwards tries again (#390).
-    private func failTurnOn(_ message: String) {
-        fail(message)
+    private func failTurnOn(_ message: String, logged: PSLogMessage? = nil) {
+        fail(message, logged: logged)
         turnOnFailureShown = true
         filterOff.turnOnFailed()
     }

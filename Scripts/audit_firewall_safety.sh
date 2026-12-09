@@ -671,7 +671,7 @@ printf '%s\n' "$clear_banner_body" | grep -A1 -F 'if (filterConfigurationActive 
 # asked for it; a failed activation of the extension still can't (#390).
 fail_turn_on_body="$(awk '/private func failTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 plain_fail_body="$(awk '/private func fail\(_ message: String[,)]/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-grep -Fq 'fail(message)' <<<"$fail_turn_on_body" \
+grep -Eq 'fail\(message(, logged: logged)?\)' <<<"$fail_turn_on_body" \
   && grep -Fq 'turnOnFailureShown = true' <<<"$fail_turn_on_body" \
   && grep -Fq 'filterOff.turnOnFailed()' <<<"$fail_turn_on_body" \
   && grep -Fq 'turnOnFailureShown = false' <<<"$plain_fail_body" \
@@ -1200,7 +1200,7 @@ require_text "$FILTER" "let verdict: NEFilterNewFlowVerdict = letThrough ? .allo
 
 require_text "$SYSTEM_EXTENSION_MANAGER" "@Published var status: Status = .idle" \
   "system extension status is not published"
-require_text "$SYSTEM_EXTENSION_MANAGER" "self.failTurnOn(String(localized: \"filter save: \\(saveError.localizedDescription)\"))" \
+require_text "$SYSTEM_EXTENSION_MANAGER" "self.failTurnOn(String(localized: \"filter save: \\(saveError.localizedDescription)\")" \
   "filter-save failures are not recorded in the published status"
 require_text "$SYSTEM_EXTENSION_MANAGER" "guard let kind = self.requests.kind(answering: request), kind != .properties else { return }" \
   "system extension request completion is not tied to the request it answers"
