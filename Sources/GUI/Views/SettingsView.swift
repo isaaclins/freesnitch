@@ -542,6 +542,17 @@ struct SettingsView: View {
         // a change, so the proxy's lookup count would stand still and the
         // Tailscale line could never see lookups arrive (#437). Ask again
         // while this tab is open; the task ends when it closes.
+        //
+        // This is the whole status, not only the lookup count, and that is
+        // deliberate (#732). Adopting it again is harmless: an answer that
+        // lands while an enforcement change is in flight is dropped
+        // (EnforcementToggle.statusArrived, changePending), the mode picker
+        // only ever moves to what the helper reports, and a snapshot fetch
+        // already running is not started twice (EnforcedModeSync,
+        // fetchInFlight). The helper also handles this connection's calls one
+        // at a time, so a status asked after a change describes the result.
+        // While connected nothing else polls the status, so this also lets an
+        // open Settings window catch a helper that changed on its own.
         .task {
             while !Task.isCancelled {
                 if !DemoMode.isOn, state.helperConnected { state.helper.refreshStatus() }
