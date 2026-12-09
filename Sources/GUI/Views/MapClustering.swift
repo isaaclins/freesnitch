@@ -43,6 +43,10 @@ struct MapClusterRequest: Sendable {
     var home: MapPoint
     var maxNodes: Int = 64
     var maxLabels: Int = 22
+    /// The moment the pass is for. Whether a place still counts as talking
+    /// right now is measured against this, not read off the wall clock inside
+    /// the pass, so the result says exactly when it goes stale.
+    var now: Date = Date()
 }
 
 struct MapNode: Identifiable, Hashable, Sendable {
@@ -81,6 +85,11 @@ struct MapClusterResult: Sendable {
     /// True when the endpoints were folded coarser than the camera asked for,
     /// because drawing one arc each would have meant thousands of them.
     var isAggregated: Bool = false
+    /// The earliest moment a node's "talking right now" emphasis runs out and
+    /// its drawing would change. The map reclusters once at that moment, so a
+    /// place that went quiet fades even when no connection changes (#571).
+    /// Nil when no node is held up by that emphasis.
+    var nextIntensityChange: Date?
 }
 
 /// Pure, synchronous, and deliberately free of SwiftUI and CoreLocation so it
@@ -90,6 +99,13 @@ enum MapClusterEngine {
     /// thousands of connections; beyond this the busiest ones are the ones
     /// worth drawing.
     static let maxInputConnections = 6000
+
+    /// How long after its newest connection a place keeps the "talking right
+    /// now" emphasis.
+    static let activeWindow: TimeInterval = 15
+
+    /// The least intensity a place talking right now is drawn with.
+    static let activeIntensity = 0.35
 
     /// A value that changes whenever anything `build` reads from the
     /// connections changes, so the view knows when to ask for a new pass
@@ -147,6 +163,7 @@ enum MapClusterEngine {
 
         var nodes: [MapNode] = []
         var labelled: [MapPoint] = []
+        var nextIntensityChange: Date?
         nodes.reserveCapacity(retained.count)
 
         for accumulator in retained {
@@ -156,8 +173,15 @@ enum MapClusterEngine {
             let showsLabel = labelled.count < request.maxLabels
                 && !collides(point, with: labelled, tier: request.tier)
             if showsLabel { labelled.append(point) }
+            // Only a node the emphasis actually lifts changes when it runs
+            // out; a busy place already drawn brighter has nothing to fade.
+            if isActive(accumulator, now: request.now),
+               trafficIntensity(for: accumulator, maxBytes: maxBytes, maxCount: maxCount) < activeIntensity {
+                let fade = accumulator.lastSeen.addingTimeInterval(activeWindow)
+                nextIntensityChange = min(nextIntensityChange ?? fade, fade)
+            }
             nodes.append(accumulator.node(
-                intensity: intensity(for: accumulator, maxBytes: maxBytes, maxCount: maxCount),
+                intensity: intensity(for: accumulator, maxBytes: maxBytes, maxCount: maxCount, now: request.now),
                 showsLabel: showsLabel))
         }
 
@@ -174,7 +198,8 @@ enum MapClusterEngine {
                                 arcs: arcs,
                                 hiddenNodeCount: max(0, ranked.count - retained.count),
                                 connectionCount: input.count,
-                                isAggregated: tier != request.tier)
+                                isAggregated: tier != request.tier,
+                                nextIntensityChange: nextIntensityChange)
     }
 
     private static func bucketize(_ connections: [Connection], tier: MapDetailTier) -> [String: Accumulator] {
@@ -221,7 +246,19 @@ enum MapClusterEngine {
         }
     }
 
-    private static func intensity(for accumulator: Accumulator, maxBytes: Int64, maxCount: Int) -> Double {
+    private static func intensity(for accumulator: Accumulator, maxBytes: Int64, maxCount: Int, now: Date) -> Double {
+        let value = trafficIntensity(for: accumulator, maxBytes: maxBytes, maxCount: maxCount)
+        // Something talking right now should not read as idle just because it
+        // has moved few bytes so far.
+        if isActive(accumulator, now: now) { return min(1, max(value, activeIntensity)) }
+        return min(1, max(0, value))
+    }
+
+    private static func isActive(_ accumulator: Accumulator, now: Date) -> Bool {
+        accumulator.lastSeen.timeIntervalSince(now) > -activeWindow
+    }
+
+    private static func trafficIntensity(for accumulator: Accumulator, maxBytes: Int64, maxCount: Int) -> Double {
         var value: Double
         if maxBytes > 0 {
             value = log1p(Double(accumulator.bytes)) / log1p(Double(maxBytes))
@@ -230,10 +267,7 @@ enum MapClusterEngine {
         } else {
             value = 0
         }
-        // Something talking right now should not read as idle just because it
-        // has moved few bytes so far.
-        if accumulator.lastSeen.timeIntervalSinceNow > -15 { value = max(value, 0.35) }
-        return min(1, max(0, value))
+        return value
     }
 
     private struct Accumulator {

@@ -50,6 +50,22 @@ struct ConnectionMapPane: View {
             .onChange(of: inputFingerprint) { _, _ in refresh() }
             .onChange(of: tier) { _, _ in refresh() }
             .onChange(of: home.point) { _, _ in refresh() }
+            // A place that went quiet must lose its "talking right now"
+            // emphasis even when no connection changes, so recluster once
+            // when the earliest one runs out, not on a timer (#571).
+            .task(id: model.result.nextIntensityChange) {
+                guard let fade = model.result.nextIntensityChange else { return }
+                // A fade is never more than one active window away; the clamp
+                // keeps a bogus future timestamp from overflowing the sleep.
+                let wait = min(fade.timeIntervalSinceNow, MapClusterEngine.activeWindow)
+                if wait > 0 {
+                    do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
+                }
+                // Never measure before the fade, even if the sleep woke a
+                // hair early or the clock moved back: the same fade time
+                // would come back and the task would not run again.
+                refresh(at: max(Date(), fade))
+            }
         }
     }
 
@@ -259,9 +275,9 @@ struct ConnectionMapPane: View {
         MapClusterEngine.inputFingerprint(connections)
     }
 
-    private func refresh() {
+    private func refresh(at now: Date = Date()) {
         model.submit(connections: connections,
-                     request: MapClusterRequest(tier: tier, home: home.point))
+                     request: MapClusterRequest(tier: tier, home: home.point, now: now))
         onSummaryChange?(Self.attributionText(hiddenCount: model.result.hiddenNodeCount,
                                               aggregated: model.result.isAggregated))
     }
