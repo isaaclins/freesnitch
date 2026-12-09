@@ -758,10 +758,13 @@ final class FilterDataProvider: NEFilterDataProvider {
             return .now(reportingLateDestination(reportingBytes(.allow()), for: flow, port: conn.remotePort,
                                                  destinationKnown: destinationKnown))
         }
-        // `verdict` runs once, for whichever comes first: the answer, or the
-        // timeout's allow, so a GUI that never answers cannot hold the flow.
+        // `verdict` runs once, for whichever comes first: the answer, the
+        // allow when the call to the GUI fails (#643), or the timeout's
+        // allow, so a GUI that never answers cannot hold the flow.
         let asked = pausedFlows.askAndResume(flow, notBefore: notBefore, ask: { answer in
-            IPCConnection.shared.promptUser(flowJSON: data) { allow, _ in answer(AskOutcome(userAllowed: allow)) }
+            IPCConnection.shared.promptUser(flowJSON: data,
+                                            responseHandler: { allow, _ in answer(AskOutcome(userAllowed: allow)) },
+                                            onFailure: { answer(.unanswered) })
         }, verdict: { [weak self] (outcome: AskOutcome) -> NEFilterVerdict in
             let letThrough = outcome.letsFlowThrough
             let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()

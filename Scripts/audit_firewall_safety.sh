@@ -1001,8 +1001,15 @@ fi
 # A missing GUI must never leave a socket flow paused forever or turn a GUI
 # outage into a network outage. Keep this check tied to the actual branch that
 # handles the false result from promptUser, not only to a comment.
-require_text "$FILTER" "IPCConnection.shared.promptUser(flowJSON: data) { allow, _ in answer(" \
+require_text "$FILTER" "IPCConnection.shared.promptUser(flowJSON: data," \
   "the extension no longer asks the GUI through IPCConnection"
+# A call to the GUI that fails must let the flow through at once, not after
+# the 60 s ask timeout (#643).
+require_text "$FILTER" "onFailure: { answer(.unanswered) })" \
+  "an asked flow whose call to the GUI fails waits for the ask timeout"
+prompt_error_handler="$(grep -A3 -F "connection.remoteObjectProxyWithErrorHandler({ [weak self, weak connection] _ in" "$IPC")"
+grep -Eq '^[[:space:]]*onFailure\(\)[[:space:]]*$' <<<"$prompt_error_handler" \
+  || fail "IPCConnection.promptUser no longer reports a failed call to the GUI"
 require_text "$PAUSED_FLOWS" "guard ask({ pending.settle(\$0) }) else { return false }" \
   "a flow nobody could be asked about is left for PausedFlowResumer to resume"
 require_text "$PAUSED_FLOWS" "scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(.unanswered) }" \
