@@ -105,12 +105,12 @@ public final class RuleStore: @unchecked Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .profileNotFound(let name): return String(localized: "Profile `\(name)` was not found.")
-            case .profileAlreadyExists(let name): return String(localized: "Profile `\(name)` already exists.")
+            case .profileNotFound(let name): return String(localized: "Profile “\(name)” was not found.")
+            case .profileAlreadyExists(let name): return String(localized: "Profile “\(name)” already exists.")
             case .cannotDeleteDefaultProfile: return String(localized: "The default profile cannot be deleted.")
             case .cannotDeleteLastProfile: return String(localized: "At least one profile must remain.")
-            case .blocklistNotFound(let id): return String(localized: "Blocklist `\(id.uuidString)` was not found.")
-            case .blocklistAlreadyExists(let name): return String(localized: "Blocklist `\(name)` already exists.")
+            case .blocklistNotFound(let id): return String(localized: "Blocklist “\(id.uuidString)” was not found.")
+            case .blocklistAlreadyExists(let name): return String(localized: "Blocklist “\(name)” already exists.")
             case .invalidBlocklistName: return String(localized: "The blocklist name cannot be empty.")
             case .invalidBlocklistURL(let reason): return String(localized: "Invalid blocklist URL: \(reason).")
             case .noValidBlocklistEntries: return String(localized: "None of those lines is a domain name.")
@@ -118,7 +118,7 @@ public final class RuleStore: @unchecked Sendable {
             case .policyReadFailed(let reason): return String(localized: "The saved rules could not be read: \(reason)")
             case .blocklistEditsReadFailed(let reason): return String(localized: "The hand edits of this blocklist could not be read: \(reason)")
             case .activeProfileChanged(let expected, let now):
-                return String(localized: "The active profile changed from `\(expected)` to `\(now)` before this was saved, so nothing was changed. Check the list for `\(now)` and switch it again if you want it there.")
+                return String(localized: "The active profile changed from “\(expected)” to “\(now)” before this was saved, so nothing was changed. Check the list for “\(now)” and switch it again if you want it there.")
             }
         }
     }

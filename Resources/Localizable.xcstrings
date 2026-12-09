@@ -2754,12 +2754,12 @@
         }
       }
     },
-    "A profile named `%@` already exists." : {
+    "A profile named “%@” already exists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` уже существует."
+            "value" : "Профиль «%@» уже существует."
           }
         }
       }
@@ -4352,22 +4352,22 @@
         }
       }
     },
-    "Blocklist `%@` already exists." : {
+    "Blocklist “%@” already exists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Список блокировки `%@` уже существует."
+            "value" : "Список блокировки «%@» уже существует."
           }
         }
       }
     },
-    "Blocklist `%@` was not found." : {
+    "Blocklist “%@” was not found." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Список блокировки `%@` не найден."
+            "value" : "Список блокировки «%@» не найден."
           }
         }
       }
@@ -7479,13 +7479,13 @@
         }
       }
     },
-    "The active profile changed from `%@` to `%@` before this was saved, so nothing was changed. Check the list for `%@` and switch it again if you want it there." : {
+    "The active profile changed from “%@” to “%@” before this was saved, so nothing was changed. Check the list for “%@” and switch it again if you want it there." : {
       "comment" : "The values are the profile the user saw as active, then the profile active now, twice.",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Активный профиль сменился с `%1$@` на `%2$@` до сохранения, поэтому ничего не изменено. Проверьте список для `%3$@` и переключите его снова, если он нужен там."
+            "value" : "Активный профиль сменился с «%1$@» на «%2$@» до сохранения, поэтому ничего не изменено. Проверьте список для «%3$@» и переключите его снова, если он нужен там."
           }
         }
       }
@@ -9659,22 +9659,22 @@
         }
       }
     },
-    "Profile `%@` already exists." : {
+    "Profile “%@” already exists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` уже существует."
+            "value" : "Профиль «%@» уже существует."
           }
         }
       }
     },
-    "Profile `%@` was not found." : {
+    "Profile “%@” was not found." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` не найден."
+            "value" : "Профиль «%@» не найден."
           }
         }
       }
@@ -11624,12 +11624,12 @@
         }
       }
     },
-    "The blocklist `%@` does not exist." : {
+    "The blocklist “%@” does not exist." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Список блокировки `%@` не существует."
+            "value" : "Список блокировки «%@» не существует."
           }
         }
       }
@@ -12894,22 +12894,22 @@
         }
       }
     },
-    "The profile `%@` does not exist." : {
+    "The profile “%@” does not exist." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль `%@` не существует."
+            "value" : "Профиль «%@» не существует."
           }
         }
       }
     },
-    "The profile name `%@` is reserved." : {
+    "The profile name “%@” is reserved." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Имя профиля `%@` зарезервировано."
+            "value" : "Имя профиля «%@» зарезервировано."
           }
         }
       }
@@ -14348,12 +14348,12 @@
         }
       }
     },
-    "Unsupported rule export format `%@`. This build reads `%@`." : {
+    "Unsupported rule export format “%@”. This build reads “%@”." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Неподдерживаемый формат экспорта правил `%1$@`. Эта сборка читает `%2$@`."
+            "value" : "Неподдерживаемый формат экспорта правил «%1$@». Эта сборка читает «%2$@»."
           }
         }
       }
