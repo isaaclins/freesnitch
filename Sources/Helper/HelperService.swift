@@ -1129,8 +1129,14 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             pfFailed: { [weak self] error in self?.recordPFError(error) })
     }
 
+    /// Stops the DNS proxy while no enforcement transition is in progress, so
+    /// it cannot land between an "on" request loading pf and starting the
+    /// proxy and leave pf on with the proxy stopped after "on" replied
+    /// success (#594).
     func stopMonitoring(reply: @escaping (Bool, String?) -> Void) {
-        dns.stop(); netmon.stop(); reply(true, nil)
+        enforcement.serialized { dns.stop() }
+        netmon.stop()
+        reply(true, nil)
     }
 
     /// One log line when saving starts failing and one when it works again,
