@@ -1609,7 +1609,11 @@ public final class RuleStore: @unchecked Sendable {
         // A row that does not decode is damaged, not empty: answering no
         // edits would let the next add or remove save over it (#654).
         guard let edits = try decodedBlocklistEditsLocked(id: id) else {
-            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged. Reset to what shipped repairs them. A list with a source starts over from it, and a typed list keeps its names"))
+            // What the reset does depends on the kind of list (#765).
+            let typed = blocklistLocked(id: id)?.url.trimmingCharacters(in: .whitespaces).isEmpty ?? false
+            throw StoreError.blocklistEditsReadFailed(typed
+                ? String(localized: "the saved edits are damaged. Reset to what shipped repairs them and keeps the names you typed")
+                : String(localized: "the saved edits are damaged. Reset to what shipped clears them and starts the list over from its source"))
         }
         return edits
     }

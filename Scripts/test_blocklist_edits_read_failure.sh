@@ -316,6 +316,17 @@ struct Verify {
         sql(path, "UPDATE settings SET value='broken' WHERE key='\(typedKey)';")
         check(isReadFailure { _ = try store.addBlocklistEntries(id: typed.id, domains: ["x.example"]) },
               "typed reset: the list is stuck before the reset")
+        func readFailureReason(_ id: UUID) -> String? {
+            do { _ = try store.blocklistEdits(id: id); return nil }
+            catch RuleStore.StoreError.blocklistEditsReadFailed(let reason) { return reason }
+            catch { return nil }
+        }
+        check(readFailureReason(typed.id)?.contains("keeps the names you typed") == true,
+              "typed reset: the message says the reset keeps the typed names")
+        sql(path, "UPDATE settings SET value='broken' WHERE key='\(betaKey)';")
+        check(readFailureReason(beta.id)?.contains("starts the list over from its source") == true,
+              "typed reset: a list with a source is told it starts over from its source")
+        sql(path, "UPDATE settings SET value='' WHERE key='\(betaKey)';")
         let typedBefore = store.blocklist(id: typed.id)
 
         // A saved-names read that fails refuses the reset and changes nothing.
