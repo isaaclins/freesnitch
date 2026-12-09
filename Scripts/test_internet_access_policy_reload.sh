@@ -96,7 +96,7 @@ if (try? Data(contentsOf: json)) == nil {
 SWIFT
 
 swiftc -swift-version 5 -O -o "$TMP/harness" \
-  "$ROOT/Sources/Shared/InternetAccessPolicy.swift" "$TMP/main.swift"
+  "$ROOT/Sources/Shared/InternetAccessPolicy.swift" "$ROOT/Sources/Shared/BoundedFileRead.swift" "$TMP/main.swift"
 mkdir -p "$TMP/apps"
 "$TMP/harness" "$TMP/apps"
 echo "policy reload harness: all checks passed"

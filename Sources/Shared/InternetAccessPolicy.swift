@@ -290,30 +290,12 @@ public final class InternetAccessPolicyLoader: @unchecked Sendable {
 
     private static func readPolicy(from files: [(URL, FileFormat)]) -> InternetAccessPolicy? {
         for (url, format) in files {
-            guard let data = readBoundedFile(atPath: url.path, limit: maxPolicyFileBytes),
+            guard let data = try? BoundedFileRead.read(atPath: url.path, limit: maxPolicyFileBytes).get(),
                   let policy = parse(data, format: format) else { continue }
             return policy
         }
         return nil
     }
-
-    /// Reads a regular file of at most `limit` bytes, or nothing. A larger
-    /// file, or one that is not a regular file (a FIFO would block the read
-    /// forever), is refused after reading at most `limit + 1` bytes.
-    static func readBoundedFile(atPath path: String, limit: Int) -> Data? {
-        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var info = stat()
-        guard fstat(fd, &info) == 0,
-              info.st_mode & S_IFMT == S_IFREG,
-              info.st_size <= off_t(limit) else { return nil }
-        // One byte past the limit: a file that grew after fstat is caught too.
-        guard let data = try? handle.read(upToCount: limit + 1) ?? Data(),
-              data.count <= limit else { return nil }
-        return data
-    }
-
 
     /// The text left to keep from the policy being parsed.
     private final class TextBudget {
