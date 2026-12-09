@@ -506,7 +506,7 @@ mutate_and_expect_failure settings-turn-on-after-failed-activation "$SEM" \
 mutate_and_expect_failure settings-turn-on-failure-sticks "$SEM" \
   '        case .failed: return turnOnFromSettings || turnOnFailureShown' '        case .failed: return turnOnFromSettings'
 mutate_and_expect_failure failed-turn-on-not-retryable "$SEM" \
-  $'        fail(message)\n        turnOnFailureShown = true' $'        fail(message)'
+  $'        fail(message, logged: logged)\n        turnOnFailureShown = true' $'        fail(message, logged: logged)'
 mutate_and_expect_failure failed-turn-on-still-on "$SEM" \
   $'        turnOnFailureShown = true\n        filterOff.turnOnFailed()' $'        turnOnFailureShown = true'
 mutate_and_expect_failure activation-failure-retryable "$SEM" \
