@@ -1927,7 +1927,10 @@ done
 # stopped while status still says enforcement is on (#745).
 [[ "$(grep -c 'dns\.stop(' "$HELPER")" == 1 ]] && grep -Fq 'stopDNS: { [dns] in dns.stop() }' "$HELPER" \
   || fail "the helper stops the DNS proxy outside the serialized enforcement steps"
-grep -Eq 'dns\.|pf\.|enforcement\.' <<<"$(swift_function_body "$HELPER" 'func stopMonitoring(')" \
+stop_monitoring_body="$(swift_function_body "$HELPER" 'func stopMonitoring(')"
+grep -Fq 'netmon.stop()' <<<"$stop_monitoring_body" \
+  || fail "\`stopMonitoring\` no longer stops the network monitor, or the audit can no longer find it"
+grep -Eq 'dns\.|pf\.|enforcement\.' <<<"$stop_monitoring_body" \
   && fail "\`stopMonitoring\` touches enforcement (pf or the DNS proxy); it only stops the network monitor, like \`startMonitoring\`"
 
 gate_body="$(swift_function_body "$HELPER" 'private func applyRulesIfEnforcing(')"
