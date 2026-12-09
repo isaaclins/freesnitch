@@ -4458,7 +4458,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Изменение режима здесь меняет его для активного профиля «%@»."
+            "value" : "Изменение режима здесь меняет его для активного профиля %@."
           }
         }
       }
@@ -16082,6 +16082,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@»"
+          }
+        }
+      }
+    },
+    "Could not switch to %@. %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось переключиться на %1$@. %2$@"
           }
         }
       }

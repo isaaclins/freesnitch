@@ -64,6 +64,29 @@ if bad:
 assert "Run “%@”, then retry." in strings, "the retry hint lost its quoted key"
 assert strings["Run “%@”, then retry."]["localizations"]["ru"]["stringUnit"]["value"] == "Выполните «%@», затем повторите попытку."
 assert strings["“%@”"]["localizations"]["ru"]["stringUnit"]["value"] == "«%@»", "a quoted profile name lost its Russian quotes"
+# Messages that get an already quoted profile name (Profile.quoted) must not
+# quote it again in a translation, or Russian reads ««Cafe»».
+quoted_arg_keys = [
+    "Changing the mode here changes it for the %@ profile, which is active.",
+    "Could not switch to %@. %@",
+    "FreeSnitch could not switch to %@ on this network: %@. It keeps trying, and %@ stays active until it works.",
+    "FreeSnitch could not switch to this network's profile: %@. It keeps trying, and %@ stays active until it works.",
+    "Applies only while %@ is the active profile, which it is now.",
+    "Applies only while %@ is the active profile. %@ is active, so this rule stays dormant for now.",
+    "Adds this rule to %@.",
+    "%@ is the active profile, so this rule applies now.",
+    "Dormant until %@ is the active profile.",
+    "Switch to %@ automatically on this network.",
+    "Importing 1 rule replaces the rules in %@.",
+    "The file has no rules for %@, so that rule stays as it is.",
+    "There is no profile named %@ on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.",
+]
+for key in quoted_arg_keys:
+    assert key in strings, f"missing catalog entry {key!r}"
+    for lang, loc in strings[key].get("localizations", {}).items():
+        value = loc.get("stringUnit", {}).get("value", "")
+        assert "«%" not in value and "“%" not in value, f"{lang} quotes an already quoted name twice: {value!r}"
+assert "ru" in strings["Could not switch to %@. %@"].get("localizations", {}), "the menu bar switch failure has no Russian translation"
 print(f"PASS: {len(strings) - len(markdown_keys)} catalog entries carry no backticks in any language")
 PY
 
