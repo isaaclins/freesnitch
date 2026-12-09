@@ -1921,13 +1921,17 @@ for direct in 'func installPF(' 'func uninstallPF(' 'func flushAll('; do
   grep -Fq 'enforcement.serialized' <<<"$(swift_function_body "$HELPER" "$direct")" \
     || fail "\`$direct\` changes pf without waiting for an enforcement transition in progress"
 done
-# Stopping monitoring stops the DNS proxy, so it waits for a transition in
-# progress too: otherwise it could stop the proxy between an "on" request
-# loading pf and starting it, leaving pf on and the proxy off after "on"
-# replied success (#594).
-[[ "$(grep -c 'dns\.stop(' "$HELPER")" == 2 ]] && grep -Fq 'stopDNS: { [dns] in dns.stop() }' "$HELPER" \
-  && grep -Fq 'enforcement.serialized { dns.stop() }' <<<"$(swift_function_body "$HELPER" 'func stopMonitoring(')" \
-  || fail "the helper stops the DNS proxy outside the enforcement lock (only the switch steps and \`stopMonitoring\` under \`enforcement.serialized\` may)"
+# The DNS proxy is stopped only by turning enforcement off. Stopping
+# monitoring leaves it alone, so it can neither land between an "on" request
+# loading pf and starting the proxy (#594) nor leave pf loaded with the proxy
+# stopped while status still says enforcement is on (#745).
+[[ "$(grep -c 'dns\.stop(' "$HELPER")" == 1 ]] && grep -Fq 'stopDNS: { [dns] in dns.stop() }' "$HELPER" \
+  || fail "the helper stops the DNS proxy outside the serialized enforcement steps"
+stop_monitoring_body="$(swift_function_body "$HELPER" 'func stopMonitoring(')"
+grep -Fq 'netmon.stop()' <<<"$stop_monitoring_body" \
+  || fail "\`stopMonitoring\` no longer stops the network monitor, or the audit can no longer find it"
+grep -Eq 'dns\.|pf\.|enforcement\.' <<<"$stop_monitoring_body" \
+  && fail "\`stopMonitoring\` touches enforcement (pf or the DNS proxy); it only stops the network monitor, like \`startMonitoring\`"
 
 gate_body="$(swift_function_body "$HELPER" 'private func applyRulesIfEnforcing(')"
 grep -Fq 'pf.isLoaded' <<<"$gate_body" \
