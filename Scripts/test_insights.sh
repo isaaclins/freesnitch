@@ -1072,6 +1072,82 @@ struct InsightsHarness {
             check(false, "changed findings can be paged: \(error)")
         }
 
+        // MARK: Changed findings past 10,000 app and destination pairs (#574)
+        // An app sorting after more than 10,000 other pairs used to fall off
+        // the list without a word. Its update must still show, and a read cut
+        // by the scan bound must say so and never call a baseline row new.
+        let wideSupport = root.appendingPathComponent("Wide Support")
+        try! FileManager.default.createDirectory(at: wideSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let widePath = wideSupport.appendingPathComponent("Insights/insights.sqlite").path
+        let wideNow = Date()
+        let wideSince = wideNow.addingTimeInterval(-day)
+        do {
+            let wide = try InsightsStore(path: widePath, expectedUID: getuid())
+            var filler: [FlowObservation] = []
+            for index in 0..<10_001 {
+                filler.append(observation(app: "Busy", bundle: "com.aaa.busy", path: "/Applications/Busy.app",
+                                          host: "h\(index).busy.example.com",
+                                          ip: "10.\(index / 65536).\((index / 256) % 256).\(index % 256)",
+                                          at: wideNow.addingTimeInterval(-7000 + Double(index) * 0.1),
+                                          version: "1.0"))
+                if filler.count == InsightsLimits.maxBatchCount {
+                    try wide.record(filler)
+                    filler = []
+                }
+            }
+            filler += [
+                observation(app: "Zed", bundle: "com.zzz.zed", path: "/Applications/Zed.app",
+                            host: "old.zed.example.com", ip: "192.0.2.80",
+                            at: wideNow.addingTimeInterval(-7200), version: "1.0"),
+                observation(app: "Zed", bundle: "com.zzz.zed", path: "/Applications/Zed.app",
+                            host: "old.zed.example.com", ip: "192.0.2.80",
+                            at: wideNow.addingTimeInterval(-3600), version: "2.0"),
+                observation(app: "Zed", bundle: "com.zzz.zed", path: "/Applications/Zed.app",
+                            host: "new.zed.example.com", ip: "192.0.2.81",
+                            at: wideNow.addingTimeInterval(-3500), version: "2.0"),
+            ]
+            try wide.record(filler)
+            let report = try wide.report(for: InsightsQuery(kind: .findings, since: wideSince, limit: 50))
+            equal(report.findings.map(\.destination), ["new.zed.example.com"],
+                  "an app sorting after more than 10,000 pairs still shows its changed destination")
+            check(!report.incomplete, "a complete read is not marked incomplete")
+            check(!report.hasMore, "the one change is the whole list")
+        } catch {
+            check(false, "changed findings past 10,000 pairs: \(error)")
+        }
+        do {
+            // Bound the read so it stops inside Zed, after its 2.0 baseline
+            // row and before its new destination.
+            let cut = try InsightsStore(path: widePath, expectedUID: getuid(), maxFindingsScanRows: 10_003)
+            let report = try cut.report(for: InsightsQuery(kind: .findings, since: wideSince, limit: 50))
+            check(report.incomplete, "a read stopped by the scan bound says the list is incomplete")
+            check(!report.findings.contains { $0.destination == "old.zed.example.com" },
+                  "a read cut inside an app never reports its baseline destination as new")
+            check(report.findings.isEmpty, "the cut read shows no change it could not compare")
+            let tiny = try InsightsStore(path: widePath, expectedUID: getuid(), maxFindingsScanRows: 1)
+            let partial = try tiny.report(for: InsightsQuery(kind: .findings, since: wideSince, limit: 50))
+            check(partial.incomplete && partial.findings.isEmpty, "a bound of one row reports an incomplete empty list")
+            let encoded = try JSONEncoder().encode(partial)
+            let decoded = try JSONDecoder().decode(InsightsReport.self, from: encoded)
+            check(decoded.incomplete, "the incomplete flag survives the trip to the app")
+        } catch {
+            check(false, "a bounded changed read: \(error)")
+        }
+        do {
+            // A page that fills before the bound is complete, even when more
+            // rows follow it.
+            let early = try InsightsStore(path: pagedSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                          expectedUID: getuid(), maxFindingsScanRows: 52)
+            let report = try early.report(for: InsightsQuery(kind: .findings, since: Date().addingTimeInterval(-day),
+                                                             limit: 50))
+            equal(report.findings.count, 50, "a page that fills inside the bound is full")
+            check(report.hasMore && !report.incomplete, "it says more follow, not that it is incomplete")
+        } catch {
+            check(false, "a page that fills before the bound: \(error)")
+        }
+
         try? FileManager.default.removeItem(at: root)
         if failures > 0 {
             FileHandle.standardError.write(Data("insights harness: \(failures) failure(s)\n".utf8))

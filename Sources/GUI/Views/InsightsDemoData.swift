@@ -12,6 +12,13 @@ enum InsightsDemoData {
         DemoMode.isOn
     }
 
+    /// `FREESNITCH_DEMO_INSIGHTS_INCOMPLETE=1`: the helper stopped reading the
+    /// range before its end, for reviewing what the Changed list says then
+    /// (#574).
+    static var findingsIncomplete: Bool {
+        isEnabled && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_INCOMPLETE"] == "1"
+    }
+
     private static let now = Date()
 
     /// Each demo app and the destinations it reached, busiest first as the

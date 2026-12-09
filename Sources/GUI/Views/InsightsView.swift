@@ -558,6 +558,19 @@ struct InsightsView: View {
         }
     }
 
+    private func incompleteNotice(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.circle")
+            Text(text)
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
     /// The same call the button on the row makes, plus the two things a reader
     /// wants to take away from this screen (#78).
     @ViewBuilder
@@ -813,8 +826,15 @@ struct InsightsView: View {
             sectionTitle(String(localized: "New since an app update"),
                          subtitle: String(localized: "a change, not proof of anything"),
                          note: String(localized: "Places an app started connecting to after it was updated. New versions often add new servers, so this is a pointer, not an alarm. When FreeSnitch can't tell an app's version, it says so instead of guessing."))
+            if model.findingsIncomplete {
+                // The helper stopped reading before the end of the range, so
+                // say so instead of passing a partial list off as all (#574).
+                incompleteNotice(String(localized: "This range has more apps and destinations than FreeSnitch reads for this list, so some changes may be missing. Choose a shorter range to see them all."))
+            }
             if model.findings.isEmpty && !model.isLoading {
-                emptyState(String(localized: "No changed destinations in this range."))
+                if !model.findingsIncomplete {
+                    emptyState(String(localized: "No changed destinations in this range."))
+                }
             } else {
                 // A scroll view of cards, not a table: each finding carries its
                 // own action, and a button inside a `List` row never receives
@@ -1038,6 +1058,15 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
+    /// `FREESNITCH_DEMO_INSIGHTS_SECTION=findings` opens a demo on that
+    /// section, so a screenshot run can show it without a click.
+    static var initial: InsightsSection {
+        guard InsightsDemoData.isEnabled,
+              let raw = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_SECTION"],
+              let section = InsightsSection(rawValue: raw) else { return .apps }
+        return section
+    }
+
     var label: String {
         switch self {
         case .apps: return String(localized: "Apps")
@@ -1067,7 +1096,7 @@ final class InsightsViewModel: ObservableObject {
     private static let pageSize = InsightsPaging.pageSize
 
     @Published var range: InsightsRange = .week
-    @Published var section: InsightsSection = .apps
+    @Published var section: InsightsSection = InsightsSection.initial
     @Published var apps: [InsightsAppSummary] = []
     @Published var destinations: [InsightsDestinationSummary] = []
     @Published var unresolved: [InsightsUnresolvedDestination] = []
@@ -1115,6 +1144,8 @@ final class InsightsViewModel: ObservableObject {
     @Published var hasMoreUnresolved = false
     @Published var hasMoreProposals = false
     @Published var hasMoreFindings = false
+    /// The helper stopped reading the range before its end (#574).
+    @Published var findingsIncomplete = false
     @Published private(set) var source: InsightsDataSource = .rawEvents
 
     var changedAppCount: Int { Set(findings.map(\.appIdentity)).count }
@@ -1157,6 +1188,7 @@ final class InsightsViewModel: ObservableObject {
         loadOverview()
         if section != .findings {
             findings = []
+            findingsIncomplete = false
             loadFindings(offset: 0)
         }
         switch section {
@@ -1177,6 +1209,7 @@ final class InsightsViewModel: ObservableObject {
             loadProposals(offset: 0)
         case .findings:
             findings = []
+            findingsIncomplete = false
             loadFindings(offset: 0)
         }
     }
@@ -1204,6 +1237,7 @@ final class InsightsViewModel: ObservableObject {
         hasMoreUnresolved = false
         hasMoreProposals = false
         hasMoreFindings = false
+        findingsIncomplete = InsightsDemoData.findingsIncomplete
         hasMoreReachingApps = false
         apps = InsightsDemoData.apps
         unresolved = InsightsDemoData.unresolved
@@ -1396,6 +1430,7 @@ final class InsightsViewModel: ObservableObject {
             // A page that brought nothing new cannot be followed by one that
             // does, so the button goes instead of staying and doing nothing.
             self.hasMoreFindings = report.hasMore && (offset == 0 || !fresh.isEmpty)
+            self.findingsIncomplete = report.incomplete
         }
     }
 
