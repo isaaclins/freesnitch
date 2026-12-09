@@ -16168,6 +16168,17 @@
           }
         }
       }
+    },
+    "web content from Safari and other apps" : {
+      "comment" : "Names Apple's shared web process inside a sentence, as in: Creates a rule for <this> reaching example.com",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "веб-контента из Safari и других приложений"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

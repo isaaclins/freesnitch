@@ -91,7 +91,7 @@ struct ConnectionAlertView: View {
     /// What the answer will actually create, in the same words the Rules table
     /// uses, so the two can be recognised as the same thing.
     private var ruleSummary: String {
-        let name = processName
+        let name = isWebContent ? WebContentProcess.inlineName : processName
         let host = alert.connection.remoteHost.isEmpty
             ? alert.connection.remoteIP
             : alert.connection.remoteHost
@@ -320,7 +320,11 @@ struct UnsavedRememberedAnswerNotice: View {
     let compact: Bool
 
     private var app: String {
-        answer.processName.isEmpty
+        // Named as the alert it was answered on named it (#159).
+        if WebContentProcess.matches(processName: answer.processName, path: answer.rule.processPath) {
+            return WebContentProcess.title
+        }
+        return answer.processName.isEmpty
             ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known")
             : answer.processName
     }

@@ -234,10 +234,30 @@ struct MonitorTreeBuild: Sendable {
 /// the Rules table and the Monitor say so in the same words.
 enum WebContentProcess {
     static let title = String(localized: "Web content (Safari and other apps)")
+    /// The same name inside a sentence, where the title's capital is wrong.
+    static let inlineName = String(localized: "web content from Safari and other apps",
+                                   comment: "Names Apple's shared web process inside a sentence, as in: Creates a rule for <this> reaching example.com")
     static let explanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process, so FreeSnitch cannot tell which app this is for. A rule for it applies to web pages in all of them.")
 
+    /// Where macOS keeps WebKit: the system frameworks, the cryptex Safari
+    /// and the OS are updated through, and the staged copy older macOS
+    /// versions load a newer Safari's WebKit from. A process with the same
+    /// name anywhere else is not Apple's shared web process and keeps its own.
+    private static let systemWebKitFolders = [
+        "/System/Library/Frameworks/WebKit.framework/",
+        "/System/Volumes/Preboot/Cryptexes/",
+        "/System/Cryptexes/",
+        "/Library/Apple/System/Library/StagedFrameworks/Safari/WebKit.framework/",
+    ]
+
+    /// Decided by the path whenever there is one. The name alone counts only
+    /// when no path is known at all, as for a row the system reported
+    /// without one.
     static func matches(processName: String?, path: String?) -> Bool {
-        if let path, path.contains("/com.apple.WebKit.Networking.xpc/") { return true }
+        if let path, !path.isEmpty {
+            return path.contains("/com.apple.WebKit.Networking.xpc/")
+                && systemWebKitFolders.contains(where: { path.hasPrefix($0) })
+        }
         return processName?.hasPrefix("com.apple.WebKit.Networking") == true
     }
 }

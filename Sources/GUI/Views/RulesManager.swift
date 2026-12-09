@@ -892,7 +892,7 @@ struct RulesManagerView: View {
             Divider()
             if rules.count == 1, let rule = rules.first {
                 CopyMenuItem(title: "Copy Destination", value: rule.displayDestination)
-                CopyMenuItem(title: "Copy Process", value: rule.displayProcessName)
+                CopyMenuItem(title: "Copy Process", value: rule.processName ?? rule.displayProcessName)
                 if RowActions.canReveal(path: rule.processPath) {
                     Button("Reveal in Finder") { RowActions.revealInFinder(path: rule.processPath) }
                 }
@@ -2178,7 +2178,12 @@ private enum RuleDate {
 extension Rule {
     /// A rule for Apple's shared web process, which covers web pages in
     /// Safari, Mail and every app with a web view, not one app (#159).
-    var isWebContent: Bool { WebContentProcess.matches(processName: processName, path: processPath) }
+    /// Only a rule saved for the process's path: a legacy rule naming it only
+    /// by name applies to every app (#157) and is shown as that.
+    var isWebContent: Bool {
+        guard let processPath, !processPath.isEmpty else { return false }
+        return WebContentProcess.matches(processName: processName, path: processPath)
+    }
 
     var displayProcessName: String {
         // Named for what it does, as in the alert and the Monitor (#159).
