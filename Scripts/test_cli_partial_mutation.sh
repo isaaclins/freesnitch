@@ -112,6 +112,36 @@ struct Check {
             failures.append("unexpected error \(error)")
         }
 
+        // #751: `rules rm <missing> B C` where the helper refuses the first ID
+        // on its own and then drops on B. Nothing changed, so the helper's
+        // error is thrown with its status, but A's own failure must be in it.
+        do {
+            asked = []
+            _ = try await RuleMutationBatch.run([a, b, c]) { id in
+                asked.append(id)
+                if id == a { return "rule not found" }
+                throw gone
+            }
+            failures.append("a disconnect after only refusals must be thrown")
+        } catch let error as CLIError {
+            expect(asked == [a, b], "the batch must stop at the disconnect, asked \(asked)")
+            expect(error.exitCode == .helperUnreachable && error.code == "helper_unreachable",
+                   "the thrown error must keep the helper's exit status and code, got \(error.exitCode) \(error.code)")
+            expect(error.message.hasPrefix(gone.message), "the message must still lead with the helper error: \(error.message)")
+            expect(error.message.contains("Result unknown for rule \(b.uuidString)"), "the message must name B as in flight: \(error.message)")
+            expect(error.message.contains("1 rule after it was not attempted"), "the message must say C was not tried: \(error.message)")
+            expect(error.message.contains("Earlier failures: \(a.uuidString): rule not found"),
+                   "the message must list A's own earlier failure: \(error.message)")
+            let envelope = CLIEnvelope<AnyEncodable>.failure(command: "rules rm", error: error, data: nil)
+            let json = ((try? CLIJSON.encode(envelope)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+            let payload = json["error"] as? [String: Any]
+            expect(json["exitCode"] as? Int == 66, "JSON must keep the helper's exit 66")
+            expect((payload?["message"] as? String)?.contains("\(a.uuidString): rule not found") == true,
+                   "JSON error.message must hold A's earlier failure")
+        } catch {
+            failures.append("unexpected error \(error)")
+        }
+
         // A refusal for one ID is not a disconnect: the rest are still tried.
         do {
             asked = []
