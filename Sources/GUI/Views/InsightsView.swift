@@ -303,6 +303,7 @@ struct InsightsView: View {
                         }
                     }
                     listFooter(hasMore: model.hasMoreApps,
+                               loaded: model.apps.count,
                                title: String(localized: "Load more apps"),
                                action: { model.loadMoreApps() })
                 }
@@ -510,7 +511,7 @@ struct InsightsView: View {
                 .help("See every app that reached \(shared.displayName) in this range.")
             }
             Spacer(minLength: 8)
-            if model.hasMoreDestinations {
+            if model.hasMoreDestinations && !model.isAtPageLimit(loaded: model.destinations.count) {
                 Button("Load more destinations") { model.loadMoreDestinations() }
                     .controlSize(.small)
             }
@@ -531,8 +532,9 @@ struct InsightsView: View {
     /// One shape for "there is more where that came from", under the list
     /// rather than as its last row (#106).
     @ViewBuilder
-    private func listFooter(hasMore: Bool, title: String, action: @escaping () -> Void) -> some View {
-        if hasMore && !model.atPageLimit {
+    private func listFooter(hasMore: Bool, loaded: Int, title: String,
+                            action: @escaping () -> Void) -> some View {
+        if hasMore && !model.isAtPageLimit(loaded: loaded) {
             HStack {
                 Button(title, action: action)
                     .controlSize(.small)
@@ -642,6 +644,7 @@ struct InsightsView: View {
                         return [NSItemProvider(object: id as NSString)]
                     }
                     listFooter(hasMore: model.hasMoreUnresolved,
+                               loaded: model.unresolved.count,
                                title: String(localized: "Load more addresses"),
                                action: { model.loadMoreUnresolved() })
                 }
@@ -735,7 +738,7 @@ struct InsightsView: View {
                           : "Draft a rule for the selected app and this address. Nothing is enforced until you accept it.")
                 }
                 Spacer(minLength: 8)
-                if model.hasMoreReachingApps && !model.atPageLimit {
+                if model.hasMoreReachingApps && !model.isAtPageLimit(loaded: model.reachingApps.count) {
                     Button("Load more apps") { model.loadMoreReachingApps() }
                         .controlSize(.small)
                 }
@@ -851,6 +854,7 @@ struct InsightsView: View {
                     }
                 }
                 listFooter(hasMore: model.hasMoreFindings,
+                           loaded: model.findings.count,
                            title: String(localized: "Load more changes"),
                            action: { model.loadMoreFindings() })
             }
@@ -888,6 +892,7 @@ struct InsightsView: View {
                     }
                 }
                 listFooter(hasMore: model.hasMoreProposals,
+                           loaded: model.proposals.count,
                            title: String(localized: "Load more suggestions"),
                            action: { model.loadMoreProposals() })
             }
@@ -1059,12 +1064,7 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
 
 @MainActor
 final class InsightsViewModel: ObservableObject {
-    /// One page per request. The helper refuses anything larger, and a year of
-    /// rollups is never pulled across at once.
-    private static let pageSize = 50
-    /// A bounded screen: past this the answer is "narrow the range", not a
-    /// longer list.
-    private static let maximumPages = 10
+    private static let pageSize = InsightsPaging.pageSize
 
     @Published var range: InsightsRange = .week
     @Published var section: InsightsSection = .apps
@@ -1292,17 +1292,16 @@ final class InsightsViewModel: ObservableObject {
     func loadMoreProposals() { loadProposals(offset: proposals.count) }
     func loadMoreFindings() { loadFindings(offset: findings.count) }
 
-    /// Whether the next page would be refused. The view asks so it can say so
-    /// rather than offering a button that returns nothing (#136).
-    var atPageLimit: Bool {
-        let loaded = [apps.count, destinations.count, unresolved.count, proposals.count, findings.count,
-                      reachingApps.count]
-        return loaded.contains { $0 > Self.pageSize * Self.maximumPages }
+    /// Whether the next page of one list would be refused. The view asks so it
+    /// can say so rather than offering a button that returns nothing (#136).
+    /// Each list is judged by its own length, never by another list's (#575).
+    func isAtPageLimit(loaded: Int) -> Bool {
+        InsightsPaging.isAtLimit(loaded: loaded)
     }
 
     private func query(_ kind: InsightsQueryKind, offset: Int, appIdentity: String? = nil,
                        destinationKey: String? = nil, excludesLookups: Bool? = nil) -> InsightsQuery? {
-        guard offset <= Self.pageSize * Self.maximumPages else { return nil }
+        guard InsightsPaging.allowsPage(at: offset) else { return nil }
         let now = Date()
         return InsightsQuery(kind: kind,
                              appIdentity: appIdentity,
