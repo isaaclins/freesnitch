@@ -1571,6 +1571,44 @@ struct InsightsHarness {
         } catch {
             check(false, "No Name over the daily totals: \(error)")
         }
+        do {
+            // New Since Update over the daily totals orders a day's rows by
+            // when each was first seen. A late flow carrying an earlier time
+            // used to move a row ahead of the ones already loaded (#752).
+            let orderSupport = root.appendingPathComponent("First Seen Support")
+            try FileManager.default.createDirectory(at: orderSupport.appendingPathComponent("Insights"),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let ordered = try InsightsStore(path: orderSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                            expectedUID: getuid())
+            let orderNow = Date()
+            let dayStart = floor(orderNow.addingTimeInterval(-2 * day).timeIntervalSince1970 / day) * day
+            func kilo(_ host: String, _ offset: Double, _ version: String) -> FlowObservation {
+                observation(app: "Kilo", bundle: "com.example.kilo", path: "/Applications/Kilo.app",
+                            host: host, ip: "203.0.113.70",
+                            at: Date(timeIntervalSince1970: dayStart + offset), version: version)
+            }
+            try ordered.record([kilo("old.kilo.example.com", 60, "1.0"),
+                                kilo("a.kilo.example.com", 3600 + 10, "2.0"),
+                                kilo("b.kilo.example.com", 3600 + 20, "2.0"),
+                                kilo("c.kilo.example.com", 3600 + 30, "2.0")])
+            let since = orderNow.addingTimeInterval(-30 * day)
+            let first = try ordered.report(for: InsightsQuery(kind: .findings, since: since, until: orderNow, limit: 2))
+            equal(first.findings.map(\.destination), ["a.kilo.example.com", "b.kilo.example.com"],
+                  "New Since Update's first page holds the first two new destinations")
+            try ordered.record([kilo("c.kilo.example.com", 3600 + 5, "2.0")])
+            let unpinned = try ordered.report(for: InsightsQuery(kind: .findings, since: since, until: orderNow,
+                                                                 limit: 2, offset: 2, recordedThrough: Int64.max))
+            equal(unpinned.findings.map(\.destination), ["b.kilo.example.com"],
+                  "reading the first-seen times as they are now repeats a row (the #752 failure)")
+            let second = try ordered.report(for: InsightsQuery(kind: .findings, since: since, until: orderNow,
+                                                               limit: 2, offset: 2,
+                                                               recordedThrough: first.recordedThrough))
+            equal(second.findings.map(\.destination), ["c.kilo.example.com"],
+                  "New Since Update's next page keeps the first page's first-seen order")
+        } catch {
+            check(false, "New Since Update first-seen order: \(error)")
+        }
         expectThrow("a negative DNS line") {
             _ = try store.report(for: InsightsQuery(kind: .unresolved, since: now.addingTimeInterval(-day),
                                                     namesRecordedThrough: -1))

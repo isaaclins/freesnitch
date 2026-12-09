@@ -1065,7 +1065,7 @@ extension InsightsStore {
                freesnitch_rollup_destination(remote_host, remote_ip) AS destination,
                process_version AS version,
                strftime('%Y-%m-%d', observed_at, 'unixepoch') AS day,
-               COALESCE(bytes_in,0) AS bytes_in, COALESCE(bytes_out,0) AS bytes_out, decision
+               COALESCE(bytes_in,0) AS bytes_in, COALESCE(bytes_out,0) AS bytes_out, decision, observed_at
         FROM flow_observations
         WHERE flow_observations.rowid > ?3 AND remote_port <> 53
         """
@@ -1102,13 +1102,27 @@ extension InsightsStore {
         """
 
     /// The same for the per-version rollups behind New Since Update (#752).
+    /// That list also orders rows by the time each was first seen, and a late
+    /// flow carrying an earlier time lowers it. Where a late flow is what set
+    /// it, the time is read back from the events the first page could see,
+    /// within that one day; if those were trimmed meanwhile, the stored time
+    /// is kept.
     private static let pinnedVersionedRollupsSQL = """
         (SELECT r.app_identity AS app_identity, r.app_version AS app_version,
                 r.destination_key AS destination_key, r.utc_day AS utc_day,
                 r.connection_count - COALESCE(l.connections,0) AS connection_count,
-                r.first_seen AS first_seen
+                CASE WHEN r.first_seen IS NOT NULL AND l.first_seen IS NOT NULL AND l.first_seen <= r.first_seen
+                     THEN COALESCE((SELECT MIN(f.observed_at) FROM flow_observations AS f
+                                    WHERE f.observed_at >= CAST(strftime('%s', r.utc_day) AS REAL)
+                                      AND f.observed_at < CAST(strftime('%s', r.utc_day) AS REAL) + 86400
+                                      AND f.rowid <= ?3 AND f.remote_port <> 53
+                                      AND f.process_version = r.app_version
+                                      AND COALESCE(NULLIF(f.process_bundle_id,''), f.process_path) = r.app_identity
+                                      AND freesnitch_rollup_destination(f.remote_host, f.remote_ip) = r.destination_key),
+                                   r.first_seen)
+                     ELSE r.first_seen END AS first_seen
          FROM versioned_rollups AS r
-         LEFT JOIN (SELECT app, version, destination, day, COUNT(*) AS connections
+         LEFT JOIN (SELECT app, version, destination, day, COUNT(*) AS connections, MIN(observed_at) AS first_seen
                     FROM (\(lateFlowsSQL))
                     WHERE version IS NOT NULL AND day >= ?1 AND day <= ?2
                     GROUP BY app, version, destination, day) AS l
@@ -1820,7 +1834,7 @@ extension InsightsStore {
                 ), version_order AS (
                     SELECT d.app_identity, d.app_version, d.first_day,
                            (SELECT CASE WHEN COUNT(*) > COUNT(v.first_seen) THEN NULL ELSE MIN(v.first_seen) END
-                            FROM versioned_rollups v
+                            FROM ranged v
                             WHERE v.app_identity = d.app_identity AND v.app_version = d.app_version
                               AND v.utc_day = d.first_day) AS first_seen
                     FROM version_days d
