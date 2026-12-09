@@ -497,7 +497,7 @@ final class InsightsStore: @unchecked Sendable {
                         }
                         try fileManager.removeItem(atPath: file)
                     } else if errno != ENOENT {
-                        throw storeError("cannot inspect purge path: \(file)")
+                        throw systemError("cannot inspect purge path", file)
                     }
                 }
                 try openLocked()
@@ -523,9 +523,10 @@ final class InsightsStore: @unchecked Sendable {
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         let openResult = sqlite3_open_v2(path, &handle, flags, nil)
         guard openResult == SQLITE_OK, let handle else {
-            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "database open failed"
+            // Without a handle SQLite still names the result code (#631).
+            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(cString: sqlite3_errstr(openResult))
             if let handle { sqlite3_close(handle) }
-            throw storeError("\(message) (sqlite code \(openResult))")
+            throw storeError("\(message): \(path) (sqlite code \(openResult))")
         }
         db = handle
         do {
@@ -871,7 +872,7 @@ final class InsightsStore: @unchecked Sendable {
     private func secureSharedParent(_ directory: String) throws {
         var info = stat()
         guard lstat(directory, &info) == 0 else {
-            throw storeError("shared support directory is missing: \(directory)")
+            throw systemError("cannot inspect shared support directory", directory)
         }
         guard (info.st_mode & S_IFMT) == S_IFDIR,
               info.st_uid == expectedUID,
@@ -886,7 +887,7 @@ final class InsightsStore: @unchecked Sendable {
             try securePath(directory, info: info, kind: S_IFDIR, mode: 0o700)
             return
         }
-        guard errno == ENOENT else { throw storeError("cannot inspect Insights directory") }
+        guard errno == ENOENT else { throw systemError("cannot inspect Insights directory", directory) }
         try fileManager.createDirectory(atPath: directory, withIntermediateDirectories: false,
                                         attributes: [.posixPermissions: 0o700])
         try secureNewPath(directory, mode: 0o700, kind: S_IFDIR)
@@ -905,17 +906,17 @@ final class InsightsStore: @unchecked Sendable {
                 try securePath(file, info: info, kind: S_IFREG, mode: 0o600)
                 existing.insert(file)
             } else if errno != ENOENT {
-                throw storeError("cannot inspect store file: \(file)")
+                throw systemError("cannot inspect store file", file)
             }
         }
         return existing
     }
 
     private func secureNewPath(_ file: String, mode: Int16, kind: mode_t? = nil) throws {
-        guard chown(file, expectedUID, gid_t.max) == 0 else { throw storeError("cannot set owner: \(file)") }
-        guard chmod(file, mode_t(mode)) == 0 else { throw storeError("cannot set mode: \(file)") }
+        guard chown(file, expectedUID, gid_t.max) == 0 else { throw systemError("cannot set owner", file) }
+        guard chmod(file, mode_t(mode)) == 0 else { throw systemError("cannot set mode", file) }
         var info = stat()
-        guard lstat(file, &info) == 0 else { throw storeError("cannot verify path: \(file)") }
+        guard lstat(file, &info) == 0 else { throw systemError("cannot verify path", file) }
         try securePath(file, info: info, kind: kind ?? S_IFREG, mode: mode)
     }
 
@@ -939,7 +940,7 @@ final class InsightsStore: @unchecked Sendable {
             if lstat(file, &info) == 0 {
                 try securePath(file, info: info, kind: S_IFREG, mode: 0o600)
             } else if errno != ENOENT {
-                throw storeError("cannot inspect database companion: \(file)")
+                throw systemError("cannot inspect database companion", file)
             }
         }
     }
@@ -958,6 +959,13 @@ final class InsightsStore: @unchecked Sendable {
 
     private func storeError(_ message: String) -> NSError {
         NSError(domain: "InsightsStore", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    /// A failed system call on `file`, with the system's own reason (#631).
+    /// `code` defaults to `errno` as it stands at the call, so call this
+    /// straight after the call that failed.
+    private func systemError(_ message: String, _ file: String, code: Int32 = errno) -> NSError {
+        storeError("\(message): \(file) (\(String(cString: strerror(code))))")
     }
 }
 

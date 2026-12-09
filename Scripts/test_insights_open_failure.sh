@@ -3,6 +3,7 @@
 # directory has the wrong mode, and one over a corrupt database, through the
 # helper's own open path, and checks the reason reaches the helper's message
 # instead of a bare "unavailable", and that an open store reports no failure.
+# A path the store can't inspect names the path and the system's reason (#631).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -78,6 +79,36 @@ struct InsightsOpenFailureHarness {
         let brokenReason = broken.failure ?? ""
         check(!brokenReason.isEmpty && brokenReason.lowercased().contains("not a database"),
               "a corrupt database keeps SQLite's reason (\(brokenReason))")
+
+        // A path under a plain file: the system says why it can't look (#631).
+        let plain = (root as NSString).appendingPathComponent("plain")
+        try Data("x".utf8).write(to: URL(fileURLWithPath: plain))
+        let underFile = InsightsStore.openForHelper {
+            try InsightsStore(path: plain + "/Support/Insights/insights.sqlite", expectedUID: uid)
+        }
+        let underFileReason = underFile.failure ?? ""
+        check(underFile.store == nil && underFileReason.contains("Not a directory")
+                && underFileReason.contains(plain + "/Support"),
+              "a path under a plain file names the path and \"Not a directory\" (\(underFileReason))")
+
+        // A shared folder the store can't search: the Insights directory
+        // lookup names its path and the system reason (#631). Root can
+        // search any folder, so this only means something for a normal user.
+        if uid != 0 {
+            let locked = (root as NSString).appendingPathComponent("locked")
+            try fm.createDirectory(atPath: locked, withIntermediateDirectories: false,
+                                   attributes: [.posixPermissions: 0o755])
+            chmod(locked, 0o600)
+            let unsearchable = InsightsStore.openForHelper {
+                try InsightsStore(path: locked + "/Insights/insights.sqlite", expectedUID: uid)
+            }
+            chmod(locked, 0o755)
+            let unsearchableReason = unsearchable.failure ?? ""
+            check(unsearchable.store == nil
+                    && unsearchableReason.contains("cannot inspect Insights directory: \(locked)/Insights")
+                    && unsearchableReason.contains("Permission denied"),
+                  "an unsearchable folder names the Insights path and \"Permission denied\" (\(unsearchableReason))")
+        }
 
         // Without a reason the message is still the old one, never empty.
         check(InsightsStore.unavailableMessage(nil) == "insights store is unavailable",
