@@ -291,11 +291,13 @@ struct SettingsView: View {
     /// Lookups have reached the proxy lately: a sign the setting above
     /// works, which no setting can give (an exit node or the tailnet's own
     /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
-    private var lookupsArrive: Bool {
+    /// nil while FreeSnitch hasn't watched the count across a status yet,
+    /// so the tab says it is checking instead of "no lookups" (#729).
+    private var lookupsArrive: Bool? {
         // Reading dnsTick only makes SwiftUI redraw on every refresh, so the
         // line turns back to "No" once the two minutes pass.
         _ = dnsTick
-        return DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: Date())
+        return DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.lookupsArrive(at: Date())
     }
 
     /// A DNS server set to one of this Mac's own network addresses. Before
@@ -368,7 +370,10 @@ struct SettingsView: View {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
-        if let vpnDNS, reachesProxyThroughVPN, lookupsArrive {
+        if let vpnDNS, reachesProxyThroughVPN, lookupsArrive != false {
+            if lookupsArrive == nil {
+                return (String(localized: "Checking", comment: "Whether this Mac uses the DNS proxy, before FreeSnitch has watched lookups arrive"), vpnDNS)
+            }
             return (String(localized: "Probably, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A
