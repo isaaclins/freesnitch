@@ -1007,8 +1007,8 @@ require_text "$FILTER" "IPCConnection.shared.promptUser(flowJSON: data," \
 # the 60 s ask timeout (#643).
 require_text "$FILTER" "onFailure: { answer(.unanswered) })" \
   "an asked flow whose call to the GUI fails waits for the ask timeout"
-prompt_error_handler="$(grep -A2 -F "connection.remoteObjectProxyWithErrorHandler({ [weak self, weak connection] _ in" "$IPC")"
-grep -Fxq "            onFailure()" <<<"$prompt_error_handler" \
+prompt_error_handler="$(grep -A3 -F "connection.remoteObjectProxyWithErrorHandler({ [weak self, weak connection] _ in" "$IPC")"
+grep -Eq '^[[:space:]]*onFailure\(\)[[:space:]]*$' <<<"$prompt_error_handler" \
   || fail "IPCConnection.promptUser no longer reports a failed call to the GUI"
 require_text "$PAUSED_FLOWS" "guard ask({ pending.settle(\$0) }) else { return false }" \
   "a flow nobody could be asked about is left for PausedFlowResumer to resume"
