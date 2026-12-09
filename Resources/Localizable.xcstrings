@@ -8438,12 +8438,12 @@
         }
       }
     },
-    "the saved edits are damaged. Reset to what shipped starts the list over from its source" : {
+    "the saved edits are damaged. Reset to what shipped repairs them. A list with a source starts over from it, and a typed list keeps its names" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "сохранённые изменения повреждены. «Вернуть исходный список» заново собирает список из его источника"
+            "value" : "сохранённые изменения повреждены. «Вернуть исходный список» исправляет их. Список с источником собирается заново из него, а список, введённый вручную, сохраняет свои имена"
           }
         }
       }

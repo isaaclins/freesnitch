@@ -333,7 +333,8 @@ struct Verify {
             check(false, "typed reset: a typed list with damaged edits can be reset, got \(error)")
         }
         let rebuiltEdits = try? store.blocklistEdits(id: typed.id)
-        check(rebuiltEdits == BlocklistEdits(added: ["t1.example", "t3.example", "t4.example"]),
+        check(rebuiltEdits.map { Set($0.added) } == typedNames && rebuiltEdits?.added.count == typedNames.count
+                && rebuiltEdits?.removed.isEmpty == true,
               "typed reset: the edits decode again and hold the saved names, got \(String(describing: rebuiltEdits))")
         check(names(store, typed.id) == typedNames && store.blocklist(id: typed.id)?.entryCount == typedNames.count,
               "typed reset: the saved names are kept")

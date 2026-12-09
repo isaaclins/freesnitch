@@ -1609,7 +1609,7 @@ public final class RuleStore: @unchecked Sendable {
         // A row that does not decode is damaged, not empty: answering no
         // edits would let the next add or remove save over it (#654).
         guard let edits = try decodedBlocklistEditsLocked(id: id) else {
-            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged. Reset to what shipped starts the list over from its source"))
+            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged. Reset to what shipped repairs them. A list with a source starts over from it, and a typed list keeps its names"))
         }
         return edits
     }
@@ -1804,12 +1804,13 @@ public final class RuleStore: @unchecked Sendable {
         try setSettingLocked(Self.blocklistEditsKey(id), String(decoding: data, as: UTF8.self))
     }
 
-    /// Every saved name of one list, in the order they were saved. A read that
+    /// Every saved name of one list, sorted, so the rebuilt edits do not depend
+    /// on the order a download happened to save them in. A read that
     /// fails throws, so nobody acts on a partial list as if it were whole.
     private func blocklistEntryNamesLocked(id: UUID) throws -> [String] {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=? ORDER BY rowid;"
+        let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=? ORDER BY domain;"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             throw sqliteErrorLocked(code: 3)
         }
