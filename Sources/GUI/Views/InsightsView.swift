@@ -1334,6 +1334,8 @@ final class InsightsViewModel: ObservableObject {
     /// Counts the suggestions the helper sent, not the ones kept on screen,
     /// so the next page starts right after the last row it sent (#743).
     private(set) var proposalsCursor = InsightsPageCursor()
+    /// The offset of the Suggestions page still waiting for its answer.
+    private var proposalsPageInFlight: Int?
 
     func loadMoreApps() { loadApps(offset: apps.count) }
     func loadMoreDestinations() { loadDestinations(offset: destinations.count) }
@@ -1490,13 +1492,19 @@ final class InsightsViewModel: ObservableObject {
         if offset == 0 {
             proposalsGate.restart()
             proposalsCursor = InsightsPageCursor()
+            proposalsPageInFlight = nil
         }
+        // A second click while a page loads would bring the same page back,
+        // add nothing, and read on to a page nobody asked for (#231, #743).
+        if offset > 0 && proposalsPageInFlight != nil { return }
         guard let helper = state?.helper, let request = query(.proposals, list: .proposals, offset: offset) else { return }
         isLoading = true
+        proposalsPageInFlight = offset
         let ticket = proposalsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
             guard let self, self.proposalsGate.accepts(ticket) else { return }
             self.isLoading = false
+            if self.proposalsPageInFlight == offset { self.proposalsPageInFlight = nil }
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
             // Do not keep proposing something the user already decided. The

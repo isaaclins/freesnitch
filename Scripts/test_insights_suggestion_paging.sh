@@ -162,6 +162,12 @@ else
   fail "the Suggestions footer judges the page limit by the rows kept"
 fi
 
+if grep -q 'if offset > 0 && proposalsPageInFlight != nil { return }' "$VIEW"; then
+  pass "a second Load more while a page loads asks for nothing"
+else
+  fail "a second Load more while a page loads asks again"
+fi
+
 if [ "$failures" -ne 0 ]; then
   printf 'suggestion paging: %d check(s) failed\n' "$failures" >&2
   exit 1
