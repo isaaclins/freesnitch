@@ -141,7 +141,7 @@ struct MenubarPopoverView: View {
         profileClient.activate(profileName: name) { ok, message in
             guard !ok, request == switchRequest else { return }
             let reason = message ?? String(localized: "The helper did not say why.")
-            switchFailure = String(localized: "Could not switch to \(name). \(reason)")
+            switchFailure = String(localized: "Could not switch to \(Profile.quoted(name)). \(reason)")
         }
     }
 

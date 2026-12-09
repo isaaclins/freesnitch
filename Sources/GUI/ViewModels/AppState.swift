@@ -674,7 +674,7 @@ final class AppState: ObservableObject {
     var modeOwnerDescription: String? {
         let name = activeProfile
         guard name != Profile.defaultName else { return nil }
-        return String(localized: "Changing the mode here changes it for the \(name) profile, which is active.")
+        return String(localized: "Changing the mode here changes it for the \(Profile.quoted(name)) profile, which is active.")
     }
 
     /// Takes the mode from the helper's status, which is the active profile's
