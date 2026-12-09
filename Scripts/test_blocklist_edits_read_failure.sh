@@ -23,7 +23,9 @@
 # Reset is the way out of a damaged row (#659): it clears the edits and every
 # saved name of the list, so no name added by hand keeps blocking, and the next
 # refresh rebuilds the list from its source. A query that fails still refuses
-# the reset.
+# the reset. A list with no source is only names the user typed, so there the
+# reset rebuilds the edits from its saved names instead and nothing is lost
+# (#765).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -299,20 +301,77 @@ struct Verify {
         check(try store.blocklistEdits(id: beta.id) == BlocklistEdits(added: ["b-new.example"]),
               "damaged reset: the list takes hand edits again")
 
-        // A list with no source is only its hand edits: a reset of damaged
-        // edits leaves it empty, blocking nothing.
-        let typed = try store.addLocalBlocklist(name: "Typed", domains: ["t1.example", "t2.example"],
+        // A list with no source is only names the user typed (#765): a reset
+        // of damaged edits rebuilds the edits from its saved names, so the
+        // list keeps every name and blocks exactly what it did.
+        let typed = try store.addLocalBlocklist(name: "Typed", domains: ["t1.example", "t2.example", "t3.example"],
                                                 profileName: Profile.defaultName)
-        sql(path, "UPDATE settings SET value='broken' WHERE key='blocklist_edits_\(typed.id.uuidString)';")
+        try store.removeBlocklistEntries(id: typed.id, domains: ["t2.example"])
+        try store.addBlocklistEntries(id: typed.id, domains: ["t4.example"])
+        _ = await manager.refresh()
+        let typedNames: Set<String> = ["t1.example", "t3.example", "t4.example"]
+        check(names(store, typed.id) == typedNames && published.isSuperset(of: typedNames),
+              "typed reset: the typed list blocks its names before the edits are damaged")
+        let typedKey = "blocklist_edits_\(typed.id.uuidString)"
+        sql(path, "UPDATE settings SET value='broken' WHERE key='\(typedKey)';")
+        check(isReadFailure { _ = try store.addBlocklistEntries(id: typed.id, domains: ["x.example"]) },
+              "typed reset: the list is stuck before the reset")
+        func readFailureReason(_ id: UUID) -> String? {
+            do { _ = try store.blocklistEdits(id: id); return nil }
+            catch RuleStore.StoreError.blocklistEditsReadFailed(let reason) { return reason }
+            catch { return nil }
+        }
+        check(readFailureReason(typed.id)?.contains("keeps the names you typed") == true,
+              "typed reset: the message says the reset keeps the typed names")
+        sql(path, "UPDATE settings SET value='broken' WHERE key='\(betaKey)';")
+        check(readFailureReason(beta.id)?.contains("starts the list over from its source") == true,
+              "typed reset: a list with a source is told it starts over from its source")
+        sql(path, "UPDATE settings SET value='' WHERE key='\(betaKey)';")
+        let typedBefore = store.blocklist(id: typed.id)
+
+        // A saved-names read that fails refuses the reset and changes nothing.
+        sql(path, "ALTER TABLE blocklist_entries RENAME TO blocklist_entries_away;")
+        check((try? store.clearBlocklistEdits(id: typed.id)) == nil,
+              "typed reset: a reset whose saved names cannot be read is refused")
+        sql(path, "ALTER TABLE blocklist_entries_away RENAME TO blocklist_entries;")
+        check(value(path, "SELECT value FROM settings WHERE key='\(typedKey)';") == "broken",
+              "typed reset: a refused reset leaves the damaged row as it was")
+
         do {
             try store.clearBlocklistEdits(id: typed.id)
-            check(true, "damaged reset: a typed list with damaged edits can be reset")
+            check(true, "typed reset: a typed list with damaged edits can be reset")
         } catch {
-            check(false, "damaged reset: a typed list with damaged edits can be reset, got \(error)")
+            check(false, "typed reset: a typed list with damaged edits can be reset, got \(error)")
         }
-        _ = await manager.refresh()
-        check(names(store, typed.id).isEmpty && published.isDisjoint(with: ["t1.example", "t2.example"]),
-              "damaged reset: the typed list blocks nothing afterwards")
+        let rebuiltEdits = try? store.blocklistEdits(id: typed.id)
+        check(rebuiltEdits.map { Set($0.added) } == typedNames && rebuiltEdits?.added.count == typedNames.count
+                && rebuiltEdits?.removed.isEmpty == true,
+              "typed reset: the edits decode again and hold the saved names, got \(String(describing: rebuiltEdits))")
+        check(names(store, typed.id) == typedNames && store.blocklist(id: typed.id)?.entryCount == typedNames.count,
+              "typed reset: the saved names are kept")
+        check(store.blocklist(id: typed.id)?.lastUpdated == typedBefore?.lastUpdated,
+              "typed reset: the list does not look freshly updated")
+        let typedRound = await manager.refresh()
+        check(!typedRound.failedLists.contains("Typed") && !typedRound.unsavedLists.contains("Typed"),
+              "typed reset: the next refresh handles the list cleanly")
+        check(names(store, typed.id) == typedNames && published.isSuperset(of: typedNames)
+                && !published.contains("t2.example"),
+              "typed reset: after the next refresh the list still blocks the names typed for it, and only those")
+        try store.addBlocklistEntries(id: typed.id, domains: ["t5.example"])
+        try store.removeBlocklistEntries(id: typed.id, domains: ["t1.example"])
+        check(names(store, typed.id) == ["t3.example", "t4.example", "t5.example"],
+              "typed reset: the list takes hand edits again")
+
+        // A typed list whose damaged row and saved names are both empty ends
+        // up empty, with edits that decode.
+        let empty = try store.addLocalBlocklist(name: "Emptied", domains: ["e.example"],
+                                                profileName: Profile.defaultName)
+        try store.removeBlocklistEntries(id: empty.id, domains: ["e.example"])
+        sql(path, "UPDATE settings SET value='broken' WHERE key='blocklist_edits_\(empty.id.uuidString)';")
+        check((try? store.clearBlocklistEdits(id: empty.id)) != nil
+                && (try? store.blocklistEdits(id: empty.id)) == BlocklistEdits()
+                && names(store, empty.id).isEmpty,
+              "typed reset: a typed list with no saved names resets to empty edits that decode")
 
         if failures == 0 {
             print("blocklist edits read failure: PASS (all checks)")

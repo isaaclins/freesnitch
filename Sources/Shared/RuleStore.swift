@@ -1609,7 +1609,11 @@ public final class RuleStore: @unchecked Sendable {
         // A row that does not decode is damaged, not empty: answering no
         // edits would let the next add or remove save over it (#654).
         guard let edits = try decodedBlocklistEditsLocked(id: id) else {
-            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged. Reset to what shipped starts the list over from its source"))
+            // What the reset does depends on the kind of list (#765).
+            let typed = blocklistLocked(id: id)?.url.trimmingCharacters(in: .whitespaces).isEmpty ?? false
+            throw StoreError.blocklistEditsReadFailed(typed
+                ? String(localized: "the saved edits are damaged. Reset to what shipped repairs them and keeps the names you typed")
+                : String(localized: "the saved edits are damaged. Reset to what shipped clears them and starts the list over from its source"))
         }
         return edits
     }
@@ -1685,10 +1689,18 @@ public final class RuleStore: @unchecked Sendable {
     /// edits and the next download rebuilds it from its source. Until then the
     /// list blocks nothing, which only ever blocks less. A read that fails for
     /// any other reason still refuses the reset.
+    /// A list with no source is the exception (#765): every saved name of it
+    /// was typed by the user, so its edits are rebuilt from those saved names
+    /// and the list keeps blocking exactly what it did.
     public func clearBlocklistEdits(id: UUID) throws {
         try inTransaction {
-            guard blocklistLocked(id: id) != nil else { throw StoreError.blocklistNotFound(id) }
+            guard let list = blocklistLocked(id: id) else { throw StoreError.blocklistNotFound(id) }
             guard let added = try decodedBlocklistEditsLocked(id: id)?.added else {
+                if list.url.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let saved = try blocklistEntryNamesLocked(id: id)
+                    try writeBlocklistEditsLocked(id: id, BlocklistEdits(added: saved))
+                    return
+                }
                 try setSettingLocked(Self.blocklistEditsKey(id), "")
                 try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
@@ -1794,6 +1806,29 @@ public final class RuleStore: @unchecked Sendable {
         guard blocklistLocked(id: id) != nil else { throw StoreError.blocklistNotFound(id) }
         let data = try JSONEncoder().encode(edits)
         try setSettingLocked(Self.blocklistEditsKey(id), String(decoding: data, as: UTF8.self))
+    }
+
+    /// Every saved name of one list, sorted, so the rebuilt edits do not depend
+    /// on the order a download happened to save them in. A read that
+    /// fails throws, so nobody acts on a partial list as if it were whole.
+    private func blocklistEntryNamesLocked(id: UUID) throws -> [String] {
+        var stmt: OpaquePointer?
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=? ORDER BY domain;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw sqliteErrorLocked(code: 3)
+        }
+        sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+        var names: [String] = []
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_DONE { break }
+            guard rc == SQLITE_ROW else { throw sqliteErrorLocked(code: 4) }
+            guard let c = sqlite3_column_text(stmt, 0) else { continue }
+            names.append(String(decoding: UnsafeBufferPointer(start: c, count: Int(sqlite3_column_bytes(stmt, 0))),
+                                as: UTF8.self))
+        }
+        return names
     }
 
     private func insertBlocklistEntriesLocked(id: UUID, domains: [String]) throws {
