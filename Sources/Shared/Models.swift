@@ -451,6 +451,26 @@ public struct MonitorSourceFailure: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Where the switch "Use FreeSnitch for this Mac's DNS" stands (#160).
+public struct SystemDNSStatus: Codable, Sendable, Equatable {
+    /// The user's setting.
+    public var enabled: Bool
+    /// The Mac's network services point at the proxy right now.
+    public var pointed: Bool
+    /// Services left alone, such as a VPN's.
+    public var skipped: [String]
+    /// Why the Mac is not pointed at the proxy although the setting is on,
+    /// or why its own servers came back.
+    public var problem: String?
+
+    public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil) {
+        self.enabled = enabled
+        self.pointed = pointed
+        self.skipped = skipped
+        self.problem = problem
+    }
+}
+
 public struct HelperStatus: Codable, Sendable {
     /// The build the helper process is actually running. Captured when the
     /// process started, so an in-place update cannot change it under a daemon
@@ -527,13 +547,17 @@ public struct HelperStatus: Codable, Sendable {
     /// tell whether a VPN really passes lookups on to it (#437). Optional so
     /// status payloads from older helpers still decode.
     public var dnsQueries: Int?
+    /// "Use FreeSnitch for this Mac's DNS" (#160). Nil from a helper that
+    /// predates the switch, so the app can hide it there.
+    public var systemDNS: SystemDNSStatus?
     /// The anchor is loaded but packets do not pass through it yet.
     public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
     /// True when this helper answers `refreshBlocklistsOutcome` (#505). A
     /// helper without that call drops it unanswered, so the app asks only a
     /// helper that says it has it. Nil from helpers that predate it.
     public var answersRefreshOutcome: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil) {
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil) {
+        self.systemDNS = systemDNS
         self.answersRefreshOutcome = answersRefreshOutcome
         self.dnsQueries = dnsQueries
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure

@@ -79,6 +79,13 @@ final class AppState: ObservableObject {
     @Published var helperOtherCopyPath: String?
     @Published var pfctlEnabled: Bool = false
     @Published var dnsProxyEnabled: Bool = false
+    /// "Use FreeSnitch for this Mac's DNS" as the helper reports it (#160).
+    /// Nil while no helper that has the switch is connected.
+    @Published var systemDNS: SystemDNSStatus?
+    /// The switch was flipped and the helper has not answered yet.
+    @Published var systemDNSChangePending = false
+    /// Why the last flip did not take.
+    @Published var systemDNSFailure: String?
     /// When lookups last reached the DNS proxy, from the helper's count (#437).
     @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
@@ -270,6 +277,32 @@ final class AppState: ObservableObject {
         applyEnforcementToggle()
     }
 
+    /// Flips "Use FreeSnitch for this Mac's DNS" (#160). The switch shows the
+    /// new value only once the helper agreed; the status that follows says
+    /// whether the Mac now points at the proxy. A demo never reaches a helper.
+    func setSystemDNS(_ enabled: Bool) {
+        guard var current = systemDNS, !systemDNSChangePending else { return }
+        systemDNSFailure = nil
+        if DemoMode.isOn {
+            current.enabled = enabled
+            current.pointed = enabled && enforcementEnabled
+            systemDNS = current
+            return
+        }
+        systemDNSChangePending = true
+        helper.setSystemDNSEnabled(enabled) { [weak self] ok, message in
+            guard let self else { return }
+            self.systemDNSChangePending = false
+            if ok {
+                current.enabled = enabled
+                self.systemDNS = current
+            } else {
+                self.systemDNSFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
     /// The helper carried the change out.
     func enforcementChangeSucceeded() {
         enforcementToggle.changeSucceeded()
@@ -303,6 +336,7 @@ final class AppState: ObservableObject {
         pfctlEnabled = status.pfctlActive
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
+        if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
         var arrivals = dnsLookupArrivals
         arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
         if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }

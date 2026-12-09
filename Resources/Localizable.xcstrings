@@ -16158,6 +16158,79 @@
           }
         }
       }
+    },
+    "Use FreeSnitch for this Mac's DNS" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать FreeSnitch как DNS этого Mac"
+          }
+        }
+      }
+    },
+    "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. VPNs and DNS profiles are left alone and still take priority." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока защита включена, FreeSnitch назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
+          }
+        }
+      }
+    },
+    "Not changed: %@." : {
+      "comment" : "The value is a list of network service names, such as a VPN.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не изменено: %@."
+          }
+        }
+      }
+    },
+    "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS. %@" : {
+      "comment" : "The value is a sentence about VPNs or DNS profiles.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch назначил себя DNS-сервером этого Mac, фильтрует запросы и пересылает остальные по HTTPS. %@"
+          }
+        }
+      }
+    },
+    "This Mac sends its lookups to %@ directly." : {
+      "comment" : "The value is one or more DNS server addresses.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот Mac отправляет запросы напрямую на %@."
+          }
+        }
+      }
+    },
+    "Use FreeSnitch for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Параметр «Использовать FreeSnitch как DNS этого Mac» включён, но DNS-серверы этого Mac не изменены. Причина указана ниже."
+          }
+        }
+      }
+    },
+    "To send them through FreeSnitch, turn on Use FreeSnitch for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы направить их через FreeSnitch, включите ниже «Использовать FreeSnitch как DNS этого Mac». DNS-профиль, VPN или DNS-приложение имеют приоритет."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

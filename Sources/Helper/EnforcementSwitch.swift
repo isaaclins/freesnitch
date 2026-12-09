@@ -25,6 +25,12 @@ final class EnforcementSwitch: @unchecked Sendable {
         let uninstallPF: () throws -> Void
         let startDNS: () throws -> Void
         let stopDNS: () -> Void
+        /// Points the Mac's network DNS at the proxy when the user asked for
+        /// that (#160). Runs once the proxy is up.
+        var pointSystemDNS: () -> Void = {}
+        /// Puts the Mac's own DNS settings back. Runs before the proxy stops,
+        /// so the Mac never points at a proxy that is gone.
+        var restoreSystemDNS: () -> Void = {}
         /// pf did what was asked; any earlier pf error is cleared from status.
         let pfSucceeded: () -> Void
         /// pf refused; the error stays in status (issue #211).
@@ -59,17 +65,20 @@ final class EnforcementSwitch: @unchecked Sendable {
                 throw error
             }
             try steps.startDNS()
+            steps.pointSystemDNS()
             return (true, nil)
         } catch {
             // A rollback that cannot empty the anchor leaves pf on, so it
             // is recorded like a failed turn-off (issue #211).
             do { try steps.uninstallPF() } catch let rollbackError { steps.pfFailed(rollbackError) }
+            steps.restoreSystemDNS()
             steps.stopDNS()
             return (false, error.localizedDescription)
         }
     }
 
     private static func turnOff(_ steps: Steps) -> (Bool, String?) {
+        steps.restoreSystemDNS()
         steps.stopDNS()
         do {
             try steps.uninstallPF()

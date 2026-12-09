@@ -369,6 +369,10 @@ struct SettingsView: View {
         let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy,
                                           networkResolvers: network.networkResolvers,
                                           lookupsArrive: lookupsArrive)
+        if routesThroughProxy, state.systemDNS?.pointed == true {
+            return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
+                    String(localized: "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+        }
         if routesThroughProxy {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
@@ -388,9 +392,44 @@ struct SettingsView: View {
         let servers = systemResolvers.isEmpty
             ? String(localized: "the resolver your network or a DNS app provides")
             : systemResolvers.joined(separator: ", ")
+        if let systemDNS = state.systemDNS {
+            let advice = systemDNS.enabled
+                ? String(localized: "Use FreeSnitch for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below.")
+                : String(localized: "To send them through FreeSnitch, turn on Use FreeSnitch for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that.")
+            return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
+                    String(localized: "This Mac sends its lookups to \(servers) directly.") + " " + advice
+                    + (vpnDNS.map { " " + $0 } ?? ""))
+        }
         return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
                 String(localized: "This Mac sends its lookups to \(servers) directly. FreeSnitch does not change your network settings. To send them through FreeSnitch, set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS. A DNS profile, VPN or DNS app takes priority over that. Set it back before you turn enforcement off or remove FreeSnitch, or this Mac cannot look up names.")
                 + (vpnDNS.map { " " + $0 } ?? ""))
+    }
+
+    /// "Use FreeSnitch for this Mac's DNS" (#160). Shown only with a helper
+    /// that has the switch.
+    private func systemDNSSection(_ systemDNS: SystemDNSStatus) -> some View {
+        Section {
+            Toggle("Use FreeSnitch for this Mac's DNS", isOn: Binding(
+                get: { systemDNS.enabled },
+                set: { state.setSystemDNS($0) }))
+                .disabled(!state.helperConnected || state.systemDNSChangePending)
+            Text(systemDNSCaption(systemDNS))
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let problem = state.systemDNSFailure ?? (systemDNS.enabled ? systemDNS.problem : nil) {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func systemDNSCaption(_ systemDNS: SystemDNSStatus) -> String {
+        var text = String(localized: "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. VPNs and DNS profiles are left alone and still take priority.")
+        if systemDNS.enabled, systemDNS.pointed, !systemDNS.skipped.isEmpty {
+            text += " " + String(localized: "Not changed: \(systemDNS.skipped.joined(separator: ", ")).")
+        }
+        return text
     }
 
     /// "Tailscale", one name per connected VPN. The tunnel interface is
@@ -543,6 +582,9 @@ struct SettingsView: View {
                 }
                 Text("The DNS proxy runs inside the privileged helper and filters domain lookups against the enabled blocklists. It reports as running only once the helper confirms it.")
                     .font(.caption).foregroundColor(.secondary)
+            }
+            if let systemDNS = state.systemDNS {
+                systemDNSSection(systemDNS)
             }
         }
         .formStyle(.grouped)

@@ -35,4 +35,15 @@ service.start()
 // it never unregisters itself and never deletes the policy database.
 HelperBundleWatchdog.shared.startWatching(service: service)
 
+// launchd stops the helper with SIGTERM (shutdown, logout of the daemon,
+// uninstall). The proxy dies with it, so the Mac's own DNS settings go back
+// first when FreeSnitch had pointed them at the proxy (#160).
+signal(SIGTERM, SIG_IGN)
+let terminationSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+terminationSource.setEventHandler {
+    service.restoreSystemDNSBeforeExit()
+    exit(0)
+}
+terminationSource.resume()
+
 dispatchMain()

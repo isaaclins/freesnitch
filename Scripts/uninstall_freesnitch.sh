@@ -40,6 +40,10 @@ readonly PF_ANCHOR="${TEST_ROOT}/etc/pf.anchors/puresnitch"
 # the one target it may point at.
 readonly COMMAND_LINK="${TEST_ROOT}/usr/local/bin/freesnitch"
 readonly COMMAND_TARGET="/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
+# What the Mac's DNS settings were before "Use FreeSnitch for this Mac's DNS"
+# pointed them at the proxy (#160). The helper puts them back itself when it is
+# stopped; this file is only still here when it could not.
+readonly SYSTEM_DNS_BACKUP="${SUPPORT}/system-dns-backup.json"
 
 assume_yes=0
 remove_database=0
@@ -103,13 +107,15 @@ if [[ -n "$TEST_ROOT" ]]; then
   SYSTEMEXTENSIONSCTL="${FREESNITCH_SYSTEMEXTENSIONSCTL:-systemextensionsctl}"
   LAUNCHCTL="${FREESNITCH_LAUNCHCTL:-launchctl}"
   CSRUTIL="${FREESNITCH_CSRUTIL:-csrutil}"
+  NETWORKSETUP="${FREESNITCH_NETWORKSETUP:-/usr/sbin/networksetup}"
 else
   PFCTL="/sbin/pfctl"
   SYSTEMEXTENSIONSCTL="systemextensionsctl"
   LAUNCHCTL="launchctl"
   CSRUTIL="csrutil"
+  NETWORKSETUP="/usr/sbin/networksetup"
 fi
-readonly PFCTL SYSTEMEXTENSIONSCTL LAUNCHCTL CSRUTIL
+readonly PFCTL SYSTEMEXTENSIONSCTL LAUNCHCTL CSRUTIL NETWORKSETUP
 
 parse_arguments() {
   while [[ $# -gt 0 ]]; do
@@ -160,7 +166,7 @@ assert_exact_path() {
   local path="$1"
   [[ -n "$path" && "$path" == /* ]] || die "refusing a non-absolute path: $path"
   case "$path" in
-    "$APP"|"$SUPPORT"|"$INSIGHTS"|"$DATABASE"|"$DATABASE_WAL"|"$DATABASE_SHM"|"$DATABASE_JOURNAL"|"$HELPER_PLIST"|"$PF_ANCHOR"|"$COMMAND_LINK") ;;
+    "$APP"|"$SUPPORT"|"$INSIGHTS"|"$DATABASE"|"$DATABASE_WAL"|"$DATABASE_SHM"|"$DATABASE_JOURNAL"|"$HELPER_PLIST"|"$PF_ANCHOR"|"$COMMAND_LINK"|"$SYSTEM_DNS_BACKUP") ;;
     *) die "refusing an unexpected uninstall path: $path" ;;
   esac
 }
@@ -177,6 +183,7 @@ assert_fixed_paths() {
   [[ "${HELPER_PLIST#"$TEST_ROOT"}" == "/Applications/FreeSnitch.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist" ]] || die "helper plist guard changed"
   [[ "${PF_ANCHOR#"$TEST_ROOT"}" == "/etc/pf.anchors/puresnitch" ]] || die "PF anchor guard changed"
   [[ "${COMMAND_LINK#"$TEST_ROOT"}" == "/usr/local/bin/freesnitch" ]] || die "command link guard changed"
+  [[ "${SYSTEM_DNS_BACKUP#"$TEST_ROOT"}" == "/Library/Application Support/FreeSnitch/system-dns-backup.json" ]] || die "DNS backup guard changed"
   [[ "$COMMAND_TARGET" == "/Applications/FreeSnitch.app/Contents/Helpers/freesnitch" ]] || die "command target guard changed"
   [[ "$APP_BUNDLE_ID" == "io.isaaclins.freesnitch" && "$NETEXT_BUNDLE_ID" == "io.isaaclins.freesnitch.netext" ]] || die "bundle identifier guard changed"
   [[ "$HELPER_LABEL" == "io.isaaclins.freesnitch.helper" ]] || die "helper label guard changed"
@@ -349,6 +356,39 @@ deactivate_helper_for_uninstall() {
   fi
 }
 
+# Puts back the DNS servers "Use FreeSnitch for this Mac's DNS" saved (#160),
+# for each service that still points at the proxy. A service the user set to
+# something else meanwhile keeps that. Once the helper is stopped nothing
+# answers on 127.0.0.1, so a Mac left pointing there could not look up names.
+restore_system_dns() {
+  assert_exact_path "$SYSTEM_DNS_BACKUP"
+  [[ -e "$SYSTEM_DNS_BACKUP" || -L "$SYSTEM_DNS_BACKUP" ]] || return 0
+  [[ -f "$SYSTEM_DNS_BACKUP" && ! -L "$SYSTEM_DNS_BACKUP" ]] || die "refusing to read $SYSTEM_DNS_BACKUP: it is not a regular file"
+  local count i j name current server_count
+  local -a servers
+  count="$(/usr/bin/plutil -extract services raw -o - "$SYSTEM_DNS_BACKUP" 2>/dev/null)" \
+    || die "could not read $SYSTEM_DNS_BACKUP. Check System Settings > Network > Details > DNS for each network, set any DNS server of 127.0.0.1 back, then remove that file and rerun this script."
+  for (( i = 0; i < count; i++ )); do
+    name="$(/usr/bin/plutil -extract "services.$i.name" raw -o - "$SYSTEM_DNS_BACKUP")"
+    current="$("$NETWORKSETUP" -getdnsservers "$name" 2>/dev/null || true)"
+    if [[ "$current" != "127.0.0.1" ]]; then
+      log "Left the DNS servers of $name alone: they no longer point at FreeSnitch."
+      continue
+    fi
+    servers=()
+    if server_count="$(/usr/bin/plutil -extract "services.$i.servers" raw -o - "$SYSTEM_DNS_BACKUP" 2>/dev/null)"; then
+      for (( j = 0; j < server_count; j++ )); do
+        servers+=("$(/usr/bin/plutil -extract "services.$i.servers.$j" raw -o - "$SYSTEM_DNS_BACKUP")")
+      done
+    fi
+    (( ${#servers[@]} > 0 )) || servers=(Empty)
+    run_privileged "$NETWORKSETUP" -setdnsservers "$name" "${servers[@]}" \
+      || die "could not put the DNS servers of $name back. Set them in System Settings > Network > $name > Details > DNS, then rerun this script."
+    log "Put the DNS servers of $name back."
+  done
+  run_privileged rm -f -- "$SYSTEM_DNS_BACKUP"
+}
+
 helper_running_from_bundle() {
   command -v "$LAUNCHCTL" >/dev/null 2>&1 || return 1
   local output
@@ -402,6 +442,8 @@ main() {
 
   deactivate_helper_for_uninstall
   require_helper_not_running_from_bundle
+
+  restore_system_dns
 
   flush_pf_anchor
 

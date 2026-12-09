@@ -1316,6 +1316,32 @@ final class HelperClient: NSObject, ObservableObject {
 
     private static let enforcementTimeout: TimeInterval = 12
 
+    /// Flips "Use FreeSnitch for this Mac's DNS" (#160). Answers exactly once:
+    /// with the helper's reply, a transport failure, or after the same wait
+    /// as an enforcement change, since pointing the Mac at the proxy first
+    /// waits for the proxy to answer a test lookup.
+    func setSystemDNSEnabled(_ enabled: Bool, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        let lock = NSLock()
+        var finished = false
+        let finish: (Bool, String?) -> Void = { ok, message in
+            lock.lock()
+            if finished { lock.unlock(); return }
+            finished = true
+            lock.unlock()
+            Task { @MainActor in completion(ok, message) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.enforcementTimeout) {
+            finish(false, String(localized: "The helper did not answer within \(Int(Self.enforcementTimeout)) seconds."))
+        }
+        guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
+            finish(false, String(localized: "The change never reached the helper: \(error.localizedDescription)"))
+        }) as? HelperProtocol, let set = proxy.setSystemDNSEnabled else {
+            finish(false, String(localized: "The FreeSnitch helper is not connected."))
+            return
+        }
+        set(enabled) { ok, message in finish(ok, message) }
+    }
+
     /// The helper rolled back, so the UI must not keep claiming enforcement.
     private func failEnforcement(request: UUID, enabled: Bool, message: String) {
         guard enforcementRequestID == request else { return }
