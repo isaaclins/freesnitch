@@ -19,6 +19,20 @@ final class InsightsStore: @unchecked Sendable {
     /// How often a write hit the ceiling and was retried after trimming.
     /// Read by tests only; touched on `queue`.
     private(set) var fullRetryCount = 0
+    /// Calls waiting for `queue` right now (#566). Maintenance compacts the
+    /// file only while this is zero, so a long rewrite never starts in front
+    /// of a read or a recording batch that is already waiting.
+    private let waitingLock = NSLock()
+    private var waitingCalls = 0
+    /// Runs on the maintenance thread between two trim transactions, with
+    /// the store free. Tests only.
+    var betweenTrimStepsForTesting: (() -> Void)?
+    /// Runs on `queue` right before maintenance decides whether to compact.
+    /// Tests only.
+    var beforeCompactionForTesting: (() -> Void)?
+    /// How often maintenance put off compacting because a call was waiting.
+    /// Read by tests only.
+    private(set) var deferredCompactionCount = 0
 
     init(path: String = InsightsStore.defaultPath, expectedUID: uid_t = 0,
          maxDatabaseBytes: Int64 = InsightsLimits.maxDatabaseBytes) throws {
@@ -55,7 +69,30 @@ final class InsightsStore: @unchecked Sendable {
     /// default (on); a failed read throws, so nobody is told recording is on
     /// while the store cannot even answer the question (#267).
     func recordingEnabled() throws -> Bool {
-        try queue.sync { try recordingEnabledLocked() }
+        try onQueue { try recordingEnabledLocked() }
+    }
+
+    /// Every call from outside runs here, so maintenance can tell when
+    /// someone is waiting for the store (#566).
+    private func onQueue<T>(_ body: () throws -> T) rethrows -> T {
+        waitingLock.lock()
+        waitingCalls += 1
+        waitingLock.unlock()
+        return try queue.sync {
+            waitingLock.lock()
+            waitingCalls -= 1
+            waitingLock.unlock()
+            return try body()
+        }
+    }
+
+    private func othersAreWaiting() -> Bool { waitingCallCount > 0 }
+
+    /// Calls waiting for the store right now. Read by tests only.
+    var waitingCallCount: Int {
+        waitingLock.lock()
+        defer { waitingLock.unlock() }
+        return waitingCalls
     }
 
     private func recordingEnabledLocked() throws -> Bool {
@@ -63,7 +100,7 @@ final class InsightsStore: @unchecked Sendable {
     }
 
     func setRecordingEnabled(_ enabled: Bool) throws {
-        try queue.sync {
+        try onQueue {
             try executeLocked("INSERT OR REPLACE INTO settings(key,value) VALUES('recording_enabled',?);") { statement in
                 try self.bindText(statement, index: 1, value: enabled ? "1" : "0")
             }
@@ -72,7 +109,7 @@ final class InsightsStore: @unchecked Sendable {
 
     func record(_ observations: [FlowObservation]) throws {
         guard !observations.isEmpty else { return }
-        try queue.sync {
+        try onQueue {
             guard try recordingEnabledLocked() else { return }
             for observation in observations { try observation.validate() }
             try writeWithinBudgetLocked {
@@ -93,7 +130,7 @@ final class InsightsStore: @unchecked Sendable {
     func recordByteCounts(_ counts: [FlowByteCount]) throws {
         let counts = counts.filter(\.isValid)
         guard !counts.isEmpty else { return }
-        try queue.sync {
+        try onQueue {
             guard try recordingEnabledLocked() else { return }
             try writeWithinBudgetLocked {
                 for count in counts { try self.addBytesLocked(count) }
@@ -103,7 +140,7 @@ final class InsightsStore: @unchecked Sendable {
 
     func recordDNSMappings(_ mappings: [DNSMapping]) throws {
         guard !mappings.isEmpty else { return }
-        try queue.sync {
+        try onQueue {
             guard try recordingEnabledLocked() else { return }
             for mapping in mappings { try mapping.validate() }
             try writeWithinBudgetLocked {
@@ -187,33 +224,33 @@ final class InsightsStore: @unchecked Sendable {
     ///
     /// Each transaction drops at most `trimSlicesPerTransaction` slices, so
     /// the write-ahead log stays small even when a store that grew huge before
-    /// #228 is cut down on a nearly full disk. The recording path runs one
-    /// such transaction per batch; maintenance (`untilDone`) keeps going.
-    private func trimToBudgetLocked(force: Bool, untilDone: Bool = false) throws {
+    /// #228 is cut down on a nearly full disk. Every call runs one such
+    /// transaction. Maintenance calls it again with `continuing` while it
+    /// returns true, and gives the store back in between (#566).
+    @discardableResult
+    private func trimToBudgetLocked(force: Bool, continuing: Bool = false) throws -> Bool {
         let start = maxDatabaseBytes / 10 * 9
         let target = maxDatabaseBytes / 4 * 3
         var used = try usedBytesLocked()
-        guard force || used > start else { return }
+        guard force || used > (continuing ? target : start) else { return false }
         // A forced pass drops at least one slice: the write that was just
         // refused needs room, wherever the free pages stand.
         var mustTrim = force
-        var progressed = true
-        repeat {
-            try executeLocked("BEGIN IMMEDIATE;")
-            do {
-                progressed = false
-                for _ in 0..<Self.trimSlicesPerTransaction {
-                    guard mustTrim || used > target, try trimOldestLocked() else { break }
-                    mustTrim = false
-                    progressed = true
-                    used = try usedBytesLocked()
-                }
-                try executeLocked("COMMIT;")
-            } catch {
-                _ = try? executeLocked("ROLLBACK;")
-                throw error
+        var progressed = false
+        try executeLocked("BEGIN IMMEDIATE;")
+        do {
+            for _ in 0..<Self.trimSlicesPerTransaction {
+                guard mustTrim || used > target, try trimOldestLocked() else { break }
+                mustTrim = false
+                progressed = true
+                used = try usedBytesLocked()
             }
-        } while untilDone && progressed && used > target
+            try executeLocked("COMMIT;")
+        } catch {
+            _ = try? executeLocked("ROLLBACK;")
+            throw error
+        }
+        return progressed && used > target
     }
 
     private static let trimSlicesPerTransaction = 64
@@ -332,8 +369,15 @@ final class InsightsStore: @unchecked Sendable {
         Int32(min(max(maxDatabaseBytes / (64 * 1024), 16), 2_000))
     }
 
-    /// Deletes expired raw evidence and old UTC-day rollups. Call this from a
-    /// helper maintenance queue, never from an XPC reply callback.
+    /// Deletes expired raw evidence and old UTC-day rollups, then cuts the
+    /// history down to its budget. Call this from a helper maintenance queue,
+    /// never from an XPC reply callback.
+    ///
+    /// The store is held for one transaction at a time, never for the whole
+    /// pass (#566): cutting down a history of several gigabytes from before
+    /// #562 takes many transactions, and reads and recording batches that
+    /// queue up meanwhile run between them instead of waiting, or being
+    /// dropped, until the cut is done.
     func prune(now: Date = Date()) throws {
         try queue.sync {
             let rawCutoff = now.timeIntervalSince1970 - InsightsLimits.rawRetention
@@ -371,11 +415,46 @@ final class InsightsStore: @unchecked Sendable {
                 _ = try? executeLocked("ROLLBACK;")
                 throw error
             }
-            try trimToBudgetLocked(force: false, untilDone: true)
-            try compactIfOversizedLocked()
             try verifyDatabaseFilesLocked()
         }
+        var more = try queue.sync { try trimToBudgetLocked(force: false) }
+        while more {
+            betweenTrimStepsForTesting?()
+            more = try queue.sync {
+                let more = try trimToBudgetLocked(force: false, continuing: true)
+                try verifyDatabaseFilesLocked()
+                return more
+            }
+        }
+        try compactWhenIdle()
     }
+
+    /// Compacts an oversized file only at a moment nobody is waiting for the
+    /// store, because the rewrite holds it from start to end (#566). A busy
+    /// store is tried again shortly; if it never goes quiet, the next
+    /// maintenance run tries again. Meanwhile the file cannot grow: the
+    /// page limit stays at its current size.
+    private func compactWhenIdle() throws {
+        for attempt in 0..<Self.compactionAttempts {
+            if attempt > 0 { Thread.sleep(forTimeInterval: Self.compactionRetryDelay) }
+            let done: Bool = try queue.sync {
+                guard try fileIsOversizedLocked() else { return true }
+                beforeCompactionForTesting?()
+                guard !othersAreWaiting() else {
+                    deferredCompactionCount += 1
+                    return false
+                }
+                try compactIfOversizedLocked()
+                try verifyDatabaseFilesLocked()
+                return true
+            }
+            if done { return }
+        }
+        PSLog.notice(PSLog.helper, "Insights store stayed busy; compacting the oversized file is put off until the next maintenance run")
+    }
+
+    private static let compactionAttempts = 50
+    private static let compactionRetryDelay: TimeInterval = 0.1
 
     /// A store that grew past the ceiling before #228 keeps its size, because
     /// SQLite only reuses freed pages and never shrinks the file by itself.
@@ -383,17 +462,20 @@ final class InsightsStore: @unchecked Sendable {
     /// and put the ceiling back at `maxDatabaseBytes`. This runs from
     /// maintenance only, never on the recording path.
     private func compactIfOversizedLocked() throws {
-        let fileBytes = try pragmaIntLocked("page_count") * pragmaIntLocked("page_size")
-        guard fileBytes > maxDatabaseBytes else { return }
+        guard try fileIsOversizedLocked() else { return }
         try execLocked("VACUUM;")
         try execLocked("PRAGMA wal_checkpoint(TRUNCATE);")
         try applyPageLimitLocked()
     }
 
+    private func fileIsOversizedLocked() throws -> Bool {
+        try pragmaIntLocked("page_count") * pragmaIntLocked("page_size") > maxDatabaseBytes
+    }
+
     /// Close first so SQLite releases WAL/SHM handles, remove all three files,
     /// and reopen a clean schema.
     func purge() throws {
-        try queue.sync {
+        try onQueue {
             guard let current = db else { throw storeError("database is closed") }
             let result = sqlite3_close(current)
             guard result == SQLITE_OK else { throw storeError("database close failed: \(result)") }
@@ -907,7 +989,7 @@ extension InsightsStore {
 
     func report(for query: InsightsQuery, now: Date = Date()) throws -> InsightsReport {
         try query.validate(now: now)
-        return try queue.sync {
+        return try onQueue {
             let source = Self.source(for: query, now: now)
             let recording = try recordingEnabledLocked()
             let page: (apps: [InsightsAppSummary],
@@ -1362,7 +1444,7 @@ extension InsightsStore {
     /// that server known. Lookups are kept as raw events only, never rolled
     /// up, so the rollups need no such exception.
     func contactSnapshot(now: Date = Date()) throws -> InsightsContactSnapshot {
-        try queue.sync {
+        try onQueue {
             var contacts: [InsightsContact] = []
             let sql = """
                 SELECT app_identity, destination FROM (
