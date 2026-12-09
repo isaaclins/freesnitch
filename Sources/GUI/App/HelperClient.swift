@@ -949,27 +949,11 @@ final class HelperClient: NSObject, ObservableObject {
         // `remote` swallows transport errors, so a helper that went away
         // mid-call left this completion uncalled and a remembered alert answer
         // looked saved (#246). The error is reported instead, exactly once.
-        let lock = NSLock()
-        var finished = false
-        let finish: (Bool, String?) -> Void = { ok, message in
-            lock.lock()
-            guard !finished else {
-                lock.unlock()
-                return
-            }
-            finished = true
-            lock.unlock()
+        RuleSaveRequest.addRule(data, over: connection, describe: { error in
+            String(localized: "Could not reach the FreeSnitch helper: \(error.sentence)")
+        }, completion: { ok, message in
             Task { @MainActor in completion(ok, message) }
-        }
-        guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
-            finish(false, String(localized: "Could not reach the FreeSnitch helper: \(error.sentence)"))
-        }) as? HelperProtocol else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
-            return
-        }
-        proxy.addRule(ruleJSON: data) { ok, message in
-            finish(ok, message)
-        }
+        })
     }
 
     func reloadRules(_ rules: [Rule], completion: @MainActor @escaping (Bool, String?) -> Void) {
