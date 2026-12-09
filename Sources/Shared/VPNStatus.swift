@@ -227,11 +227,16 @@ public enum VPNStatus {
     /// are the DNS servers of the network underneath the VPN.
     /// `lookupsArrive` is whether the proxy has received lookups lately. It is a
     /// sign, not proof, that Tailscale passes them on: a lookup sent straight
-    /// to 127.0.0.1 counts too, so the text never claims more than that.
+    /// to 127.0.0.1 counts too, so the text never claims more than that. nil
+    /// means FreeSnitch hasn't watched the count yet (`DNSLookupArrivals`), so
+    /// the text says it is still checking rather than that nothing arrived.
     public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool, networkResolvers: [String] = [],
-                                  lookupsArrive: Bool = false) -> String? {
+                                  lookupsArrive: Bool? = false) -> String? {
         if let owner = dnsOwner(vpns), !routesThroughProxy, forwardsToProxy(vpns, networkResolvers: networkResolvers) {
             let servers = owner.dnsServers.joined(separator: ", ")
+            guard let lookupsArrive else {
+                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch, this Mac's DNS server. FreeSnitch is still checking whether lookups reach it. That takes a few seconds when they do and two minutes when they don't.")
+            }
             if lookupsArrive {
                 return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch. Lookups are reaching FreeSnitch, so that looks to be working, though FreeSnitch can't tell who sent them. Insights shows which names arrive.")
             }
@@ -275,6 +280,11 @@ public struct DNSLookupArrivals: Equatable, Sendable {
 
     private var lastCount: Int?
     private var lastReading: Date?
+    /// When FreeSnitch started watching the count without a break: the first
+    /// reading, or the first after a restarted proxy or a gap longer than the
+    /// window. Until it has watched for the whole window it can't say that
+    /// nothing arrived in it (#729).
+    private var watchingSince: Date?
     public private(set) var lastArrival: Date?
 
     public init() {}
@@ -286,10 +296,16 @@ public struct DNSLookupArrivals: Equatable, Sendable {
     /// statuses come rarely while the DNS tab is closed, so a rise since a
     /// reading hours ago says nothing about lookups arriving now.
     public mutating func record(count: Int?, at now: Date) {
-        guard let count else { lastCount = nil; lastReading = nil; lastArrival = nil; return }
-        if let lastCount, let lastReading, count > lastCount,
+        guard let count else {
+            lastCount = nil; lastReading = nil; lastArrival = nil; watchingSince = nil; return
+        }
+        if let lastCount, let lastReading, count >= lastCount,
            now.timeIntervalSince(lastReading) <= Self.window {
-            lastArrival = now
+            if count > lastCount { lastArrival = now }
+        } else {
+            // The first reading, a restarted proxy's lower count, or one
+            // after a long gap: a new baseline, watched from now on.
+            watchingSince = now
         }
         lastCount = count
         lastReading = now
@@ -298,5 +314,18 @@ public struct DNSLookupArrivals: Equatable, Sendable {
     public func arrivedRecently(at now: Date) -> Bool {
         guard let lastArrival else { return false }
         return now.timeIntervalSince(lastArrival) <= Self.window
+    }
+
+    /// True when lookups arrived lately, false when FreeSnitch watched the
+    /// count for the whole window and none did, nil while it is still
+    /// checking: for the first two minutes after launch, a restarted proxy
+    /// or a long gap between statuses, and when the last reading is older
+    /// than the window (#729). A lookup arriving ends the check at once.
+    public func lookupsArrive(at now: Date) -> Bool? {
+        if arrivedRecently(at: now) { return true }
+        guard let watchingSince, let lastReading,
+              now.timeIntervalSince(lastReading) <= Self.window,
+              lastReading.timeIntervalSince(watchingSince) >= Self.window else { return nil }
+        return false
     }
 }
