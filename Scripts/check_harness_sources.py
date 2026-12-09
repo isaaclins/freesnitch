@@ -11,15 +11,18 @@ InsightsDemoData.swift read DemoMode.isOn).
 
 This check needs nothing but Python, so it runs on every push. For each harness
 it collects the source files the script names (single files, and whole folders
-named as `Sources/<Target>/*.swift`). For each named file outside Sources/Shared
-it finds the top-level types, functions and globals the file uses that are
-declared in another file of the same target, and fails when the harness names
-none of the files that declare it and does not declare that name itself (a
-harness may stub a type in its own Swift code).
+named as `Sources/<Target>/*.swift`). For each named file it finds the
+top-level types, functions and globals the file uses that are declared in
+another file of the same target, or in Sources/Shared (every app target
+compiles Shared too), and fails when the harness names none of the files that
+declare it and does not declare that name itself (a harness may stub a type in
+its own Swift code).
 
 Only files that reach a swiftc command count as compiled: the command itself
 and the shell variables and arrays it uses. A file a harness only greps is not
-checked. The check works on names, not on a real compile: it finds uses of
+checked. Files a harness passes to a shell function that runs swiftc with
+"$@" are not seen either; name them in the swiftc command itself or in a
+variable it uses. The check works on names, not on a real compile: it finds uses of
 top-level types, functions and globals (comments and string text ignored),
 which is how a file normally starts depending on another. If a name it reports
 is not really needed (two targets happen to use the same word), the harness
@@ -51,7 +54,9 @@ ANY_DECL = re.compile(
 )
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 SOURCE_FILE = re.compile(r"Sources/([A-Za-z0-9_]+)/([A-Za-z0-9_/]+\.swift)")
-SOURCE_DIR = re.compile(r"Sources/([A-Za-z0-9_]+)/\*\.swift")
+# A whole target: `Sources/<Target>/*.swift`, or the folder itself as handed to
+# `find` (`find "$ROOT/Sources/Shared" -name '*.swift'`).
+SOURCE_DIR = re.compile(r"Sources/([A-Za-z0-9_]+)(?:/\*\.swift|/?(?=[\"'\s)]|$))")
 NOT_NEEDED = re.compile(r"#\s*harness-sources:\s*not-needed\s+([A-Za-z_][A-Za-z0-9_]*)")
 
 
@@ -168,9 +173,14 @@ class Sources:
         return {rel for rel in self.code if rel.startswith(prefix) and "/" not in rel[len(prefix):]}
 
     def needs(self, rel: str) -> dict[str, set[str]]:
-        """Names `rel` uses that only other files of its own target declare."""
+        """Names `rel` uses that other files of its target, or Shared, declare."""
         target = rel.split("/")[1]
-        declarers = self.declarers.get(target, {})
+        declarers = {
+            name: set(files) for name, files in self.declarers.get(target, {}).items()
+        }
+        if target != "Shared":
+            for name, files in self.declarers.get("Shared", {}).items():
+                declarers.setdefault(name, set()).update(files)
         # A name the file declares itself at any depth (a nested type, a
         # local) means its own declaration, not another file's.
         own = set(ANY_DECL.findall(self.code[rel]))
@@ -221,9 +231,21 @@ def compile_text(text: str) -> str:
 
 
 def assignments(text: str, name: str) -> list[str]:
-    """Every `name=...` and `name=(...)` / `name+=(...)` in a shell script."""
+    """Every `name=...`, `name=(...)` and `name+=...` in a shell script.
+
+    An assignment brings its value; an array spanning lines brings everything
+    up to its closing parenthesis. An append also brings its whole line, which
+    is where `while read -r f; do name+=("$f"); done < <(find ...)` names the
+    files it collects.
+    """
     found: list[str] = []
-    for m in re.finditer(rf"(?m)^[ \t]*(?:local[ \t]+|export[ \t]+)?{re.escape(name)}\+?=", text):
+    for m in re.finditer(rf"(?m)^(.*?)\b{re.escape(name)}(\+?)=", text):
+        line_end = text.find("\n", m.start())
+        line_end = len(text) if line_end == -1 else line_end
+        if m.group(2):
+            found.append(text[m.start() : line_end])
+        elif not re.fullmatch(r"[ \t]*(?:(?:local|export|readonly|declare(?:[ \t]+-\w+)*)[ \t]+)?", m.group(1)):
+            continue
         start = m.end()
         if text.startswith("(", start):
             depth, j = 0, start
@@ -237,8 +259,7 @@ def assignments(text: str, name: str) -> list[str]:
                 j += 1
             found.append(text[start : j + 1])
         else:
-            end = text.find("\n", start)
-            found.append(text[start : end if end != -1 else len(text)])
+            found.append(text[start:line_end])
     return found
 
 
@@ -264,10 +285,6 @@ def check_harness(path: Path, sources: Sources) -> list[str]:
     problems: list[str] = []
     rel_harness = path.relative_to(sources.root).as_posix() if path.is_relative_to(sources.root) else str(path)
     for rel in sorted(named):
-        target = rel.split("/")[1]
-        # A whole target compiled from its glob brings its own dependencies.
-        if re.search(rf"Sources/{re.escape(target)}/\*\.swift", compiled):
-            continue
         for name, files in sorted(sources.needs(rel).items()):
             if name in provided or files & named:
                 continue

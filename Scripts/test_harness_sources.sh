@@ -10,8 +10,9 @@
 # Checked here: the harness as it was before #726 fails the check and names
 # DemoMode.swift; the fixed harness, a harness that stubs DemoMode itself, a
 # harness that only greps the file, and every harness in Scripts/ pass; a file
-# passed through a shell variable or array still counts as compiled; a name in a
-# comment or string is not a use; a name the harness marks not-needed passes.
+# passed through a shell variable or array (also one filled from find) still
+# counts as compiled; a name in a comment or string is not a use; an app file
+# using a Shared type needs Shared; a name marked not-needed passes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,8 +46,9 @@ expect fails "the harness as it was before #726 fails" "$ROOT" "$TMP/before_726.
 
 expect passes "the fixed harness passes" "$ROOT" "$ROOT/Scripts/test_insights_demo_data.sh"
 
-# (This script's own copy of the old compile line passes the full check below
-# because the stub just after it declares DemoMode in this file.)
+# This script's own copies of the old compile line are test data, not a real
+# compile, so the full check below leaves DemoMode alone here:
+# harness-sources: not-needed DemoMode
 cat > "$TMP/stubbed.sh" <<'SH'
 cat > "$WORK/stubs.swift" <<'SWIFT'
 enum DemoMode { static var isOn: Bool { true } }
@@ -91,6 +93,20 @@ SWIFT
 cat > "$TMP/tree/Sources/GUI/Calls.swift" <<'SWIFT'
 let label = modeLabel()
 SWIFT
+cat > "$TMP/tree/Sources/Shared/Signer.swift" <<'SWIFT'
+struct Signer { let team: String }
+SWIFT
+cat > "$TMP/tree/Sources/GUI/SignedBy.swift" <<'SWIFT'
+func signedBy(_ signer: Signer) -> String { signer.team }
+SWIFT
+cat > "$TMP/tree/no_shared.sh" <<'SH'
+swiftc "$ROOT/Sources/GUI/SignedBy.swift" "$TMP/main.swift"
+SH
+cat > "$TMP/tree/shared_by_find.sh" <<'SH'
+SHARED=()
+while IFS= read -r file; do SHARED+=("$file"); done < <(find "$ROOT/Sources/Shared" -name '*.swift' | sort)
+swiftc "${SHARED[@]}" "$ROOT/Sources/GUI/SignedBy.swift" "$TMP/main.swift"
+SH
 cat > "$TMP/tree/quiet.sh" <<'SH'
 swiftc "$ROOT/Sources/GUI/Quiet.swift" "$TMP/main.swift"
 SH
@@ -108,6 +124,9 @@ expect passes "a name only in comments and string text is not a use" "$TMP/tree"
 expect fails "a name inside a string interpolation is a use" "$TMP/tree" "$TMP/tree/loud.sh" "Loud.swift uses Mode"
 expect fails "a top-level function from another file is a use" "$TMP/tree" "$TMP/tree/calls.sh" "Calls.swift uses modeLabel"
 expect passes "a name the harness marks not-needed passes" "$TMP/tree" "$TMP/tree/not_needed.sh"
+expect fails "an app file using a Shared type needs Shared compiled too" "$TMP/tree" "$TMP/tree/no_shared.sh" \
+  "SignedBy.swift uses Signer, declared in Sources/Shared/Signer.swift"
+expect passes "Shared collected into an array with find counts as compiled" "$TMP/tree" "$TMP/tree/shared_by_find.sh"
 
 if out="$(python3 "$CHECK" 2>&1)"; then
   pass "every harness in Scripts/ names the files it compiles"
