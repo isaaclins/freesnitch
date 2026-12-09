@@ -524,7 +524,12 @@ final class InsightsStore: @unchecked Sendable {
         let openResult = sqlite3_open_v2(path, &handle, flags, nil)
         guard openResult == SQLITE_OK, let handle else {
             // Without a handle SQLite still names the result code (#631).
-            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(cString: sqlite3_errstr(openResult))
+            var message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? String(cString: sqlite3_errstr(openResult))
+            // "unable to open database file" alone doesn't say why; the OS does.
+            if let handle, (openResult & 0xff) == SQLITE_CANTOPEN {
+                let systemCode = sqlite3_system_errno(handle)
+                if systemCode != 0 { message += " (\(String(cString: strerror(systemCode))))" }
+            }
             if let handle { sqlite3_close(handle) }
             throw storeError("\(message): \(path) (sqlite code \(openResult))")
         }
