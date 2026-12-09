@@ -427,6 +427,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     func start() {
         // Before any client can turn enforcement on (issue #189).
         do { try pf.clearLeftoverAnchor() } catch { recordPFError(error) }
+        // main.swift already put a crash's DNS settings back before this
+        // service could fail to start. Should that have failed, this switch
+        // tries again, keeps trying, and shows why on the DNS tab (#160).
+        systemDNS.restore(reason: "the helper started")
         listener.resume()
         netmon.start()
         startInsightsMaintenance()

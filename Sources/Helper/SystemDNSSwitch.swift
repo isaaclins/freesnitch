@@ -245,6 +245,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
             return failed("This Mac's own DNS servers could not be put back yet: \(error.localizedDescription)")
         }
         restorePending = false
+        problem = nil
         stopWatchdogLocked()
         if wasPointed || !changes.isEmpty {
             PSLog.info(PSLog.dns, "system dns: put back \(public: changes.count) network services (\(public: reason))")

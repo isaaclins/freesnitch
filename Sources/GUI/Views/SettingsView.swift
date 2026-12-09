@@ -371,7 +371,7 @@ struct SettingsView: View {
                                           lookupsArrive: lookupsArrive)
         if routesThroughProxy, state.systemDNS?.pointed == true {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
-                    String(localized: "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+                    String(localized: "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
         if routesThroughProxy {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
@@ -416,7 +416,7 @@ struct SettingsView: View {
             Text(systemDNSCaption(systemDNS))
                 .font(.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let problem = state.systemDNSFailure ?? (systemDNS.enabled ? systemDNS.problem : nil) {
+            if let problem = state.systemDNSFailure ?? systemDNS.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundColor(.orange)
                     .fixedSize(horizontal: false, vertical: true)

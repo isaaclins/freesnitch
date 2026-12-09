@@ -16180,17 +16180,6 @@
         }
       }
     },
-    "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS. %@" : {
-      "comment" : "The value is a sentence about VPNs or DNS profiles.",
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "FreeSnitch назначил себя DNS-сервером этого Mac, фильтрует запросы и пересылает остальные по HTTPS. %@"
-          }
-        }
-      }
-    },
     "This Mac sends its lookups to %@ directly." : {
       "comment" : "The value is one or more DNS server addresses.",
       "localizations" : {
@@ -16228,6 +16217,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Пока защита включена, FreeSnitch назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. Если сервер DNS over HTTPS недоступен, запросы без шифрования уходят на DNS-серверы вашей сети, чтобы страницы входа в Wi-Fi отелей и кафе продолжали открываться. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
+          }
+        }
+      }
+    },
+    "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. %@" : {
+      "comment" : "The value is a sentence about VPNs or DNS profiles.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch назначил себя DNS-сервером этого Mac, фильтрует запросы и пересылает остальные по HTTPS, когда HTTPS-сервер доступен. %@"
           }
         }
       }

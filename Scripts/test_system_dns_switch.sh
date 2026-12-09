@@ -247,8 +247,8 @@ struct Verify {
                           && sw.state.problem?.contains("could not be put back") == true,
                           "a watchdog restore that fails says so instead of claiming the servers came back")
             sw.watchdogTick()
-            checks.expect(settings.manual("wifi") == nil && backups.stored == nil,
-                          "the next watchdog tick tries again and puts them back")
+            checks.expect(settings.manual("wifi") == nil && backups.stored == nil && sw.state.problem == nil,
+                          "the next watchdog tick tries again, puts them back and clears the warning")
         }
         do {
             let settings = FakeSettings(services())
