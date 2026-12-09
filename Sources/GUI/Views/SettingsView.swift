@@ -425,7 +425,7 @@ struct SettingsView: View {
     }
 
     private func systemDNSCaption(_ systemDNS: SystemDNSStatus) -> String {
-        var text = String(localized: "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. VPNs and DNS profiles are left alone and still take priority.")
+        var text = String(localized: "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority.")
         if systemDNS.enabled, systemDNS.pointed, !systemDNS.skipped.isEmpty {
             text += " " + String(localized: "Not changed: \(systemDNS.skipped.joined(separator: ", ")).")
         }

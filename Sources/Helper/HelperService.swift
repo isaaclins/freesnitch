@@ -427,9 +427,6 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     func start() {
         // Before any client can turn enforcement on (issue #189).
         do { try pf.clearLeftoverAnchor() } catch { recordPFError(error) }
-        // Enforcement is off at every start, so DNS settings an earlier run
-        // left pointing at the proxy (a crash, a kill) go back now (#160).
-        systemDNS.restore(reason: "the helper started")
         listener.resume()
         netmon.start()
         startInsightsMaintenance()

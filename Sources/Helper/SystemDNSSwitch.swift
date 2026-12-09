@@ -116,6 +116,10 @@ final class SystemDNSSwitch: @unchecked Sendable {
     private var pointed = false
     private var skipped: [String] = []
     private var problem: String?
+    /// A restore failed and the saved settings are still on disk. The
+    /// watchdog keeps trying until one goes through, because the proxy may
+    /// already be gone.
+    private var restorePending = false
 
     private let watchdogQueue = DispatchQueue(label: "io.isaaclins.freesnitch.systemdns", qos: .utility)
     private var watchdog: DispatchSourceTimer?
@@ -149,7 +153,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
         // A backup that is still there belongs to an earlier run whose
         // restore did not finish. Restoring it first keeps the user's real
         // settings from being overwritten by the proxy address.
-        restoreLocked(reason: "a backup from an earlier run was still there")
+        _ = restoreLocked(reason: "a backup from an earlier run was still there")
         guard (try? backups.load()) == nil else {
             problem = "The DNS settings saved by an earlier run could not be put back, so FreeSnitch did not change them again."
             return
@@ -166,7 +170,9 @@ final class SystemDNSSwitch: @unchecked Sendable {
             problem = "This Mac has no Wi-Fi or Ethernet service whose DNS FreeSnitch can set."
             return
         }
-        guard probe() else {
+        // The listeners bind a moment after the proxy starts, so one dropped
+        // test lookup is not yet a proxy that does not answer.
+        guard (0..<3).contains(where: { _ in probe() }) else {
             problem = "The DNS proxy did not answer a test lookup, so this Mac keeps its own DNS servers."
             PSLog.error(PSLog.dns, "system dns: the proxy did not answer the test query; not pointing the Mac at it")
             return
@@ -184,7 +190,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
         do { try settings.setManualServers(changes) } catch {
             problem = "This Mac's DNS servers could not be set: \(error.localizedDescription)"
             PSLog.error(PSLog.dns, "system dns: could not point the network services at the proxy: \(error: error)")
-            restoreLocked(reason: "setting the proxy failed")
+            _ = restoreLocked(reason: "setting the proxy failed")
             return
         }
         pointed = true
@@ -198,28 +204,37 @@ final class SystemDNSSwitch: @unchecked Sendable {
     /// saved it does nothing.
     func restore(reason: String) {
         lock.lock(); defer { lock.unlock() }
-        restoreLocked(reason: reason)
+        _ = restoreLocked(reason: reason)
     }
 
-    private func restoreLocked(reason: String) {
-        stopWatchdogLocked()
+    /// True once nothing saved is left to put back. A failure keeps the
+    /// watchdog running so it tries again every few seconds.
+    private func restoreLocked(reason: String) -> Bool {
         let wasPointed = pointed
         pointed = false
         onFallbackChange(nil)
+        let failed: (String) -> Bool = { message in
+            self.problem = message
+            self.restorePending = true
+            self.startWatchdogLocked()
+            return false
+        }
         let backup: SystemDNSBackup
         do {
-            guard let saved = try backups.load() else { return }
+            guard let saved = try backups.load() else {
+                restorePending = false
+                stopWatchdogLocked()
+                return true
+            }
             backup = saved
         } catch {
             PSLog.error(PSLog.dns, "system dns: the saved settings could not be read: \(error: error)")
-            problem = "The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS."
-            return
+            return failed("The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS.")
         }
         let live: [NetworkServiceDNS]
         do { live = try settings.services() } catch {
             PSLog.error(PSLog.dns, "system dns: could not read the network services to restore them: \(error: error)")
-            problem = "This Mac's own DNS servers could not be put back yet: \(error.localizedDescription)"
-            return
+            return failed("This Mac's own DNS servers could not be put back yet: \(error.localizedDescription)")
         }
         let changes = Self.restoreChanges(backup: backup, live: live)
         do {
@@ -227,12 +242,14 @@ final class SystemDNSSwitch: @unchecked Sendable {
             try backups.remove()
         } catch {
             PSLog.error(PSLog.dns, "system dns: could not put the saved settings back: \(error: error)")
-            problem = "This Mac's own DNS servers could not be put back yet: \(error.localizedDescription)"
-            return
+            return failed("This Mac's own DNS servers could not be put back yet: \(error.localizedDescription)")
         }
+        restorePending = false
+        stopWatchdogLocked()
         if wasPointed || !changes.isEmpty {
             PSLog.info(PSLog.dns, "system dns: put back \(public: changes.count) network services (\(public: reason))")
         }
+        return true
     }
 
     /// The changes that put `backup` back. A service the user changed while
@@ -287,6 +304,11 @@ final class SystemDNSSwitch: @unchecked Sendable {
         // The query runs outside the lock: a restore that comes in at the same
         // time must not wait a probe timeout for it.
         lock.lock()
+        if restorePending {
+            _ = restoreLocked(reason: "retrying a restore that failed")
+            lock.unlock()
+            return
+        }
         let active = pointed
         lock.unlock()
         guard active else { return }
@@ -303,7 +325,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
         misses += 1
         PSLog.error(PSLog.dns, "system dns: the proxy missed a watchdog query (\(public: misses) in a row)")
         guard misses >= Self.allowedMisses else { return }
-        restoreLocked(reason: "the proxy stopped answering")
+        guard restoreLocked(reason: "the proxy stopped answering") else { return }
         problem = "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeSnitch again."
     }
 }

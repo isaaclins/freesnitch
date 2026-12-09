@@ -14,7 +14,9 @@
 #   3. A proxy that does not answer the test lookup is never pointed at:
 #      nothing changes and nothing is saved.
 #   4. The watchdog puts the Mac's own servers back after two missed answers
-#      in a row, and not after one.
+#      in a row, and not after one. A restore that fails says so and is
+#      tried again on the next tick until it goes through. A test lookup
+#      dropped while the proxy binds is asked again.
 #   5. A saved file left by a crash is put back by the restore at helper
 #      start, and a restore that fails keeps the file for the next try.
 #   6. A failed change while pointing puts back what was already changed.
@@ -229,6 +231,32 @@ struct Verify {
                           "two missed answers in a row put the Mac's own servers back")
             checks.expect(sw.state.problem?.contains("stopped answering") == true && backups.stored == nil,
                           "and say why")
+        }
+        do {
+            let settings = FakeSettings(services())
+            let backups = MemoryBackups()
+            let answers = Box(true)
+            let sw = SystemDNSSwitch(settings: settings, backups: backups, watchdogInterval: 3600,
+                                     probe: { answers.value }, onFallbackChange: { _ in })
+            sw.point()
+            answers.value = false
+            sw.watchdogTick()
+            settings.failNextSet = true
+            sw.watchdogTick()
+            checks.expect(settings.manual("wifi") == ["127.0.0.1"] && backups.stored != nil
+                          && sw.state.problem?.contains("could not be put back") == true,
+                          "a watchdog restore that fails says so instead of claiming the servers came back")
+            sw.watchdogTick()
+            checks.expect(settings.manual("wifi") == nil && backups.stored == nil,
+                          "the next watchdog tick tries again and puts them back")
+        }
+        do {
+            let settings = FakeSettings(services())
+            let tries = Box(0)
+            let sw = SystemDNSSwitch(settings: settings, backups: MemoryBackups(), watchdogInterval: 3600,
+                                     probe: { tries.value += 1; return tries.value > 1 }, onFallbackChange: { _ in })
+            sw.point()
+            checks.expect(sw.state.pointed, "a test lookup dropped while the proxy binds is asked again")
         }
 
         print("5. crash leftovers and failed restores")
