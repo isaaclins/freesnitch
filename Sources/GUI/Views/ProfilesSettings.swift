@@ -429,7 +429,7 @@ struct ProfilesSettingsView: View {
             sectionHeader("Networks") {
                 // Bordered, not borderless: these do something, and borderless
                 // text in a header reads as a link (#104).
-                Button("Use \(profile.name) here") {
+                Button("Use \(Profile.quoted(profile.name)) here") {
                     profileClient.bindCurrentNetwork(toProfile: profile.name)
                 }
                 .controlSize(.small)

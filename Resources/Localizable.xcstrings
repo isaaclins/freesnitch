@@ -10550,6 +10550,16 @@
         }
       }
     },
+    "Remove this blocklist?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить этот список блокировки?"
+          }
+        }
+      }
+    },
     "Removed the saved rules for the next start. %@ After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules." : {
       "localizations" : {
         "ru" : {
@@ -14413,7 +14423,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать «%@» здесь"
+            "value" : "Использовать %@ здесь"
           }
         }
       }
@@ -14473,7 +14483,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать в «%@»"
+            "value" : "Использовать в %@"
           }
         }
       }
@@ -16092,16 +16102,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось переключиться на %1$@. %2$@"
-          }
-        }
-      }
-    },
-    "Remove this blocklist?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить этот список блокировки?"
           }
         }
       }

@@ -81,6 +81,9 @@ quoted_arg_keys = [
     "The file has no rules for %@, so that rule stays as it is.",
     "There is no profile named %@ on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.",
     "%lld rules active, %lld %@ rules paused",
+    "Use %@ here",
+    "Use in %@",
+    "Stop Using in %@",
 ]
 def values(node):
     """Every translated text in an entry, plural and device variations included (#786)."""
@@ -101,9 +104,9 @@ for key in quoted_arg_keys:
 # A name reads the same way in English and in Russian: when the Russian text
 # puts a name argument in «», the English key quotes it too (#786). The few
 # entries below quote something that is not a name in Russian only, where the
-# grammar needs it (a section title, an operation, a button label).
+# grammar needs it (a category title, the name of a save operation).
 russian_only_quotes = {
-    "Nothing in %@", "Use %@ here", "Use in %@",
+    "Nothing in %@",
     "Persisted boot policy %@ failed while the filter is off: %@ Turning the filter on saves the current rules again.",
     "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.",
     "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones.",
@@ -116,14 +119,16 @@ for key, entry in strings.items():
     ru = entry.get("localizations", {}).get("ru")
     if not ru:
         continue
-    english = [m.start() for m in placeholder.finditer(key)]
+    # Which arguments English quotes, by position (1-based).
+    quoted_in_english = {n for n, m in enumerate(placeholder.finditer(key), 1) if key[m.start() - 1:m.start()] == "“"}
     for value in values(ru):
-        if not re.search(r"«%(?:\d+\$)?@»", value):
-            continue
-        quoted_in_english = sum(1 for at in english if key[at - 1:at] == "“")
-        quoted_in_russian = len(re.findall(r"«%(?:\d+\$)?@»", value))
-        assert quoted_in_russian <= quoted_in_english, \
-            f"Russian quotes a name that English shows bare: {key!r} -> {value!r}"
+        # Which arguments Russian puts in «», by explicit position or by order.
+        n = 0
+        for m in re.finditer(r"(«?)%(?:(\d+)\$)?@", value):
+            n += 1
+            arg = int(m.group(2)) if m.group(2) else n
+            assert not m.group(1) or arg in quoted_in_english, \
+                f"Russian quotes argument {arg} that English shows bare: {key!r} -> {value!r}"
 assert "ru" in strings["Could not switch to %@. %@"].get("localizations", {}), "the menu bar switch failure has no Russian translation"
 print(f"PASS: {len(strings) - len(markdown_keys)} catalog entries carry no backticks in any language")
 PY
