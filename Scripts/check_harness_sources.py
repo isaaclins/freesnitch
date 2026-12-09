@@ -230,8 +230,19 @@ def compile_text(text: str) -> str:
     return "\n".join(pieces)
 
 
+# What may come before an assignment on its line: nothing, or a builtin that
+# declares it, with or without options (`local -a NAME=(...)`,
+# `declare -rx NAME=...`, `export -- NAME=...`).
+DECLARE_PREFIX = re.compile(
+    r"[ \t]*(?:(?:local|export|readonly|declare|typeset)(?:[ \t]+(?:[-+][A-Za-z]+|--))*[ \t]+)?"
+)
+
+
 def assignments(text: str, name: str) -> list[str]:
     """Every `name=...`, `name=(...)` and `name+=...` in a shell script.
+
+    A plain assignment counts bare or after `local`, `export`, `readonly`,
+    `declare` or `typeset`, with any options those take.
 
     An assignment brings its value; an array spanning lines brings everything
     up to its closing parenthesis. An append also brings its whole line, which
@@ -244,7 +255,7 @@ def assignments(text: str, name: str) -> list[str]:
         line_end = len(text) if line_end == -1 else line_end
         if m.group(2):
             found.append(text[m.start() : line_end])
-        elif not re.fullmatch(r"[ \t]*(?:(?:local|export|readonly|declare(?:[ \t]+-\w+)*)[ \t]+)?", m.group(1)):
+        elif not DECLARE_PREFIX.fullmatch(m.group(1)):
             continue
         start = m.end()
         if text.startswith("(", start):

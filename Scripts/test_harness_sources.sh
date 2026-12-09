@@ -11,7 +11,8 @@
 # DemoMode.swift; the fixed harness, a harness that stubs DemoMode itself, a
 # harness that only greps the file, and every harness in Scripts/ pass; a file
 # passed through a shell variable or array (also one filled from find) still
-# counts as compiled; a name in a comment or string is not a use; an app file
+# counts as compiled, also when the array is declared with options such as
+# `local -a` (#771); a name in a comment or string is not a use; an app file
 # using a Shared type needs Shared; a name marked not-needed passes.
 set -euo pipefail
 
@@ -127,6 +128,21 @@ expect passes "a name the harness marks not-needed passes" "$TMP/tree" "$TMP/tre
 expect fails "an app file using a Shared type needs Shared compiled too" "$TMP/tree" "$TMP/tree/no_shared.sh" \
   "SignedBy.swift uses Signer, declared in Sources/Shared/Signer.swift"
 expect passes "Shared collected into an array with find counts as compiled" "$TMP/tree" "$TMP/tree/shared_by_find.sh"
+
+# #771: an array declared with options (`local -a`, `declare -ra`, ...) lists
+# its files like a plain assignment; before, its files were silently skipped.
+for decl in 'local -a' 'local -r -a' 'declare -ra' 'typeset -a' 'readonly -a' 'export --'; do
+  cat > "$TMP/tree/declared.sh" <<SH
+build() {
+  $decl FILES=(
+    "\$ROOT/Sources/GUI/Loud.swift"
+  )
+  swiftc "\${FILES[@]}" "\$TMP/main.swift"
+}
+SH
+  expect fails "files in an array declared with '$decl' count as compiled" "$TMP/tree" "$TMP/tree/declared.sh" \
+    "Loud.swift uses Mode"
+done
 
 if out="$(python3 "$CHECK" 2>&1)"; then
   pass "every harness in Scripts/ names the files it compiles"
