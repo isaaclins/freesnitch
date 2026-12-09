@@ -1673,11 +1673,12 @@ extension InsightsStore {
             // A rollup row only knows its day, so two versions first seen on
             // the same day used to interleave by destination name, and an old
             // version's destination could pass for new (#739). So within a
-            // day, the versions come in the order they first appeared: by
-            // first day, then by the first time seen on that day. A version
-            // with rows from before that time was recorded comes first on a
-            // shared day, since only the older version can have them; the
-            // version name is the last, stable tie-break.
+            // day, rows come in the order they were first seen, as on the
+            // raw path. A row from before that time was recorded comes first,
+            // since only the older version can have such rows. Rows that tie
+            // there come in the order their versions first appeared: by first
+            // day, then by the first time seen on that day, and the version
+            // name is the last, stable tie-break.
             let rollupSQL = """
                 WITH ranged AS (
                     SELECT app_identity, app_version, destination_key, utc_day, connection_count, first_seen
@@ -1695,11 +1696,12 @@ extension InsightsStore {
                               AND v.utc_day = d.first_day) AS first_seen
                     FROM version_days d
                 )
-                SELECT r.app_identity, r.app_version, r.destination_key, MIN(r.utc_day), SUM(r.connection_count)
+                SELECT r.app_identity, r.app_version, r.destination_key, MIN(r.utc_day), SUM(r.connection_count),
+                       CASE WHEN COUNT(*) > COUNT(r.first_seen) THEN NULL ELSE MIN(r.first_seen) END AS row_seen
                 FROM ranged r
                 JOIN version_order o ON o.app_identity = r.app_identity AND o.app_version = r.app_version
                 GROUP BY r.app_identity, r.app_version, r.destination_key
-                ORDER BY r.app_identity ASC, MIN(r.utc_day) ASC, o.first_day ASC, o.first_seen ASC,
+                ORDER BY r.app_identity ASC, MIN(r.utc_day) ASC, row_seen ASC, o.first_day ASC, o.first_seen ASC,
                          r.app_version ASC, r.destination_key ASC
                 LIMIT ?;
                 """

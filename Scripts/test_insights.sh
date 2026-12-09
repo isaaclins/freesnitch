@@ -1210,7 +1210,8 @@ struct InsightsHarness {
         }
 
         // A destination the new version reached first is a change, even when
-        // the old build, still running, reaches it a day later.
+        // the old build, still running, reaches it later that day or a day
+        // later.
         let crossDaySupport = root.appendingPathComponent("Cross Day Support")
         try! FileManager.default.createDirectory(at: crossDaySupport.appendingPathComponent("Insights"),
                                                  withIntermediateDirectories: true,
@@ -1222,10 +1223,12 @@ struct InsightsHarness {
                 zed("b.zed.example.com", "192.0.2.110", -2 * day, "9.0"),
                 zed("x.zed.example.com", "192.0.2.115", -day, "10.0"),
                 zed("x.zed.example.com", "192.0.2.115", 0, "9.0"),
+                zed("y.zed.example.com", "192.0.2.116", -day + 100, "10.0"),
+                zed("y.zed.example.com", "192.0.2.116", -day + 400, "9.0"),
             ])
             for (label, since) in [("year", yearSince), ("14 days", now.addingTimeInterval(-5 * day))] {
                 let report = try crossDay.report(for: InsightsQuery(kind: .findings, since: since, limit: 50))
-                equal(report.findings.map(\.destination), ["x.zed.example.com"],
+                equal(report.findings.map(\.destination).sorted(), ["x.zed.example.com", "y.zed.example.com"],
                       "\(label): the new version's own destination stays a change when the old build reaches it later")
             }
         } catch {
