@@ -151,10 +151,11 @@ public final class RuleStore: @unchecked Sendable {
 
     /// The folder, the database and its `-wal`/`-shm` files may be used only
     /// by `owner` (the helper passes root): the folder is kept at 0700, the
-    /// files at 0600. Looser modes left by an older install are tightened
-    /// here; anything that cannot be made private (a link, another owner, a
-    /// mode that will not change) stops the open instead of recording into a
-    /// file other accounts can read (#290).
+    /// files at 0600, all without ACL entries. Looser modes and ACL entries
+    /// left by an older install or another tool are removed here; anything
+    /// that cannot be made private (a link, another owner, a mode or ACL that
+    /// will not change) stops the open instead of recording into a file
+    /// other accounts can read (#290, #533).
     public init(path: String, owner: uid_t = geteuid(),
                 connectionHistory: ConnectionHistoryLimits = .standard) throws {
         self.path = path
@@ -219,7 +220,8 @@ public final class RuleStore: @unchecked Sendable {
         ["", "-wal", "-shm", "-journal"].map { path + $0 }
     }
 
-    /// Makes `file` a `kind` owned by `owner` with exactly `mode`, or throws.
+    /// Makes `file` a `kind` owned by `owner` with exactly `mode` and no
+    /// extended ACL entries, or throws.
     /// A missing file is fine (SQLite creates it later) unless `create` is
     /// set, which creates a missing folder with `mode`.
     private static func securePrivatePath(_ file: String, kind: mode_t, mode: mode_t,
@@ -259,6 +261,9 @@ public final class RuleStore: @unchecked Sendable {
                   info.st_uid == owner,
                   (info.st_mode & 0o7777) == mode else { throw fail("mode did not change") }
         }
+        // The mode alone does not make it private: an ACL entry, set here or
+        // inherited from the folder above, can still let others read (#533).
+        if let reason = PrivateFileACL.clear(file) { throw fail(reason) }
     }
 
     deinit { if db != nil { sqlite3_close(db) } }
