@@ -19,9 +19,11 @@ runs:
         MINIMUM_MAJOR: ${{ inputs.minimum-major }}
       run: |
         # Released Xcodes only (Xcode_26.1.app, Xcode_26.1.1.app), no betas
-        # or release candidates.
+        # or release candidates. `|| true` because the step runs with
+        # -e -o pipefail: without it a grep that matches nothing would end
+        # the step before the error below says what went wrong.
         newest=$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -print \
-          | grep -E '/Xcode_[0-9]+(\.[0-9]+)*\.app$' | sort -V | tail -n 1)
+          | grep -E '/Xcode_[0-9]+(\.[0-9]+)*\.app$' | sort -V | tail -n 1 || true)
         if [ -z "$newest" ]; then
           echo '::error::No released Xcode found in /Applications.'
           ls -d /Applications/Xcode* || true
