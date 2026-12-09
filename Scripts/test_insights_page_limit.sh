@@ -66,9 +66,12 @@ else
   pass "no footer checks the all-lists page limit"
 fi
 
-for pair in hasMoreApps:apps hasMoreUnresolved:unresolved hasMoreFindings:findings hasMoreProposals:proposals; do
-  has="${pair%%:*}"; list="${pair##*:}"
-  if grep -A1 "listFooter(hasMore: model\.$has," "$VIEW" | grep -q "loaded: model\.$list\.count"; then
+# Suggestions filters what it shows, so its footer counts the rows the helper
+# sent, the same number its next request starts at (#743).
+for pair in hasMoreApps:apps.count hasMoreUnresolved:unresolved.count hasMoreFindings:findings.count \
+            hasMoreProposals:proposalsCursor.nextOffset; do
+  has="${pair%%:*}"; length="${pair##*:}"; list="${length%%.*}"; list="${list%Cursor}"
+  if grep -A1 "listFooter(hasMore: model\.$has," "$VIEW" | grep -qF "loaded: model.$length"; then
     pass "the $list footer judges its own list"
   else
     fail "the $list footer does not pass its own list length"
