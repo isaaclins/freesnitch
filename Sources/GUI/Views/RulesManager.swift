@@ -1046,6 +1046,8 @@ struct RulesManagerView: View {
         if !searchText.isEmpty {
             rules = rules.filter {
                 ($0.processName ?? "").localizedCaseInsensitiveContains(searchText) ||
+                // What the row shows, so "Web content" finds its row (#159).
+                $0.displayProcessName.localizedCaseInsensitiveContains(searchText) ||
                 ($0.remoteHost ?? "").localizedCaseInsensitiveContains(searchText)
             }
         }

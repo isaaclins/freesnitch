@@ -273,8 +273,11 @@ struct ConnectionAlertView: View {
 
     /// Apple's shared web process loads pages for many apps, so the alert
     /// names it for what it does and says why no app is named (#159).
+    /// Only with a path, as in the Rules table: the rule an answer saves
+    /// is for that path, and is shown there under the same name.
     private var isWebContent: Bool {
-        WebContentProcess.matches(processName: alert.connection.processName, path: alert.connection.processPath)
+        !alert.connection.processPath.isEmpty
+            && WebContentProcess.matches(processName: alert.connection.processName, path: alert.connection.processPath)
     }
 
     private var processName: String {
@@ -321,7 +324,7 @@ struct UnsavedRememberedAnswerNotice: View {
 
     private var app: String {
         // Named as the alert it was answered on named it (#159).
-        if WebContentProcess.matches(processName: answer.processName, path: answer.rule.processPath) {
+        if answer.rule.isWebContent {
             return WebContentProcess.title
         }
         return answer.processName.isEmpty
