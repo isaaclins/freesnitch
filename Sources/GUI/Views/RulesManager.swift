@@ -776,6 +776,9 @@ struct RulesManagerView: View {
                     if rule.enabled && rule.namesAppOnlyByName {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.yellow)
+                    } else if rule.isWebContent {
+                        Image(systemName: "safari")
+                            .foregroundStyle(.secondary)
                     } else if let icon = AppIcon.resolve(bundleId: rule.processBundleId,
                                                   path: rule.processPath,
                                                   name: rule.processName) {
@@ -787,7 +790,9 @@ struct RulesManagerView: View {
                 }
                 .help(rule.enabled && rule.namesAppOnlyByName
                       ? Rule.nameOnlyWarning
-                      : rule.processPath ?? rule.displayProcessName)
+                      : rule.isWebContent
+                        ? WebContentProcess.explanation
+                        : rule.processPath ?? rule.displayProcessName)
             }
             .width(min: 104)
 
@@ -1956,6 +1961,7 @@ struct RuleEditorView: View {
         guard !path.isEmpty else {
             return String(localized: "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
         }
+        if WebContentProcess.matches(processName: nil, path: path) { return WebContentProcess.explanation }
         let probe = Rule(processPath: path, direction: .any, action: action, scope: .process)
         guard probe.locationCoverage == .insideFolder else {
             return String(localized: "Covers only what is at this path. A copy at another path is not covered.")
@@ -2170,7 +2176,15 @@ private enum RuleDate {
 /// because they are presentation concerns and the model is also compiled into
 /// the helper, the extension and the CLI.
 extension Rule {
-    var displayProcessName: String { processName ?? String(localized: "Any Process") }
+    /// A rule for Apple's shared web process, which covers web pages in
+    /// Safari, Mail and every app with a web view, not one app (#159).
+    var isWebContent: Bool { WebContentProcess.matches(processName: processName, path: processPath) }
+
+    var displayProcessName: String {
+        // Named for what it does, as in the alert and the Monitor (#159).
+        if isWebContent { return WebContentProcess.title }
+        return processName ?? String(localized: "Any Process")
+    }
 
     /// Rules saved before #151 could name an app only by its name, which the
     /// matcher cannot use (#157). They are shown as what they really do.

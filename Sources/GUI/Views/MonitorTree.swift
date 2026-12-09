@@ -226,6 +226,22 @@ struct MonitorTreeBuild: Sendable {
     let order: MonitorRowOrder
 }
 
+/// Apple's shared WebKit networking service, which loads web pages for
+/// Safari, Mail and every app with an Apple web view (#159).
+///
+/// Shared by all of them, so it is never named after one: which app a page
+/// is for is not something FreeSnitch can see from that process. The alert,
+/// the Rules table and the Monitor say so in the same words.
+enum WebContentProcess {
+    static let title = String(localized: "Web content (Safari and other apps)")
+    static let explanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process, so FreeSnitch cannot tell which app this is for. A rule for it applies to web pages in all of them.")
+
+    static func matches(processName: String?, path: String?) -> Bool {
+        if let path, path.contains("/com.apple.WebKit.Networking.xpc/") { return true }
+        return processName?.hasPrefix("com.apple.WebKit.Networking") == true
+    }
+}
+
 /// How a process that does an app's networking for it is shown (#169).
 ///
 /// Browsers and many other apps connect from helper processes: Chromium
@@ -233,7 +249,7 @@ struct MonitorTreeBuild: Sendable {
 /// every app with an Apple web view from the shared WebKit networking
 /// service. Rows named after those processes were not where users looked.
 enum MonitorAppPresentation {
-    static let webContentTitle = String(localized: "Web content (Safari and other apps)")
+    static let webContentTitle = WebContentProcess.title
 
     struct Presentation: Equatable {
         let title: String
@@ -242,10 +258,7 @@ enum MonitorAppPresentation {
     }
 
     static func of(processName: String, path: String?) -> Presentation? {
-        // Shared by every WebKit app, so it is never named after one of them.
-        // Which app it works for needs the responsible process (#159).
-        if processName.hasPrefix("com.apple.WebKit.Networking")
-            || path?.contains("/com.apple.WebKit.Networking.xpc/") == true {
+        if WebContentProcess.matches(processName: processName, path: path) {
             return Presentation(title: webContentTitle, iconPath: nil, isWebContent: true)
         }
         // A helper bundle inside an app (a helper app, an XPC service or an

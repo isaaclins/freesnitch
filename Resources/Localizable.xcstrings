@@ -7446,6 +7446,16 @@
         }
       }
     },
+    "Safari, Mail and other apps load web pages through this shared macOS process, so FreeSnitch cannot tell which app this is for. A rule for it applies to web pages in all of them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS, поэтому FreeSnitch не может определить, для какого приложения это соединение. Правило для него действует для веб-страниц во всех этих приложениях."
+          }
+        }
+      }
+    },
     "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved." : {
       "localizations" : {
         "ru" : {
