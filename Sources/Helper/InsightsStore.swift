@@ -1108,12 +1108,12 @@ extension InsightsStore {
 
     /// SQLite gives each new row a rowid past the highest one in the table,
     /// so a row recorded after this is past it, however late it arrived or
-    /// whatever time it carries. An update keeps a row's rowid. Two rare
-    /// cases can still move the line while a list is paged: compacting the
-    /// store (VACUUM) may renumber the rows, and the size trim may drop the
-    /// highest row so its number is used again. Both only bring back the
-    /// old shift for that one list until it is reloaded. `table` is one of
-    /// the two names above, never input.
+    /// whatever time it carries. An update keeps a row's rowid. The line
+    /// covers rows added, not rows removed: compacting the store (VACUUM)
+    /// may renumber the rows, and the size trim and the 14-day prune delete
+    /// the oldest rows, which can sit inside the range being paged. Either
+    /// brings back the old shift for that one list until it is reloaded.
+    /// `table` is a fixed name from the caller, never input.
     private func lastRowLocked(in table: String) throws -> Int64 {
         var last: Int64 = 0
         try queryLocked("SELECT COALESCE(MAX(rowid),0) FROM \(table);") { statement in

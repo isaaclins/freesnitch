@@ -1380,8 +1380,8 @@ struct InsightsHarness {
             let namelessUnpinned = try pinned.report(for: InsightsQuery(kind: .unresolved, since: since,
                                                                         until: pinnedNow, limit: 2, offset: 2,
                                                                         recordedThrough: namelessFirst.recordedThrough))
-            check(namelessUnpinned.unresolved.map(\.remoteIP) != ["192.0.2.202", "192.0.2.203"],
-                  "without the first page's DNS line the next No Name page shifts")
+            equal(namelessUnpinned.unresolved.map(\.remoteIP), ["192.0.2.203"],
+                  "without the first page's DNS line the next No Name page skips 192.0.2.202")
             let namelessSecond = try pinned.report(for: InsightsQuery(kind: .unresolved, since: since,
                                                                       until: pinnedNow, limit: 2, offset: 2,
                                                                       recordedThrough: namelessFirst.recordedThrough,
