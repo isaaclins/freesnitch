@@ -877,8 +877,9 @@ final class AppState: ObservableObject {
         case .answeredFromCommandLine:
             closeAlert(id: id, because: closing)
         case .answeredHere:
-            // The helper never reports an answer given in this app.
-            closeAlert(id: id, because: closing)
+            // Never comes from the helper: an answer given in this app closed
+            // the question in resolveAlert already.
+            break
         }
     }
 
