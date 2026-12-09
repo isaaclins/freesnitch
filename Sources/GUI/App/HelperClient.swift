@@ -291,8 +291,9 @@ final class HelperClient: NSObject, ObservableObject {
         repairState = .manualRequired(HelperRecovery.restartingMessage(helper: helper, app: installed))
         state?.appendLog(level: "info", message: String(localized: "Helper is running v\(helper) but v\(installed) is installed; asking it to restart with launchctl kickstart -k."))
         // A reply that never arrives (the connection dropped) must not keep
-        // Repair Helper waiting for good.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+        // Repair Helper waiting for good. The reply cancels this, so it never
+        // cuts into the re-check that follows a reply.
+        let replyTimeout = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self, self.repairGate.endAutomaticRestart(restart) else { return }
                 self.state?.appendLog(level: "error", message: String(localized: "The helper did not answer the update restart within 15 seconds; Repair Helper is available again."))
@@ -301,9 +302,11 @@ final class HelperClient: NSObject, ObservableObject {
                 }
             }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: replyTimeout)
         proxy.restartForUpdate? { [weak self] ok, message in
             Task { @MainActor in
                 guard let self, self.repairGate.ownsAutomaticRestart(restart) else { return }
+                replyTimeout.cancel()
                 guard ok else {
                     _ = self.repairGate.endAutomaticRestart(restart)
                     self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
@@ -311,17 +314,31 @@ final class HelperClient: NSObject, ObservableObject {
                     return
                 }
                 // Give launchd time to bring the installed binary back, then
-                // re-check. Still stale means the manual command is required.
+                // re-check.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                     Task { @MainActor in
-                        guard self.repairGate.endAutomaticRestart(restart) else { return }
-                        self.reconnectAndPing(force: true)
-                        if self.hasVersionMismatch {
-                            self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
-                        }
+                        guard self.repairGate.ownsAutomaticRestart(restart) else { return }
+                        self.recheckAfterUpdateRestart(restart, helper: helper, installed: installed)
                     }
                 }
             }
+        }
+    }
+
+    /// Asks the restarted helper for its version and decides from that answer
+    /// alone (#727). The version state read right after sending the ping is
+    /// still the one from before the restart, so it can't tell whether the
+    /// restart worked. The installed build answering ends the restart in
+    /// `ping()` and clears the banner; any other answer, or none within a few
+    /// seconds, means the manual command is required.
+    private func recheckAfterUpdateRestart(_ restart: UUID, helper: String, installed: String) {
+        let conclude: @MainActor () -> Void = { [weak self] in
+            guard let self, self.repairGate.endAutomaticRestart(restart) else { return }
+            self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
+        }
+        reconnectAndPing(force: true) { _ in conclude() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            Task { @MainActor in conclude() }
         }
     }
 
@@ -595,7 +612,8 @@ final class HelperClient: NSObject, ObservableObject {
         pollTimer = timer
     }
 
-    private func reconnectAndPing(force: Bool = false) {
+    private func reconnectAndPing(force: Bool = false,
+                                  answered: (@MainActor (String) -> Void)? = nil) {
         // A connection made before the daemon existed stays invalid forever, so
         // rebuild it rather than pinging a dead proxy.
         if force || connection == nil || installState == .enabled {
@@ -604,7 +622,7 @@ final class HelperClient: NSObject, ObservableObject {
             connection = conn
             conn.resume()
         }
-        ping()
+        ping(answered: answered)
     }
 
     var remote: HelperProtocol? {
@@ -637,11 +655,14 @@ final class HelperClient: NSObject, ObservableObject {
         }
     }
 
-    func ping() {
+    /// `answered` runs after this client has acted on a non-empty version
+    /// reply, with that version. It never runs when nothing answers.
+    func ping(answered: (@MainActor (String) -> Void)? = nil) {
         remote?.getVersion { [weak self] version in
             Task { @MainActor in
                 guard let self else { return }
                 guard !version.isEmpty else { self.setConnected(false); return }
+                defer { answered?(version) }
                 self.helperVersion = version
                 // The helper reports the build its process is running; compare
                 // it against the build installed on disk, which is what an
