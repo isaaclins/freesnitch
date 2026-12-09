@@ -674,7 +674,10 @@ final class HelperClient: NSObject, ObservableObject {
 
     /// One status round trip. Called on every ping and after an enforcement
     /// change, because the enforcement toggle shows what the helper reports,
-    /// not what the GUI last asked for (#80).
+    /// not what the GUI last asked for (#80). Safe to call at any time, also
+    /// on a timer (the DNS tab, #732): every adoption below either ignores
+    /// answers that arrive during a change or only moves toward what the
+    /// helper reports.
     func refreshStatus() {
         let asked = connection
         remote?.getStatus { [weak self] data in
