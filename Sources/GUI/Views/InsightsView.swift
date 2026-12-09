@@ -1350,32 +1350,14 @@ final class InsightsViewModel: ObservableObject {
         case apps, destinations, unresolved, proposals, findings, reachingApps
     }
 
-    /// What a list's first page was read from. Its later pages read the same
-    /// range and the same recorded history, so a connection recorded in
-    /// between can't move rows past the offset and out of sight (#576).
-    private struct PageWindow: Equatable {
-        let since: Date
-        let until: Date
-        var recordedThrough: Int64?
-        var namesRecordedThrough: Int64?
-    }
-
-    private var pageWindows: [PagedList: PageWindow] = [:]
+    private var pageWindows = InsightsPageWindows<PagedList>()
 
     /// A first page starts a new window for its list; the pages after it
     /// reuse that one. `list` is nil for a one-off query such as the overview.
     private func query(_ kind: InsightsQueryKind, list: PagedList?, offset: Int, appIdentity: String? = nil,
                        destinationKey: String? = nil, excludesLookups: Bool? = nil) -> InsightsQuery? {
         guard InsightsPaging.allowsPage(at: offset) else { return nil }
-        let window: PageWindow
-        if offset > 0, let list, let pinned = pageWindows[list] {
-            window = pinned
-        } else {
-            let now = Date()
-            window = PageWindow(since: now.addingTimeInterval(-range.seconds), until: now,
-                                recordedThrough: nil, namesRecordedThrough: nil)
-            if let list { pageWindows[list] = window }
-        }
+        let window = pageWindows.window(for: list, offset: offset, range: range.seconds)
         return InsightsQuery(kind: kind,
                              appIdentity: appIdentity,
                              destinationKey: destinationKey,
@@ -1388,20 +1370,12 @@ final class InsightsViewModel: ObservableObject {
                              namesRecordedThrough: window.namesRecordedThrough)
     }
 
-    /// Keeps how far the history went when a first page was read, for the
-    /// pages after it. A reply for a window since replaced is ignored.
     private func pin(_ list: PagedList, from report: InsightsReport, for request: InsightsQuery) {
-        guard request.offset == 0, let window = pageWindows[list],
-              window.since == request.since, window.until == request.until else { return }
-        pageWindows[list]?.recordedThrough = report.recordedThrough
-        pageWindows[list]?.namesRecordedThrough = report.namesRecordedThrough
+        pageWindows.pin(list, from: report, for: request)
     }
 
-    /// A later page never lists a row the reader already has: with daily
-    /// totals, today's still grow and a row can move to a later page.
     private static func appending<Row: Identifiable>(_ page: [Row], to rows: [Row]) -> [Row] {
-        let known = Set(rows.map(\.id))
-        return rows + page.filter { !known.contains($0.id) }
+        InsightsPageWindows<PagedList>.appending(page, to: rows)
     }
 
     private func loadApps(offset: Int) {
