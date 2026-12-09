@@ -1562,6 +1562,18 @@ public final class RuleStore: @unchecked Sendable {
     /// add or remove built on it rolls back instead of saving the one new
     /// change over every earlier edit (#647).
     private func blocklistEditsLocked(id: UUID) throws -> BlocklistEdits {
+        // A row that does not decode is damaged, not empty: answering no
+        // edits would let the next add or remove save over it (#654).
+        guard let edits = try decodedBlocklistEditsLocked(id: id) else {
+            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged. Reset to what shipped starts the list over from its source"))
+        }
+        return edits
+    }
+
+    /// The stored edits, or nil when a row is stored but does not decode
+    /// (#654). Throws when the query itself fails: that says nothing about
+    /// the row, so nobody may act on it as damaged (#647).
+    private func decodedBlocklistEditsLocked(id: UUID) throws -> BlocklistEdits? {
         let stored: String?
         do {
             stored = try readSettingLocked(Self.blocklistEditsKey(id))
@@ -1570,13 +1582,8 @@ public final class RuleStore: @unchecked Sendable {
         }
         // Resetting the edits writes an empty value, so that is no edits too.
         guard let raw = stored, !raw.isEmpty else { return BlocklistEdits() }
-        // Anything else that does not decode is damaged, not empty: answering
-        // no edits would let the next add or remove save over it (#654).
-        guard let data = raw.data(using: .utf8),
-              let edits = try? JSONDecoder().decode(BlocklistEdits.self, from: data) else {
-            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged"))
-        }
-        return edits
+        guard let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(BlocklistEdits.self, from: data)
     }
 
     /// Adds names to a list. They survive every later refresh of its source.
@@ -1628,10 +1635,23 @@ public final class RuleStore: @unchecked Sendable {
 
     /// Forgets every hand edit. From the next refresh the list is whatever its
     /// source says again.
+    /// Also the way out for edits that are stored but damaged (#659): every
+    /// other change to the list is refused then. Which saved names were added
+    /// by hand cannot be told, so every saved name of the list goes with the
+    /// edits and the next download rebuilds it from its source. Until then the
+    /// list blocks nothing, which only ever blocks less. A read that fails for
+    /// any other reason still refuses the reset.
     public func clearBlocklistEdits(id: UUID) throws {
         try inTransaction {
             guard blocklistLocked(id: id) != nil else { throw StoreError.blocklistNotFound(id) }
-            let added = try blocklistEditsLocked(id: id).added
+            guard let added = try decodedBlocklistEditsLocked(id: id)?.added else {
+                try setSettingLocked(Self.blocklistEditsKey(id), "")
+                try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
+                    sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+                }
+                _ = try recountBlocklistLocked(id: id, markUpdated: false)
+                return
+            }
             try setSettingLocked(Self.blocklistEditsKey(id), "")
             // A download that fails keeps blocking what is saved for the list
             // (#252). Names the user added by hand must not stay in that saved

@@ -8438,12 +8438,12 @@
         }
       }
     },
-    "the saved edits are damaged" : {
+    "the saved edits are damaged. Reset to what shipped starts the list over from its source" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "сохранённые изменения повреждены"
+            "value" : "сохранённые изменения повреждены. «Вернуть исходный список» заново собирает список из его источника"
           }
         }
       }
