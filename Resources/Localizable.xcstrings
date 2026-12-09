@@ -2439,7 +2439,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%#@a@, %#@p@ (профиль «%3$@»)"
+            "value" : "%#@a@, %#@p@ (профиль %3$@)"
           },
           "substitutions" : {
             "a" : {
@@ -9121,7 +9121,7 @@
         }
       }
     },
-    "Nothing in %@ matches “%@”." : {
+    "Nothing in “%@” matches “%@”." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10170,7 +10170,7 @@
         }
       }
     },
-    "Reading %@…" : {
+    "Reading “%@”…" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10400,7 +10400,7 @@
         }
       }
     },
-    "Remove %@ from %@?" : {
+    "Remove %@ from “%@”?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10410,7 +10410,7 @@
         }
       }
     },
-    "Remove %@?" : {
+    "Remove “%@”?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -16092,6 +16092,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось переключиться на %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Remove this blocklist?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить этот список блокировки?"
           }
         }
       }
