@@ -1137,12 +1137,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             pfFailed: { [weak self] error in self?.recordPFError(error) })
     }
 
-    /// Stops the DNS proxy while no enforcement transition is in progress, so
-    /// it cannot land between an "on" request loading pf and starting the
-    /// proxy and leave pf on with the proxy stopped after "on" replied
-    /// success (#594).
+    /// Stops only the network monitor, the mirror of `startMonitoring`. The
+    /// DNS proxy belongs to enforcement and is stopped only by turning
+    /// enforcement off, so stopping monitoring can never leave pf loaded with
+    /// the proxy stopped while status still says enforcement is on (#594, #745).
     func stopMonitoring(reply: @escaping (Bool, String?) -> Void) {
-        enforcement.serialized { dns.stop() }
         netmon.stop()
         reply(true, nil)
     }
