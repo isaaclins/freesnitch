@@ -12,7 +12,7 @@
 # as <private> while the fixed wording, which says what failed, is still there.
 # It also checks the rule import record, the bundle watchdog's audit line, the
 # error form and the fold past four values, and that nothing in the helper,
-# extension or shared code calls os_log around PSLog.
+# extension, shared or app code calls os_log around PSLog.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,16 +21,16 @@ trap 'rm -rf "$TMP"' EXIT
 
 fail() { echo "log privacy: FAIL: $*" >&2; exit 1; }
 
-# No direct os_log in code that runs as root or in the extension: it would
-# bypass the private-by-default message type.
-if grep -rn 'os_log(' "$ROOT/Sources/Helper" "$ROOT/Sources/NetExt" "$ROOT/Sources/Shared" \
+# No direct os_log anywhere but PSLog: it would bypass the private-by-default
+# message type. The app logs error text from macOS too (#617).
+if grep -rn 'os_log(' "$ROOT/Sources" \
      | grep -v '^'"$ROOT"'/Sources/Shared/Logger.swift:' ; then
-  fail "os_log is called outside PSLog in helper, extension or shared code"
+  fail "os_log is called outside PSLog"
 fi
 # Values a reader could identify someone by must never be marked public. The
 # DNS proxy's listener hosts are its own loopback addresses, so only there.
 if grep -rnE '\\\(public: *[^)]*(domain|[Pp]ath|[Hh]ost|url|URL|bundleId|storedValue|mac|name)\b' \
-     "$ROOT/Sources/Helper" "$ROOT/Sources/NetExt" "$ROOT/Sources/Shared" \
+     "$ROOT/Sources/Helper" "$ROOT/Sources/NetExt" "$ROOT/Sources/Shared" "$ROOT/Sources/GUI" \
      | grep -vE 'anchorPath|anchorName|rejectionReason\(for:' \
      | grep -vE '^[^:]*/Sources/Helper/DNSProxy\.swift:[0-9]+:.*(hosts\.joined|\(public: host\))' ; then
   fail "a host name, path, URL or name is logged as public"

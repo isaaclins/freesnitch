@@ -572,7 +572,7 @@ fi
 # A removal that gives up never suggests Send Rules Again, and one while the
 # filter isn't in use (no banner shown) leaves the activity log alone (#349).
 giveup_body="$(awk '/private func carryOut\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-grep -Fq 'let message = removal' <<<"$giveup_body" \
+grep -Eq 'let message(: PSLogMessage)? = removal' <<<"$giveup_body" \
   || fail "a boot-policy removal that gives up logs the generic Send Rules Again error"
 grep -Fq 'if removal && state?.filterPersistenceUnsavable == nil {' <<<"$giveup_body" \
   || fail "a boot-policy removal while the filter isn't in use writes an error to the activity log when it gives up"
@@ -670,7 +670,7 @@ printf '%s\n' "$clear_banner_body" | grep -A1 -F 'if (filterConfigurationActive 
 # as off and can be tried again by turning it on in System Settings, whoever
 # asked for it; a failed activation of the extension still can't (#390).
 fail_turn_on_body="$(awk '/private func failTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-plain_fail_body="$(awk '/private func fail\(_ message: String\)/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
+plain_fail_body="$(awk '/private func fail\(_ message: String[,)]/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 grep -Fq 'fail(message)' <<<"$fail_turn_on_body" \
   && grep -Fq 'turnOnFailureShown = true' <<<"$fail_turn_on_body" \
   && grep -Fq 'filterOff.turnOnFailed()' <<<"$fail_turn_on_body" \

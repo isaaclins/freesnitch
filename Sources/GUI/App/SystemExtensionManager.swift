@@ -549,8 +549,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                         if removalQueued && self.state?.filterPersistenceUnsavable == nil {
                             // A removal while the filter isn't in use: no banner
                             // was shown for it, so none for this (#349).
-                            os_log("Loading the filter configuration to remove the saved boot policy failed: %{public}@",
-                                   log: self.log, type: .info, loadError.sentence)
+                            PSLog.info(self.log, "Loading the filter configuration to remove the saved boot policy failed: \(loadError.sentence)")
                         } else {
                             // While the newest rules are over the limit, the pending
                             // save is the removal: keep the over-limit banner (#340).
@@ -568,8 +567,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                     // load no longer matters and must not raise a warning or
                     // fail an activation that has not run yet.
                     self.endPersistenceTurn()
-                    os_log("A cancelled boot policy load failed: %{public}@", log: self.log, type: .info,
-                           loadError?.sentence ?? "")
+                    PSLog.info(self.log, "A cancelled boot policy load failed: \(loadError?.sentence ?? "")")
                     self.carryOut(next, removal: removalQueued)
                     return
                 case .stop(.noConfiguration):
@@ -657,13 +655,11 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                         if let saveError {
                             if changedOutside && result.runAgainNow {
                                 // Saved again below onto what the user set.
-                                os_log("The filter settings changed outside FreeSnitch during a boot policy save; saving the rules again onto them: %{public}@",
-                                       log: self.log, type: .info, saveError.sentence)
+                                PSLog.info(self.log, "The filter settings changed outside FreeSnitch during a boot policy save; saving the rules again onto them: \(saveError.sentence)")
                             } else if removesBootSnapshot && self.state?.filterPersistenceUnsavable == nil {
                                 // A removal while the filter isn't in use: no
                                 // banner was shown for it, so none for this.
-                                os_log("Removing the saved boot policy failed: %{public}@", log: self.log, type: .info,
-                                       saveError.sentence)
+                                PSLog.info(self.log, "Removing the saved boot policy failed: \(saveError.sentence)")
                             } else if result.reportFailure {
                                 // A failed removal is still about rules that
                                 // can't be kept: keep that reason and banner.
@@ -673,8 +669,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 // The filter was turned on, off or removed
                                 // meanwhile; this save no longer matters and
                                 // must not bring the warning back.
-                                os_log("A cancelled boot policy save failed: %{public}@", log: self.log, type: .info,
-                                       saveError.sentence)
+                                PSLog.info(self.log, "A cancelled boot policy save failed: \(saveError.sentence)")
                             }
                             if result.failActivation && completion == .failed {
                                 self.failTurnOn(String(localized: "filter save: \(saveError.localizedDescription)"))
@@ -686,10 +681,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 // can be kept is saved.
                                 let reason = self.state?.filterPersistenceUnsavable ?? "The current rules could not be saved for the next start."
                                 if save.hadSavedPolicy {
-                                    let message = "Removed the saved rules for the next start. \(reason) "
-                                        + "After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules."
                                     self.state?.appendLog(level: "info", message: String(localized: "Removed the saved rules for the next start. \(self.state?.filterPersistenceUnsavable ?? String(localized: "The current rules could not be saved for the next start.")) After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules."))
-                                    os_log("%{public}@", log: self.log, type: .info, message)
+                                    // The reason can hold an error's text (#617).
+                                    PSLog.info(self.log, "Removed the saved rules for the next start. \(reason) After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules.")
                                 }
                                 if completion == .active || self.filterConfigurationActive {
                                     self.recordFilterDiagnostic(state: "degraded", detail: "The content filter is enabled, but no valid boot policy could be persisted. Future starts will fail open.")
@@ -775,27 +769,23 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .now:
             schedulePersistence(immediate: true)
         case .retry(let delay):
-            os_log("Retrying the boot policy save in %{public}.0f s (attempt %{public}ld)", log: log, type: .info,
-                   delay, persistenceCycle.retry.attempts)
+            PSLog.info(log, "Retrying the boot policy save in \(public: String(format: "%.0f", delay)) s (attempt \(public: persistenceCycle.retry.attempts))")
             schedulePersistence(immediate: false, after: delay)
         case .retriesUsedUp:
             let retries = persistenceCycle.retry.delays.count
             if removal && state?.filterPersistenceUnsavable == nil {
                 // The filter isn't in use, so no banner was shown for this
                 // removal: keep it out of the activity log (#349).
-                os_log("The older saved rules could not be removed after %{public}ld retries. FreeSnitch tries again with the next rule change or when the app restarts.",
-                       log: log, type: .info, retries)
+                PSLog.info(log, "The older saved rules could not be removed after \(public: retries) retries. FreeSnitch tries again with the next rule change or when the app restarts.")
                 return
             }
-            let message = removal
-                ? "The older saved rules could still not be removed after \(retries) retries. "
-                    + "FreeSnitch tries again with the next rule change or when the app restarts."
-                : "The current rules are still not saved for the next start after \(retries) retries. "
-                    + "FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
+            let message: PSLogMessage = removal
+                ? "The older saved rules could still not be removed after \(public: retries) retries. FreeSnitch tries again with the next rule change or when the app restarts."
+                : "The current rules are still not saved for the next start after \(public: retries) retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
             state?.appendLog(level: "error", message: removal
                 ? String(localized: "The older saved rules could still not be removed after \(retries) retries. FreeSnitch tries again with the next rule change or when the app restarts.")
                 : String(localized: "The current rules are still not saved for the next start after \(retries) retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."))
-            os_log("%{public}@", log: log, type: .error, message)
+            PSLog.error(log, message)
         }
     }
 
@@ -826,11 +816,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         if !filterOff.saveFailureShowsBanner {
             // Nothing restarts with these rules while the filter is off, so
             // the banner's warning does not apply; keep it in the log only.
-            let offDetail = "Persisted boot policy \(operation) failed while the filter is off: \(error.sentence) "
-                + "Turning the filter on saves the current rules again."
             if writeLog {
                 state?.appendLog(level: "error", message: String(localized: "Persisted boot policy \(operation) failed while the filter is off: \(error.sentence) Turning the filter on saves the current rules again."))
-                os_log("%{public}@", log: log, type: .error, offDetail)
+                PSLog.error(log, "Persisted boot policy \(public: operation) failed while the filter is off: \(error.sentence) Turning the filter on saves the current rules again.")
             }
             return
         }
@@ -841,7 +829,12 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             ? String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones.")
             : String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.")
         state?.recordFilterPersistenceFailure(shown, unsavable: unsavable, writeLog: writeLog)
-        if writeLog { os_log("%{public}@", log: log, type: .error, detail) }
+        if writeLog {
+            let consequence = unsavable == nil
+                ? "If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones."
+                : "FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules."
+            PSLog.error(log, "Persisted boot policy \(public: operation) failed: \(error.sentence) Live filtering remains unchanged. \(public: consequence)")
+        }
     }
 
     private func disableFilter() {
@@ -958,8 +951,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             // Shown in the banner, whose Send Rules Again tries again; it
             // goes away once rules get through.
             state?.recordFilterRecovery(String(localized: "FreeSnitch lost its connection to the network extension. Send Rules Again, quit and reopen FreeSnitch, or turn the filter off and on to get rule changes and alerts back."))
-            os_log("FreeSnitch lost its connection to the network extension and stopped trying to reconnect.",
-                   log: log, type: .error)
+            PSLog.error(log, "FreeSnitch lost its connection to the network extension and stopped trying to reconnect.")
         case .retry(let delay):
             let registration = ipcRegistration
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -1068,7 +1060,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             + SharedRuleBridge.snapshotRecoveryExhaustedRemediationEnglish
         recordFilterDiagnostic(state: "degraded", detail: detail)
         state?.recordFilterRecovery(String(localized: "The network extension filter could not be restarted (\(reason)). \(SharedRuleBridge.snapshotRecoveryExhaustedRemediation)"))
-        os_log("%{public}@", log: log, type: .error, detail)
+        PSLog.error(log, "The network extension filter could not be restarted (\(public: operation): \(error.localizedDescription)). \(public: SharedRuleBridge.snapshotRecoveryExhaustedRemediationEnglish)")
         done()
     }
 
@@ -1165,11 +1157,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         filterOff.turnOnFailed()
     }
 
-    private func fail(_ message: String) {
+    /// `logged` is the system log's line; without it the shown message,
+    /// which can hold an error's text, is logged as private (#617).
+    private func fail(_ message: String, logged: PSLogMessage? = nil) {
         turnOnFailureShown = false
         status = .failed(message)
         state?.appendLog(level: "error", message: message)
-        os_log("%{public}@", log: log, type: .error, message)
+        PSLog.error(log, logged ?? .private(message))
     }
 }
 
@@ -1255,9 +1249,11 @@ extension SystemExtensionManager {
             case .activation:
                 if (error as? OSSystemExtensionError)?.code == .unsupportedParentBundleLocation {
                     // Said plainly: macOS's own text doesn't say which folder (#412).
-                    self.fail(String(localized: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there."))
+                    self.fail(String(localized: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there."),
+                              logged: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there.")
                 } else {
-                    self.fail(String(localized: "Extension activation failed: \(error.localizedDescription)"))
+                    self.fail(String(localized: "Extension activation failed: \(error.localizedDescription)"),
+                              logged: "Extension activation failed: \(error: error)")
                 }
             case .deactivation:
                 if missing {
