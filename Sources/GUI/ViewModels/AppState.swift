@@ -847,12 +847,14 @@ final class AppState: ObservableObject {
     private func scheduleAlertTimeout(_ id: UUID) {
         alertDeadlines.start(id, at: .now)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(PendingAlertLimits.maxLifetime))
+            // Same clock as the deadline: paused during sleep, deaf to the
+            // wall clock, like the extension's own ask timeout (#559).
+            try? await Task.sleep(for: .seconds(PendingAlertLimits.maxLifetime), clock: .suspending)
             self?.expireDueAlerts(now: .now)
         }
     }
 
-    private func expireDueAlerts(now: ContinuousClock.Instant) {
+    private func expireDueAlerts(now: SuspendingClock.Instant) {
         for id in alertDeadlines.due(at: now) {
             expireUnansweredAlert(id: id)
         }
