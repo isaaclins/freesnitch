@@ -475,7 +475,12 @@ public final class RuleStore: @unchecked Sendable {
             BlocklistInfo(name: "Anti-PopAds", url: "https://raw.githubusercontent.com/Yhonay/antipopads/master/hosts"),
             BlocklistInfo(name: "Peter Lowe", url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext")
         ]
-        for b in defaults { try insertBlocklistIfMissing(b) }
+        for var b in defaults {
+            // A bundled list re-added after a delete or rename must not come
+            // back on an address that is known dead (#698).
+            if let move = Self.movedBundledBlocklistURLs.first(where: { $0.from == b.url }) { b.url = move.to }
+            try insertBlocklistIfMissing(b)
+        }
     }
 
     /// The signing team a bundle-id rule is bound to (#364). Older databases

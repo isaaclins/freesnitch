@@ -12,6 +12,7 @@
 #   3. A list the user pointed elsewhere, or added with an address that only
 #      looks like the old one, is left alone.
 #   4. The move runs once: a later open leaves an address as it finds it.
+#   5. A bundled list deleted after the move comes back on the live address.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -122,6 +123,17 @@ struct Verify {
             failures.append("the store must open a third time"); finish()
         }
         expect(url(path, "URLhaus") == oldURLhaus, "the move ran a second time")
+
+        // 5. Deleted after the move, the bundled list is seeded again on the
+        // next open, and not on the dead address.
+        expect(sql(path, "DELETE FROM blocklists WHERE name IN ('URLhaus', 'HaGeZi Multi Light');"),
+               "could not delete the bundled lists")
+        guard (try? RuleStore(path: path)) != nil else {
+            failures.append("the store must open a fourth time"); finish()
+        }
+        expect(url(path, "URLhaus") == newURLhaus, "a re-added URLhaus list is on \(url(path, "URLhaus") ?? "nothing")")
+        expect(url(path, "HaGeZi Multi Light") == newHaGeZi,
+               "a re-added HaGeZi list is on \(url(path, "HaGeZi Multi Light") ?? "nothing")")
         finish()
     }
 
