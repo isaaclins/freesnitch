@@ -60,8 +60,8 @@ enum DemoMode {
     /// `FREESNITCH_DEMO_SYSTEM_DNS=on`: "Use FreeSnitch for this Mac's DNS"
     /// is on and the Mac points at the proxy (pair it with
     /// `FREESNITCH_DEMO_DNS=127.0.0.1`); `=problem` shows it on with the
-    /// watchdog having put the Mac's own servers back (#160). Without it the
-    /// switch is off.
+    /// watchdog having put the Mac's own servers back, `=off` shows it off
+    /// with the proxy running (#160). Without it the switch is off.
     static var systemDNS: SystemDNSStatus {
         switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] {
         case "on": return SystemDNSStatus(enabled: true, pointed: true)
