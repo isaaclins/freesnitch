@@ -25,9 +25,15 @@ cat > "$TMP/pfctl" <<'STUB'
 printf '%s\n' "$*" >>"$PF_STUB_LOG"
 # `pfctl -s rules` prints the running main ruleset the harness wrote.
 if [[ "$*" == "-s rules" ]]; then
+  # Whether the read fails is decided when it starts, like a real read of
+  # the ruleset in force at that moment.
+  fail=0
+  [[ -e "$PF_STUB_RULES_FAIL" ]] && fail=1
+  # Tells the harness a read is in flight.
+  : >"$PF_STUB_RULES_STARTED"
   # The harness holds a read in flight while this file exists.
   while [[ -e "$PF_STUB_RULES_PAUSE" ]]; do sleep 0.05; done
-  [[ -e "$PF_STUB_RULES_FAIL" ]] && { echo "pfctl: DIOCGETRULES: Permission denied" >&2; exit 1; }
+  (( fail )) && { echo "pfctl: DIOCGETRULES: Permission denied" >&2; exit 1; }
   [[ -e "$PF_STUB_RULES" ]] && cat "$PF_STUB_RULES"
 fi
 exit 0
@@ -333,24 +339,43 @@ struct Verify {
         // Status calls that arrive while a read runs share it: the ruleset
         // is read once, not once per call.
         let pause = env["PF_STUB_RULES_PAUSE"]!
+        let started = env["PF_STUB_RULES_STARTED"]!
         func rulesReads() -> Int {
             ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "")
                 .split(separator: "\n").filter { $0 == "-s rules" }.count
         }
+        /// Waits until `condition` holds, polling; fails the run after 30 s.
+        func waitUntil(_ what: String, _ condition: () -> Bool) {
+            let deadline = Date() + 30
+            while !condition() {
+                if Date() > deadline {
+                    FileHandle.standardError.write(Data("FAIL: \(what) never happened\n".utf8))
+                    exit(1)
+                }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
+        /// Runs `callers` status calls while the stub holds their ruleset
+        /// read in flight, runs `during` once every caller has made its call
+        /// and the stub says the read started, then lets the read finish.
         func held(_ pf: PFManager, callers: Int, during: () throws -> Void) throws -> [Bool?] {
+            try? FileManager.default.removeItem(atPath: started)
             try "".write(toFile: pause, atomically: true, encoding: .utf8)
             let group = DispatchGroup()
             let answers = NSLock()
             nonisolated(unsafe) var results: [Bool?] = []
+            nonisolated(unsafe) var entered = 0
             for _ in 0..<callers {
                 group.enter()
                 DispatchQueue.global().async {
+                    answers.lock(); entered += 1; answers.unlock()
                     let answer = pf.isAnchorAttached
                     answers.lock(); results.append(answer); answers.unlock()
                     group.leave()
                 }
             }
-            Thread.sleep(forTimeInterval: 0.5)
+            waitUntil("every status call being made") { answers.lock(); defer { answers.unlock() }; return entered == callers }
+            waitUntil("the held ruleset read starting") { FileManager.default.fileExists(atPath: started) }
             try during()
             try? FileManager.default.removeItem(atPath: pause)
             if group.wait(timeout: .now() + 30) == .timedOut {
@@ -383,6 +408,33 @@ struct Verify {
                       "a read from before turning off came back: \(String(describing: shared.isAnchorAttached))")
         try? FileManager.default.removeItem(atPath: rulesFail)
 
+        // A read that started before turning off and finishes after a quick
+        // re-enable records nothing either, so when the enable's own read
+        // fails the answer stays unknown instead of the older one (#677).
+        sharedClock += 61
+        nonisolated(unsafe) var reenableError: Error?
+        let reenabled = DispatchSemaphore(value: 0)
+        let reenableAnswers = try held(shared, callers: 1) {
+            try shared.uninstall()
+            try "".write(toFile: rulesFail, atomically: true, encoding: .utf8)
+            DispatchQueue.global().async {
+                do { try shared.install(rules: []) } catch { reenableError = error }
+                reenabled.signal()
+            }
+            waitUntil("enforcement turning back on") { shared.isLoaded }
+        }
+        if reenabled.wait(timeout: .now() + 30) == .timedOut {
+            FileHandle.standardError.write(Data("FAIL: enabling again never finished\n".utf8))
+            exit(1)
+        }
+        checks.expect(reenableError == nil, "enabling again failed: \(String(describing: reenableError))")
+        checks.expect(reenableAnswers == [nil],
+                      "a read from before turning off answered after enabling again: \(reenableAnswers)")
+        checks.expect(shared.isAnchorAttached == nil,
+                      "a read from before turning off was recorded into the next enable: "
+                      + String(describing: shared.isAnchorAttached))
+        try? FileManager.default.removeItem(atPath: rulesFail)
+
         // A Mac without a readable pf.conf gets none created.
         let missing = (work as NSString).appendingPathComponent("missing.conf")
         try PFManager(anchorPath: anchor, pfctl: stub, pfConfPath: missing).install(rules: [])
@@ -404,6 +456,6 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
 mkdir -p "$TMP/work"
 PF_WORK="$TMP/work" PF_STUB="$TMP/pfctl" PF_STUB_LOG="$TMP/pfctl.log" \
   PF_STUB_RULES="$TMP/pfctl.rules" PF_STUB_RULES_FAIL="$TMP/pfctl.rules-fail" \
-  PF_STUB_RULES_PAUSE="$TMP/pfctl.rules-pause" "$TMP/run"
+  PF_STUB_RULES_PAUSE="$TMP/pfctl.rules-pause" PF_STUB_RULES_STARTED="$TMP/pfctl.rules-started" "$TMP/run"
 
 printf 'pf.conf anchor verification: PASS\n'
