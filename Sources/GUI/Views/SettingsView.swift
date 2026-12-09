@@ -363,6 +363,9 @@ struct SettingsView: View {
         // A VPN that brings its own DNS outranks the network's DNS server,
         // so the general advice below would send the user to a setting that
         // changes nothing while it is connected (#424).
+        // Read once: it depends on the time, and the label and the sentence
+        // below must agree.
+        let lookupsArrive = self.lookupsArrive
         let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy,
                                           networkResolvers: network.networkResolvers,
                                           lookupsArrive: lookupsArrive)

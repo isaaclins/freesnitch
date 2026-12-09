@@ -132,7 +132,7 @@ struct Verify {
         check("so right after launch it is still checking, not \"none arrived\" (#729)", arrivals.lookupsArrive(at: t0 + 2) == nil)
         arrivals.record(count: 40, at: t0 + 3)
         check("the same count is no arrival", !arrivals.arrivedRecently(at: t0 + 3))
-        check("and once watched across a status, none arrived", arrivals.lookupsArrive(at: t0 + 3) == false)
+        check("one quiet status later it is still checking, not \"none in two minutes\"", arrivals.lookupsArrive(at: t0 + 3) == nil)
         arrivals.record(count: 41, at: t0 + 6)
         check("a higher count is an arrival", arrivals.arrivedRecently(at: t0 + 6))
         check("which reads as arriving", arrivals.lookupsArrive(at: t0 + 6) == true)
@@ -154,10 +154,20 @@ struct Verify {
         check("a rise since a reading hours ago is no arrival now", !stale.arrivedRecently(at: t0 + 3 * 3600))
         check("nor a watched \"none arrived\": it is checking again", stale.lookupsArrive(at: t0 + 3 * 3600) == nil)
         var quiet = DNSLookupArrivals()
-        quiet.record(count: 7, at: t0)
-        quiet.record(count: 7, at: t0 + 10)
-        check("a watched quiet count says none arrived", quiet.lookupsArrive(at: t0 + 20) == false)
-        check("but a reading older than the window no longer says so", quiet.lookupsArrive(at: t0 + 11 + DNSLookupArrivals.window) == nil)
+        for step in 0...11 { quiet.record(count: 7, at: t0 + Double(step) * 10) }
+        check("a count watched quiet for under two minutes is still checking", quiet.lookupsArrive(at: t0 + 110) == nil)
+        quiet.record(count: 7, at: t0 + 120)
+        check("watched quiet for the whole two minutes, none arrived", quiet.lookupsArrive(at: t0 + 120) == false)
+        check("but a reading older than the window no longer says so", quiet.lookupsArrive(at: t0 + 121 + DNSLookupArrivals.window) == nil)
+        quiet.record(count: 8, at: t0 + 130)
+        check("a lookup turns it into arriving", quiet.lookupsArrive(at: t0 + 130) == true)
+        for step in 1...13 { quiet.record(count: 8, at: t0 + 130 + Double(step) * 10) }
+        check("and once that is two minutes old, watched all along, none arrived again",
+              quiet.lookupsArrive(at: t0 + 260) == false)
+        var early = DNSLookupArrivals()
+        early.record(count: 3, at: t0)
+        early.record(count: 4, at: t0 + 10)
+        check("a lookup in the first seconds ends the check at once", early.lookupsArrive(at: t0 + 10) == true)
         stale.record(count: 901, at: t0 + 3 * 3600 + 10)
         check("but the next rise ten seconds later is", stale.arrivedRecently(at: t0 + 3 * 3600 + 10))
         check("::1 reaches the proxy too",
