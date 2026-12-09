@@ -75,7 +75,7 @@ public enum RuleExportError: Error, LocalizedError, Equatable {
         case .notRuleJSON:
             return String(localized: "The file is not a FreeSnitch rule export: it is neither a \(RuleExportDocument.formatIdentifier) document nor a JSON array of rules.")
         case .unsupportedFormat(let format):
-            return String(localized: "Unsupported rule export format `\(format)`. This build reads `\(RuleExportDocument.formatIdentifier)`.")
+            return String(localized: "Unsupported rule export format “\(format)”. This build reads “\(RuleExportDocument.formatIdentifier)”.")
         case .unsupportedVersion(let version):
             return String(localized: "Unsupported rule export version \(version). This build reads versions \(RuleExportDocument.supportedVersions.lowerBound) through \(RuleExportDocument.supportedVersions.upperBound).")
         case .malformed(let detail):
