@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays #258: `freesnitch rules disable A B` where the helper changes A and
+# Replays #258 (and #607, the helper dropping on the first ID): `freesnitch rules disable A B` where the helper changes A and
 # then stops answering before B. The command must still say that A changed,
 # list B (and anything after it) as failed with a reason, and exit nonzero.
 # Built from the real CLI and shared sources with a scripted helper in place
@@ -71,12 +71,43 @@ struct Check {
             failures.append("a version mismatch after a success must not be thrown, got \(error)")
         }
 
-        // Nothing changed yet: the helper error is the whole answer, as before.
+        // #607: the helper drops on the very first ID. Nothing is confirmed, so
+        // the helper's error is thrown with its status, but it names A as
+        // possibly changed with the `rules show` hint, and says B was not tried.
         do {
-            _ = try await RuleMutationBatch.run([a, b]) { _ in throw gone }
+            asked = []
+            _ = try await RuleMutationBatch.run([a, b]) { id in asked.append(id); throw gone }
             failures.append("a disconnect before anything changed must be thrown")
         } catch let error as CLIError {
-            expect(error.exitCode == .helperUnreachable, "the thrown error must stay helper_unreachable")
+            expect(asked == [a], "the batch must stop after the first disconnect, asked \(asked)")
+            expect(error.exitCode == .helperUnreachable, "the thrown error must keep the helper's exit status")
+            expect(error.code == "helper_unreachable", "the thrown error must keep the helper's code, got \(error.code)")
+            expect(error.message.hasPrefix(gone.message), "the message must still carry the helper error: \(error.message)")
+            expect(error.message.contains("Result unknown for rule \(a.uuidString)"), "the message must name A as possibly changed: \(error.message)")
+            expect(error.message.contains("1 rule after it was not attempted"), "the message must say B was not tried: \(error.message)")
+            expect(error.remediation?.contains("freesnitch rules show \(a.uuidString)") == true, "the remediation must give the rules show hint for A")
+            expect(error.remediation?.contains("freesnitch doctor") == true, "the helper's own remediation must be kept")
+            let envelope = CLIEnvelope<AnyEncodable>.failure(command: "rules rm", error: error, data: nil)
+            let json = ((try? CLIJSON.encode(envelope)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+            let payload = json["error"] as? [String: Any]
+            expect(json["exitCode"] as? Int == 66 && payload?["code"] as? String == "helper_unreachable",
+                   "JSON must keep exit 66 and code helper_unreachable")
+            expect((payload?["remediation"] as? String)?.contains("rules show \(a.uuidString)") == true, "JSON remediation must hold the hint")
+        } catch {
+            failures.append("unexpected error \(error)")
+        }
+
+        // Same on a single ID, and for a helper of another build: its own exit code and reported version stay.
+        do {
+            let mismatch = CLIError(.helperVersionMismatch, message: "Helper is another build.", observedHelperVersion: "1.0.0")
+            _ = try await RuleMutationBatch.run([a]) { _ in throw mismatch }
+            failures.append("a version mismatch before anything changed must be thrown")
+        } catch let error as CLIError {
+            expect(error.exitCode == .helperVersionMismatch && error.observedHelperVersion == "1.0.0",
+                   "a first-ID mismatch must keep exit 67 and the observed helper version")
+            expect(error.message.contains("Result unknown for rule \(a.uuidString)") && !error.message.contains("not attempted"),
+                   "a single in-flight ID must be named without a not-attempted note: \(error.message)")
+            expect(error.remediation?.hasPrefix("Run `freesnitch rules show \(a.uuidString)`") == true, "the hint must lead the remediation")
         } catch {
             failures.append("unexpected error \(error)")
         }

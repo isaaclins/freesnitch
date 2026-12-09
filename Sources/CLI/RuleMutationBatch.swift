@@ -34,11 +34,25 @@ enum RuleMutationBatch {
         error.exitCode == .helperUnreachable || error.exitCode == .helperVersionMismatch
     }
 
+    /// The helper error for a batch that stopped before anything was confirmed
+    /// changed. Same exit status and code as the helper's own error, but it
+    /// names the ID that was in flight: the helper may have applied it before
+    /// the connection dropped (#607), as for a later ID (#258).
+    static func inFlightBeforeAnyChange(_ error: CLIError, id: UUID, untried: Int) -> CLIError {
+        let rest = untried > 0 ? " The \(untried) rule\(untried == 1 ? "" : "s") after it \(untried == 1 ? "was" : "were") not attempted." : ""
+        return CLIError(error.exitCode,
+                        code: error.code,
+                        message: "\(error.message) Result unknown for rule \(id.uuidString): the helper may have changed it before it stopped answering.\(rest)",
+                        remediation: "Run `freesnitch rules show \(id.uuidString)` to see whether this rule changed." + (error.remediation.map { " " + $0 } ?? ""),
+                        observedHelperVersion: error.observedHelperVersion)
+    }
+
     /// Runs `apply` for each ID in order. `apply` returns nil when the helper
     /// changed the rule, or a reason when it refused that one ID.
     ///
-    /// If the helper stops answering before anything changed, that error is
-    /// thrown as before: nothing changed, and the error is the whole story.
+    /// If the helper stops answering before anything changed, its error is
+    /// thrown with the same exit status and code, naming the ID that was in
+    /// flight and how to check it.
     /// If it stops after something changed, the batch ends there and the
     /// outcome keeps the changed IDs, the ID whose result is unknown, and the
     /// IDs that were never tried.
@@ -56,7 +70,9 @@ enum RuleMutationBatch {
                     outcome.failed.append(RuleMutationFailure(id: id, message: error.message))
                     continue
                 }
-                guard !outcome.succeeded.isEmpty else { throw error }
+                guard !outcome.succeeded.isEmpty else {
+                    throw inFlightBeforeAnyChange(error, id: id, untried: ids.count - index - 1)
+                }
                 outcome.interruption = error
                 outcome.failed.append(RuleMutationFailure(
                     id: id,
