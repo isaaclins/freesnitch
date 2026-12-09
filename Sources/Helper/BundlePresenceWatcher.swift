@@ -199,8 +199,7 @@ struct BundlePresenceProbe {
         // Not at its old path, but the same bundle may simply have been moved.
         // An app that still exists outside the Trash is not a removed app,
         // wherever it now lives (#251).
-        if let moved = handle?.currentPath, moved != bundlePath, !Self.isInTrash(moved),
-           isCompleteBundle(atPath: moved) {
+        if movedBundlePath != nil {
             return .present
         }
 
@@ -239,6 +238,26 @@ struct BundlePresenceProbe {
         }
 
         return .absent
+    }
+
+    /// Where the app this helper runs from is now, for the helper's status
+    /// (#597). The path from process start, unless nothing is left there and
+    /// the very same bundle was moved to another folder outside the Trash; then
+    /// its new place, so the app opened from there is not told the helper
+    /// belongs to another copy. An update replaces the bundle at its old path,
+    /// and a bundle in the Trash is on its way out, so both keep the old path.
+    var currentBundlePath: String? {
+        guard let bundleURL else { return nil }
+        return movedBundlePath ?? bundleURL.path
+    }
+
+    /// The bundle's new place when it was moved away from the path it had at
+    /// process start, nil while it is still there, gone, or in the Trash.
+    private var movedBundlePath: String? {
+        guard let bundleURL, !isCompleteBundle(atPath: bundleURL.path),
+              let moved = handle?.currentPath, moved != bundleURL.path,
+              !Self.isInTrash(moved), isCompleteBundle(atPath: moved) else { return nil }
+        return moved
     }
 
     private func isCompleteBundle(atPath path: String) -> Bool {
@@ -401,6 +420,10 @@ final class HelperBundleWatchdog: @unchecked Sendable {
         }
         return outcome
     }
+
+    /// The app path the helper reports in its status: where its bundle is
+    /// now, following a move to another folder (#597).
+    var currentAppPath: String? { probe.currentBundlePath }
 
     /// Test seam: the tracker state, for assertions.
     var absenceCount: Int {
