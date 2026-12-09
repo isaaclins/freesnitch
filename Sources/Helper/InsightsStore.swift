@@ -1483,10 +1483,10 @@ extension InsightsStore {
                 SELECT destination_key, SUM(connection_count), COUNT(DISTINCT app_identity),
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(utc_day)
                 FROM \(Self.pinnedDailyRollupsSQL)
-                WHERE freesnitch_is_address(destination_key)
-                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
+                WHERE NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
                                   AND dns_mappings.rowid <= ?)
                 GROUP BY destination_key
+                HAVING freesnitch_is_address(destination_key)
                 ORDER BY SUM(connection_count) DESC, destination_key ASC
                 LIMIT ? OFFSET ?;
                 """
@@ -1495,7 +1495,7 @@ extension InsightsStore {
                 try self.bindInt64(statement, index: 4, value: query.namesRecordedThrough ?? Int64.max)
                 try self.bindPage(statement, query: query, firstIndex: 5)
             }) { statement in
-                // A rollup key is a name when one was known; the WHERE above
+                // A rollup key is a name when one was known; the HAVING above
                 // keeps only addresses, so the page is cut after them (#784).
                 guard let key = self.columnText(statement, index: 0), !key.isEmpty else { return }
                 rows.append(InsightsUnresolvedDestination(
