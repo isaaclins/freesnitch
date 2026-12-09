@@ -517,9 +517,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             BlocklistInfo(name: "Anudeep", url: "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt", enabled: true, entryCount: 42258),
             BlocklistInfo(name: "KADhosts", url: "https://raw.githubusercontent.com/PolishFiltersTeam/KADhosts/master/KADhosts.txt", enabled: true, entryCount: 48346),
             BlocklistInfo(name: "OISD", url: "https://big.oisd.nl/hosts", enabled: true, entryCount: 57167),
-            BlocklistInfo(name: "HaGeZi Multi Light", url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/hosts/light.txt", enabled: true, entryCount: 60913),
+            BlocklistInfo(name: "HaGeZi Multi Light", url: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/light.txt", enabled: true, entryCount: 60913),
             BlocklistInfo(name: "1Host Lite", url: "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt", enabled: true, entryCount: 94647),
-            BlocklistInfo(name: "HaGeZi Threat", url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/hosts/tif.txt", enabled: true, entryCount: 301675)
+            BlocklistInfo(name: "HaGeZi Threat", url: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/tif.txt", enabled: true, entryCount: 301675)
         ]
 
         seedDemoProfiles(blocklists: blocklists)
