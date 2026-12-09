@@ -964,7 +964,10 @@ struct RulesManagerView: View {
         if !searchText.isEmpty { return String(localized: "No Results") }
         if !state.helperConnected { return String(localized: "Helper not running") }
         if state.displayedRules.isEmpty { return String(localized: "No rules yet") }
-        return String(localized: "Nothing in \(categoryTitle)")
+        // The section name is quoted in every language, the same way a
+        // profile name is everywhere else, so "Cafe" reads alike in English
+        // and Russian (#796).
+        return String(localized: "Nothing in \(Profile.quoted(categoryTitle))")
     }
 
     private var emptySubtitle: String {
