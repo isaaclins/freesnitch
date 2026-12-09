@@ -1914,6 +1914,14 @@ for direct in 'func installPF(' 'func uninstallPF(' 'func flushAll('; do
   grep -Fq 'enforcement.serialized' <<<"$(swift_function_body "$HELPER" "$direct")" \
     || fail "\`$direct\` changes pf without waiting for an enforcement transition in progress"
 done
+# Stopping monitoring stops the DNS proxy, so it waits for a transition in
+# progress too: otherwise it could stop the proxy between an "on" request
+# loading pf and starting it, leaving pf on and the proxy off after "on"
+# replied success (#594).
+[[ "$(grep -c 'dns\.stop(' "$HELPER")" == 2 ]] && grep -Fq 'stopDNS: { [dns] in dns.stop() }' "$HELPER" \
+  && grep -Fq 'enforcement.serialized { dns.stop() }' <<<"$(swift_function_body "$HELPER" 'func stopMonitoring(')" \
+  || fail "the helper stops the DNS proxy outside the enforcement lock (only the switch steps and \`stopMonitoring\` under \`enforcement.serialized\` may)"
+
 gate_body="$(swift_function_body "$HELPER" 'private func applyRulesIfEnforcing(')"
 grep -Fq 'pf.isLoaded' <<<"$gate_body" \
   && fail "the helper skips recording rules in pf while enforcement is off"
