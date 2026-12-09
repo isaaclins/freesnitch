@@ -1195,6 +1195,9 @@ final class InsightsViewModel: ObservableObject {
         case .apps:
             apps = []
             destinations = []
+            // The apps' reply asks for the first destinations page only once
+            // the list is empty; a late page of the old one must not fill it.
+            destinationsGate.restart()
             loadApps(offset: 0)
         case .unresolved:
             unresolved = []
@@ -1320,6 +1323,14 @@ final class InsightsViewModel: ObservableObject {
         }
     }
 
+    /// One per list, so a page that comes back after its list was reloaded
+    /// is dropped instead of added under the new first page (#577).
+    private var appsGate = InsightsReplyGate()
+    private var destinationsGate = InsightsReplyGate()
+    private var unresolvedGate = InsightsReplyGate()
+    private var findingsGate = InsightsReplyGate()
+    private var proposalsGate = InsightsReplyGate()
+
     func loadMoreApps() { loadApps(offset: apps.count) }
     func loadMoreDestinations() { loadDestinations(offset: destinations.count) }
     func loadMoreUnresolved() { loadUnresolved(offset: unresolved.count) }
@@ -1348,10 +1359,12 @@ final class InsightsViewModel: ObservableObject {
     }
 
     private func loadApps(offset: Int) {
+        if offset == 0 { appsGate.restart() }
         guard let helper = state?.helper, let request = query(.apps, offset: offset) else { return }
         isLoading = true
+        let ticket = appsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.appsGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
@@ -1368,12 +1381,14 @@ final class InsightsViewModel: ObservableObject {
     }
 
     private func loadDestinations(offset: Int) {
+        if offset == 0 { destinationsGate.restart() }
         guard let helper = state?.helper,
               let app = selectedApp,
               let request = query(.destinations, offset: offset, appIdentity: app.appIdentity) else { return }
         isLoading = true
+        let ticket = destinationsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.destinationsGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
@@ -1383,10 +1398,12 @@ final class InsightsViewModel: ObservableObject {
     }
 
     private func loadUnresolved(offset: Int) {
+        if offset == 0 { unresolvedGate.restart() }
         guard let helper = state?.helper, let request = query(.unresolved, offset: offset) else { return }
         isLoading = true
+        let ticket = unresolvedGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.unresolvedGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
@@ -1412,12 +1429,18 @@ final class InsightsViewModel: ObservableObject {
     private var findingsPageInFlight: Int?
 
     private func loadFindings(offset: Int) {
+        if offset == 0 {
+            findingsGate.restart()
+            // The old list's page will be dropped, so it no longer holds the button back.
+            findingsPageInFlight = nil
+        }
         if offset > 0 && findingsPageInFlight == offset { return }
         guard let helper = state?.helper, let request = query(.findings, offset: offset) else { return }
         isLoading = true
         findingsPageInFlight = offset
+        let ticket = findingsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.findingsGate.accepts(ticket) else { return }
             self.isLoading = false
             if self.findingsPageInFlight == offset { self.findingsPageInFlight = nil }
             guard let report else { self.errorMessage = error; return }
@@ -1435,10 +1458,12 @@ final class InsightsViewModel: ObservableObject {
     }
 
     private func loadProposals(offset: Int) {
+        if offset == 0 { proposalsGate.restart() }
         guard let helper = state?.helper, let request = query(.proposals, offset: offset) else { return }
         isLoading = true
+        let ticket = proposalsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.proposalsGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
