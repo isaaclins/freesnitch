@@ -1231,6 +1231,7 @@ extension InsightsStore {
                        overview: InsightsOverview?,
                        hasMore: Bool)
             var incomplete = false
+            var rowsRead: Int?
             switch query.kind {
             case .apps:
                 let result = try appsLocked(query, source: source)
@@ -1244,6 +1245,7 @@ extension InsightsStore {
             case .proposals:
                 let result = try proposalsLocked(query, source: source)
                 page = ([], [], [], result.rows, [], nil, result.hasMore)
+                rowsRead = result.rowsRead
             case .findings:
                 let result = try findingsLocked(query, source: source)
                 page = ([], [], [], [], result.rows, nil, result.hasMore)
@@ -1269,7 +1271,8 @@ extension InsightsStore {
                                   destinationKey: query.destinationKey,
                                   incomplete: incomplete,
                                   recordedThrough: recordedThrough,
-                                  namesRecordedThrough: namesRecordedThrough)
+                                  namesRecordedThrough: namesRecordedThrough,
+                                  rowsRead: rowsRead)
         }
     }
 
@@ -1586,9 +1589,16 @@ extension InsightsStore {
     // MARK: Proposals
 
     private func proposalsLocked(_ query: InsightsQuery,
-                                 source: InsightsDataSource) throws -> (rows: [InsightsProposedRule], hasMore: Bool) {
+                                 source: InsightsDataSource) throws -> (rows: [InsightsProposedRule], hasMore: Bool, rowsRead: Int) {
         var candidates: [(app: String, name: String?, bundle: String?, path: String?,
                           key: String, ip: String?, count: Int, lastSeen: Date?)] = []
+        // Some pairs read below make no suggestion (no app, no destination,
+        // or neither a name nor an address). Whether more follow and where
+        // the next page starts are counted in pairs read, not suggestions
+        // made, so a dropped pair neither ends paging nor makes the next
+        // page read this one's pairs again (#777). The query reads one pair
+        // past the page only to tell whether more follow.
+        var read = 0
         switch source {
         case .rawEvents:
             let sql = """
@@ -1606,7 +1616,9 @@ extension InsightsStore {
                 try self.bindRawRange(statement, query: query)
                 try self.bindPage(statement, query: query, firstIndex: 4)
             }) { statement in
-                guard let app = self.columnText(statement, index: 0), !app.isEmpty,
+                read += 1
+                guard read <= query.limit,
+                      let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let key = self.columnText(statement, index: 4), !key.isEmpty else { return }
                 candidates.append((app,
                                    self.columnText(statement, index: 1),
@@ -1629,7 +1641,9 @@ extension InsightsStore {
                 try self.bindDayRange(statement, query: query)
                 try self.bindPage(statement, query: query, firstIndex: 4)
             }) { statement in
-                guard let app = self.columnText(statement, index: 0), !app.isEmpty,
+                read += 1
+                guard read <= query.limit,
+                      let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let key = self.columnText(statement, index: 1), !key.isEmpty else { return }
                 candidates.append((app,
                                    nil,
@@ -1667,16 +1681,15 @@ extension InsightsStore {
                                                        source: source),
                 lastSeen: candidate.lastSeen))
         }
-        let trimmed = trim(rows, limit: query.limit)
         // Breadth first: a destination several apps reach is the one worth
         // looking at, and the page itself is already bounded.
-        let ordered = trimmed.rows.sorted {
+        let ordered = rows.sorted {
             if $0.otherAppCount != $1.otherAppCount { return $0.otherAppCount > $1.otherAppCount }
             if $0.connectionCount != $1.connectionCount { return $0.connectionCount > $1.connectionCount }
             if $0.appIdentity != $1.appIdentity { return $0.appIdentity < $1.appIdentity }
             return $0.destinationLabel < $1.destinationLabel
         }
-        return (ordered, trimmed.hasMore)
+        return (ordered, read > query.limit, min(read, query.limit))
     }
 
     // MARK: Prepared contact history

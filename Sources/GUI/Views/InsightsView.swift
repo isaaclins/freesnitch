@@ -1514,7 +1514,9 @@ final class InsightsViewModel: ObservableObject {
             self.pin(.proposals, from: report, for: request)
             let before = offset == 0 ? 0 : self.proposals.count
             self.proposals = offset == 0 ? novel : Self.appending(novel, to: self.proposals)
-            self.proposalsCursor.record(received: report.proposals.count, at: offset)
+            // The helper drops pairs no rule could match, so the next page
+            // starts past every pair it read, not every suggestion it sent (#777).
+            self.proposalsCursor.record(received: report.pageAdvance, at: offset)
             self.hasMoreProposals = report.hasMore
             // A page that added nothing (all covered by rules) must not stall
             // paging: read on until something shows or the helper runs out.
