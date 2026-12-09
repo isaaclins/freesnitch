@@ -1274,6 +1274,42 @@ struct InsightsHarness {
             check(false, "a pre-#739 store opens and orders same-day versions: \(error)")
         }
 
+        // Both versions only have rows from before first-seen times on the
+        // update day. Nothing says which came first, so the version names
+        // decide, and numbers in them compare as numbers: 9.0 before 10.0 (#778).
+        let untimedSupport = root.appendingPathComponent("Untimed Support")
+        try! FileManager.default.createDirectory(at: untimedSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let untimedPath = untimedSupport.appendingPathComponent("Insights/insights.sqlite").path
+        var untimedDB: OpaquePointer?
+        check(sqlite3_open(untimedPath, &untimedDB) == SQLITE_OK, "a store with only untimed rows can be created")
+        let untimedSQL = """
+            CREATE TABLE versioned_rollups (app_identity TEXT NOT NULL, app_version TEXT NOT NULL,
+                destination_key TEXT NOT NULL, utc_day TEXT NOT NULL, connection_count INTEGER NOT NULL,
+                PRIMARY KEY(app_identity, app_version, destination_key, utc_day));
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '9.0', 'b.zed.example.com', '\(sameDayText)', 3);
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '9.0', 'z.zed.example.com', '\(sameDayText)', 2);
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '10.0', 'a.zed.example.com', '\(sameDayText)', 4);
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '10.0', 'b.zed.example.com', '\(sameDayText)', 1);
+            INSERT INTO versioned_rollups VALUES ('com.zed.dotted', '1.9.2', 'b.zed.example.com', '\(sameDayText)', 1);
+            INSERT INTO versioned_rollups VALUES ('com.zed.dotted', '1.10.0', 'c.zed.example.com', '\(sameDayText)', 1);
+            INSERT INTO versioned_rollups VALUES ('com.zed.dotted', '1.10.0', 'b.zed.example.com', '\(sameDayText)', 1);
+            """
+        check(sqlite3_exec(untimedDB, untimedSQL, nil, nil, nil) == SQLITE_OK, "the untimed store was seeded")
+        sqlite3_close(untimedDB)
+        chmod(untimedPath, 0o600)
+        do {
+            let untimed = try InsightsStore(path: untimedPath, expectedUID: getuid())
+            let report = try untimed.report(for: InsightsQuery(kind: .findings, since: yearSince, limit: 50))
+            let pairs = report.findings.map { "\($0.appIdentity) \($0.oldVersion ?? "-") -> \($0.newVersion ?? "-") \($0.destination)" }
+            equal(pairs, ["com.zed.dotted 1.9.2 -> 1.10.0 c.zed.example.com",
+                          "com.zed.untimed 9.0 -> 10.0 a.zed.example.com"],
+                  "untimed versions on one day compare by their number parts")
+        } catch {
+            check(false, "a store with only untimed rows reads its update: \(error)")
+        }
+
         // MARK: Next pages read the history the first page read (#576)
         let pinnedSupport = root.appendingPathComponent("Pinned Support")
         try! FileManager.default.createDirectory(at: pinnedSupport.appendingPathComponent("Insights"),
