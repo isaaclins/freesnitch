@@ -131,8 +131,11 @@ final class InsightsStore: @unchecked Sendable {
             for observation in observations { try observation.validate() }
             try writeWithinBudgetLocked {
                 for observation in observations {
-                    try self.insertLocked(observation)
-                    try self.rollupLocked(observation)
+                    // A flow ID already on record (sent twice) adds no
+                    // second connection to its day's totals (#793).
+                    if try self.insertLocked(observation) {
+                        try self.rollupLocked(observation)
+                    }
                     try self.recordSigningTeamLocked(observation)
                 }
             }
@@ -652,7 +655,9 @@ final class InsightsStore: @unchecked Sendable {
         }
     }
 
-    private func insertLocked(_ observation: FlowObservation) throws {
+    /// Whether the flow was new: `INSERT OR IGNORE` adds no row for a flow ID
+    /// that is already on record.
+    private func insertLocked(_ observation: FlowObservation) throws -> Bool {
         try executeLocked("""
             INSERT OR IGNORE INTO flow_observations(
                 id,observed_at,pid,process_bundle_id,process_path,process_name,process_version,
@@ -675,6 +680,7 @@ final class InsightsStore: @unchecked Sendable {
                 try self.bindOptionalInt64(statement, index: 14, value: observation.bytesOut)
                 try self.bindOptionalText(statement, index: 15, value: observation.decision?.rawValue)
             }
+        return sqlite3_changes(db) > 0
     }
 
     private func upsertDNSMappingLocked(_ mapping: DNSMapping) throws {
