@@ -1162,11 +1162,13 @@ final class CLIRunner {
         default: findings.append(DoctorFinding(id: "extension_approval", state: "unknown", message: (["macOS did not provide a reliable network extension approval state."] + (inspection.approvalDetail.isEmpty ? [] : [inspection.approvalDetail])).joined(separator: " "), action: "Run doctor from the signed app bundle on the firewall build and inspect System Settings > Privacy & Security.", exitCode: nil))
         }
 
+        // Only claim approval when the approval check said so (#600).
+        let approved = inspection.approvalState == "approved"
         switch inspection.filterConfigurationState {
         case "not-in-build": findings.append(DoctorFinding(id: "filter_configuration", state: "ok", message: "This monitor-only build has no content filter configuration by design.", action: "Use the firewall build when per-process filtering is required.", exitCode: nil))
         case "installed" where inspection.filterEnabledState == "yes": findings.append(DoctorFinding(id: "filter_configuration", state: "ok", message: "The content filter configuration is installed and enabled.", action: "No action needed.", exitCode: nil))
-        case "installed": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: "The network extension is approved, but the content filter configuration is installed and disabled.", action: "Launch the FreeSnitch GUI once so it can enable the filter configuration, then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
-        case "missing": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: "The network extension is approved, but no content filter configuration is installed.", action: "Launch the FreeSnitch GUI once; after activation completes it installs the filter configuration. Then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
+        case "installed": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but the content filter configuration is installed and disabled." : "The content filter configuration is installed and disabled.", action: "Launch the FreeSnitch GUI once so it can enable the filter configuration, then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
+        case "missing": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but no content filter configuration is installed." : "No content filter configuration is installed.", action: "Launch the FreeSnitch GUI once; after activation completes it installs the filter configuration. Then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
         default: findings.append(DoctorFinding(id: "filter_configuration", state: "unknown", message: "The content filter configuration could not be read.", action: "Run doctor from the signed firewall build and inspect Network Extension permissions.", exitCode: nil))
         }
 
