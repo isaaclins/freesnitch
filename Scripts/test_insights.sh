@@ -1199,10 +1199,37 @@ struct InsightsHarness {
                   "the same-day update reads 9.0 to 10.0, not the other way round")
             let raw = try sameDay.report(for: InsightsQuery(kind: .findings, since: now.addingTimeInterval(-2 * day),
                                                             limit: 50))
-            check(raw.findings.contains { $0.destination == "new.zed.example.com" && $0.oldVersion == "9.0" },
-                  "the raw path agrees on the new destination")
+            // The old build reaching c.zed... after the update used to read
+            // as a 10.0 to 9.0 change on the raw path (#774).
+            equal(raw.findings.map(\.destination).sorted(), ["a.zed.example.com", "new.zed.example.com"],
+                  "14 days: an old build still running after the update adds no change")
+            check(raw.findings.allSatisfy { $0.oldVersion == "9.0" && $0.newVersion == "10.0" },
+                  "14 days: no change reads from the new version back to the old one")
         } catch {
             check(false, "a same-day update on the rollup path: \(error)")
+        }
+
+        // A destination the new version reached first is a change, even when
+        // the old build, still running, reaches it a day later.
+        let crossDaySupport = root.appendingPathComponent("Cross Day Support")
+        try! FileManager.default.createDirectory(at: crossDaySupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        do {
+            let crossDay = try InsightsStore(path: crossDaySupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                             expectedUID: getuid())
+            try crossDay.record([
+                zed("b.zed.example.com", "192.0.2.110", -2 * day, "9.0"),
+                zed("x.zed.example.com", "192.0.2.115", -day, "10.0"),
+                zed("x.zed.example.com", "192.0.2.115", 0, "9.0"),
+            ])
+            for (label, since) in [("year", yearSince), ("14 days", now.addingTimeInterval(-5 * day))] {
+                let report = try crossDay.report(for: InsightsQuery(kind: .findings, since: since, limit: 50))
+                equal(report.findings.map(\.destination), ["x.zed.example.com"],
+                      "\(label): the new version's own destination stays a change when the old build reaches it later")
+            }
+        } catch {
+            check(false, "a destination the new version reached first: \(error)")
         }
 
         // A store from before #739 has rollup rows with no first-seen time.
@@ -1231,6 +1258,10 @@ struct InsightsHarness {
             try upgraded.record([
                 zed("a.zed.example.com", "192.0.2.114", 600, "10.0"),
                 zed("b.zed.example.com", "192.0.2.110", 610, "10.0"),
+                // The old build reaches its old destinations again after the
+                // update. Its rows must not take on that later time.
+                zed("b.zed.example.com", "192.0.2.110", 620, "9.0"),
+                zed("z.zed.example.com", "192.0.2.111", 630, "9.0"),
             ])
             let report = try upgraded.report(for: InsightsQuery(kind: .findings, since: yearSince, limit: 50))
             equal(report.findings.map(\.destination), ["a.zed.example.com"],
