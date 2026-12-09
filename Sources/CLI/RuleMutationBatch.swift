@@ -37,12 +37,15 @@ enum RuleMutationBatch {
     /// The helper error for a batch that stopped before anything was confirmed
     /// changed. Same exit status and code as the helper's own error, but it
     /// names the ID that was in flight: the helper may have applied it before
-    /// the connection dropped (#607), as for a later ID (#258).
-    static func inFlightBeforeAnyChange(_ error: CLIError, id: UUID, untried: Int) -> CLIError {
+    /// the connection dropped (#607), as for a later ID (#258). IDs the helper
+    /// already refused on their own before it stopped are listed too, so
+    /// their reasons are not lost with the thrown error (#751).
+    static func inFlightBeforeAnyChange(_ error: CLIError, id: UUID, untried: Int, earlier: [RuleMutationFailure] = []) -> CLIError {
         let rest = untried > 0 ? " The \(untried) rule\(untried == 1 ? "" : "s") after it \(untried == 1 ? "was" : "were") not attempted." : ""
+        let refused = earlier.isEmpty ? "" : " Earlier failures: " + earlier.map { "\($0.id.uuidString): \($0.message)" }.joined(separator: "; ")
         return CLIError(error.exitCode,
                         code: error.code,
-                        message: "\(error.message) Result unknown for rule \(id.uuidString): the helper may have changed it before it stopped answering.\(rest)",
+                        message: "\(error.message) Result unknown for rule \(id.uuidString): the helper may have changed it before it stopped answering.\(rest)\(refused)",
                         remediation: "Run `freesnitch rules show \(id.uuidString)` to see whether this rule changed." + (error.remediation.map { " " + $0 } ?? ""),
                         observedHelperVersion: error.observedHelperVersion)
     }
@@ -52,7 +55,7 @@ enum RuleMutationBatch {
     ///
     /// If the helper stops answering before anything changed, its error is
     /// thrown with the same exit status and code, naming the ID that was in
-    /// flight and how to check it.
+    /// flight and how to check it, plus any IDs it had already refused.
     /// If it stops after something changed, the batch ends there and the
     /// outcome keeps the changed IDs, the ID whose result is unknown, and the
     /// IDs that were never tried.
@@ -71,7 +74,7 @@ enum RuleMutationBatch {
                     continue
                 }
                 guard !outcome.succeeded.isEmpty else {
-                    throw inFlightBeforeAnyChange(error, id: id, untried: ids.count - index - 1)
+                    throw inFlightBeforeAnyChange(error, id: id, untried: ids.count - index - 1, earlier: outcome.failed)
                 }
                 outcome.interruption = error
                 outcome.failed.append(RuleMutationFailure(
