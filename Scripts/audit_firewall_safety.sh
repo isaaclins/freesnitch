@@ -1918,8 +1918,9 @@ done
 # progress too: otherwise it could stop the proxy between an "on" request
 # loading pf and starting it, leaving pf on and the proxy off after "on"
 # replied success (#594).
-grep -Fq 'enforcement.serialized { dns.stop() }' <<<"$(swift_function_body "$HELPER" 'func stopMonitoring(')" \
-  || fail "\`stopMonitoring\` stops the DNS proxy without waiting for an enforcement transition in progress"
+[[ "$(grep -c 'dns\.stop(' "$HELPER")" == 2 ]] && grep -Fq 'stopDNS: { [dns] in dns.stop() }' "$HELPER" \
+  && grep -Fq 'enforcement.serialized { dns.stop() }' <<<"$(swift_function_body "$HELPER" 'func stopMonitoring(')" \
+  || fail "the helper stops the DNS proxy outside the enforcement lock (only the switch steps and \`stopMonitoring\` under \`enforcement.serialized\` may)"
 
 gate_body="$(swift_function_body "$HELPER" 'private func applyRulesIfEnforcing(')"
 grep -Fq 'pf.isLoaded' <<<"$gate_body" \
