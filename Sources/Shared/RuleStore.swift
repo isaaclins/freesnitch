@@ -385,6 +385,7 @@ public final class RuleStore: @unchecked Sendable {
         try migrateLegacyRuleProfiles()
         try seedDefaultProfileBlocklists()
         try removeOrphanedBlocklistDataOnce()
+        try moveDeadBundledBlocklistURLsOnce()
         try normalizeActiveProfile()
     }
 
@@ -401,6 +402,44 @@ public final class RuleStore: @unchecked Sendable {
                 AND upper(substr(key, 17)) NOT IN (SELECT upper(id) FROM blocklists);
             """)
             try setSettingLocked("blocklist_orphans_removed", "1")
+            try exec("COMMIT;")
+        } catch {
+            try? exec("ROLLBACK;")
+            throw error
+        }
+    }
+
+    /// Bundled list addresses that went dead upstream, and where each list
+    /// lives now. A list is seeded only when its name is missing, so changing
+    /// the seed fixed new installs only and every earlier database kept
+    /// fetching the dead address (#698). URLhaus retired its hostfile (410
+    /// since 2026-10-21); malware-filter builds the same hosts from the
+    /// URLhaus API every 12 hours. HaGeZi's GitHub hosts file is a 404 since
+    /// 2026-08-01 (45160e55 moved the seed to the GitLab mirror).
+    static let movedBundledBlocklistURLs: [(from: String, to: String)] = [
+        ("https://urlhaus.abuse.ch/downloads/hostfile/",
+         "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt"),
+        ("https://raw.githubusercontent.com/hagezi/dns-blocklists/main/hosts/light.txt",
+         "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/light.txt")
+    ]
+
+    /// Point lists still on a dead bundled address at its replacement, once.
+    /// Only a URL that is still exactly the old one moves: a list the user
+    /// pointed elsewhere or added with another address is left alone. The
+    /// names and hand edits stay until the next download from the new
+    /// address replaces the names, and the old address's failure is cleared
+    /// because it no longer describes the list.
+    private func moveDeadBundledBlocklistURLsOnce() throws {
+        guard try readSettingLocked("blocklist_dead_urls_moved") == nil else { return }
+        try exec("BEGIN IMMEDIATE;")
+        do {
+            for move in Self.movedBundledBlocklistURLs {
+                try execute("UPDATE blocklists SET url=?, last_error=NULL WHERE url=?;") { stmt in
+                    sqlite3_bind_text(stmt, 1, move.to, -1, SQLITE_TRANSIENT)
+                    sqlite3_bind_text(stmt, 2, move.from, -1, SQLITE_TRANSIENT)
+                }
+            }
+            try setSettingLocked("blocklist_dead_urls_moved", "1")
             try exec("COMMIT;")
         } catch {
             try? exec("ROLLBACK;")
@@ -436,7 +475,12 @@ public final class RuleStore: @unchecked Sendable {
             BlocklistInfo(name: "Anti-PopAds", url: "https://raw.githubusercontent.com/Yhonay/antipopads/master/hosts"),
             BlocklistInfo(name: "Peter Lowe", url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext")
         ]
-        for b in defaults { try insertBlocklistIfMissing(b) }
+        for var b in defaults {
+            // A bundled list re-added after a delete or rename must not come
+            // back on an address that is known dead (#698).
+            if let move = Self.movedBundledBlocklistURLs.first(where: { $0.from == b.url }) { b.url = move.to }
+            try insertBlocklistIfMissing(b)
+        }
     }
 
     /// The signing team a bundle-id rule is bound to (#364). Older databases
