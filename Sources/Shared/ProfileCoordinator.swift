@@ -291,7 +291,7 @@ public final class ProfileCoordinator: @unchecked Sendable {
             if pendingNetworkSwitch != nil {
                 if let result {
                     PSLog.notice(PSLog.helper,
-                                 "The profile \(result.notice.activeProfile) is now active for gateway \(mac).")
+                                 "The profile “\(result.notice.activeProfile)” is now active for gateway \(mac).")
                 }
                 setPending(nil)
             }
@@ -310,7 +310,7 @@ public final class ProfileCoordinator: @unchecked Sendable {
             lock.unlock()
             if changed {
                 let target: PSLogMessage = failure.profileName.isEmpty
-                    ? "this network's profile" : "the profile \(failure.profileName)"
+                    ? "this network's profile" : "the profile “\(failure.profileName)”"
                 PSLog.error(PSLog.helper,
                             "Could not switch to \(target) for gateway \(mac): \(failure.problem). Retrying on every gateway check until it works.")
                 handler?(failure)

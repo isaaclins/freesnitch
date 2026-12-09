@@ -881,7 +881,7 @@ final class AppState: ObservableObject {
         guard let proxy = helper.remote else { return }
         guard proxy.registerPendingAlert != nil else {
             appendLog(level: "info",
-                      message: String(localized: "The running helper is too old to index pending alerts, so `freesnitch alerts` cannot see this one."))
+                      message: String(localized: "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one."))
             return
         }
         let now = Date()

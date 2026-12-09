@@ -44,7 +44,7 @@ struct ProfilesSettingsView: View {
         .sheet(item: $renamingProfile) { profile in renameSheet(profile) }
         // A profile carries its own rules and its own networks, so deleting it
         // says what goes with it (#115).
-        .confirmationDialog("Delete the profile \(pendingProfileDeletion ?? "")?",
+        .confirmationDialog("Delete the profile “\(pendingProfileDeletion ?? "")”?",
                             isPresented: Binding(get: { pendingProfileDeletion != nil },
                                                  set: { if !$0 { pendingProfileDeletion = nil } }),
                             titleVisibility: .visible) {

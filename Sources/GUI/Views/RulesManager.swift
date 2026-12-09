@@ -1505,7 +1505,7 @@ struct RulesManagerView: View {
         let existing = Set(profileClient.profiles.map(\.name)).union([Profile.alwaysName])
         let missing = plan.replacedProfiles.filter { !existing.contains($0) }
         if !missing.isEmpty, !profileClient.profiles.isEmpty {
-            let names = Self.list(missing)
+            let names = Self.list(missing.map { String(localized: "“\($0)”", comment: "A profile name in quotes") })
             lines.append(missing.count == 1
                          ? String(localized: "There is no profile named \(names) on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.")
                          : String(localized: "There is no profile named \(names) on this Mac. Their rules are imported but apply nowhere until you create a profile with that name."))
@@ -1552,7 +1552,7 @@ struct RulesManagerView: View {
             // write that as a backup while the window shows rules.
             guard !rules.isEmpty || (state.rules.isEmpty && state.displayedRules.isEmpty) else {
                 showError(String(localized: "Could not export the rules"),
-                          String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+                          String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
                 return
             }
             exportDocument = RuleJSONDocument(rules: rules)

@@ -96,7 +96,7 @@ final class ProfileClient: ObservableObject {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return nil }
             guard !snapshot.profiles.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
-                return "A profile named \(trimmed) already exists."
+                return String(localized: "A profile named “\(trimmed)” already exists.")
             }
             snapshot.profiles.append(Profile(name: trimmed, mode: mode, icon: icon))
         case .updateProfile(let profile):
