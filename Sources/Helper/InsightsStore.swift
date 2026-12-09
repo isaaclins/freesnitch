@@ -562,6 +562,11 @@ final class InsightsStore: @unchecked Sendable {
                                              Self.rollupDestinationFunction, nil, nil, nil) == SQLITE_OK else {
                 throw storeError("cannot register the rollup destination function")
             }
+            guard sqlite3_create_function_v2(handle, "freesnitch_is_address", 1,
+                                             SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil,
+                                             Self.isAddressFunction, nil, nil, nil) == SQLITE_OK else {
+                throw storeError("cannot register the address test function")
+            }
             if !existingFiles.contains(path) { try secureNewPath(path, mode: 0o600) }
             try execLocked("PRAGMA journal_mode=WAL;")
             try execLocked("PRAGMA synchronous=NORMAL;")
@@ -725,6 +730,16 @@ final class InsightsStore: @unchecked Sendable {
         let ip = sqlite3_value_text(values[1]).map { String(cString: $0) } ?? ""
         sqlite3_result_text(context, InsightsStore.rollupDestination(host: host, ip: ip), -1,
                             unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+
+    /// `freesnitch_is_address(key)`: 1 when a rollup key is an address
+    /// rather than a name, by the same test the rollup used. No Name filters
+    /// the daily totals with it before the page is cut, so names ranked above
+    /// the addresses can't leave a page short or empty (#784).
+    private static let isAddressFunction: @convention(c) (OpaquePointer?, Int32, UnsafeMutablePointer<OpaquePointer?>?) -> Void = { context, count, values in
+        guard count == 1, let values else { sqlite3_result_null(context); return }
+        let key = sqlite3_value_text(values[0]).map { String(cString: $0) } ?? ""
+        sqlite3_result_int(context, PFHostValidator.kind(for: key) == .ip ? 1 : 0)
     }
 
     private struct RecordedFlow {
@@ -1468,7 +1483,8 @@ extension InsightsStore {
                 SELECT destination_key, SUM(connection_count), COUNT(DISTINCT app_identity),
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(utc_day)
                 FROM \(Self.pinnedDailyRollupsSQL)
-                WHERE NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
+                WHERE freesnitch_is_address(destination_key)
+                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
                                   AND dns_mappings.rowid <= ?)
                 GROUP BY destination_key
                 ORDER BY SUM(connection_count) DESC, destination_key ASC
@@ -1479,10 +1495,9 @@ extension InsightsStore {
                 try self.bindInt64(statement, index: 4, value: query.namesRecordedThrough ?? Int64.max)
                 try self.bindPage(statement, query: query, firstIndex: 5)
             }) { statement in
-                // A rollup key is a hostname when one was known, and SQLite
-                // cannot tell the two apart, so the address test happens here.
-                guard let key = self.columnText(statement, index: 0),
-                      PFHostValidator.kind(for: key) == .ip else { return }
+                // A rollup key is a name when one was known; the WHERE above
+                // keeps only addresses, so the page is cut after them (#784).
+                guard let key = self.columnText(statement, index: 0), !key.isEmpty else { return }
                 rows.append(InsightsUnresolvedDestination(
                     remoteIP: key,
                     connectionCount: Int(self.columnInt64(statement, index: 1)),
