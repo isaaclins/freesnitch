@@ -6526,6 +6526,16 @@
         }
       }
     },
+    "FreeSnitch couldn’t finish removing its firewall rules and data" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не удалось до конца удалить свои правила брандмауэра и данные"
+          }
+        }
+      }
+    },
     "FreeSnitch couldn’t move itself to the Trash" : {
       "localizations" : {
         "ru" : {
@@ -6552,16 +6562,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeSnitch не удалось удалить свою фоновую службу"
-          }
-        }
-      }
-    },
-    "FreeSnitch couldn’t remove its helper and firewall rules" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить свою службу и правила брандмауэра"
           }
         }
       }
@@ -14237,12 +14237,12 @@
         }
       }
     },
-    "Uninstall could not remove the helper and data: %@" : {
+    "Uninstall could not finish removing the firewall rules and data: %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "При удалении не удалось удалить службу и данные: %@"
+            "value" : "При удалении не удалось до конца удалить правила брандмауэра и данные: %@"
           }
         }
       }
