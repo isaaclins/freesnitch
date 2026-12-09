@@ -1548,8 +1548,8 @@ extension InsightsStore {
         // it yields no finding rather than guessing an app build.
         //
         // The rows arrive ordered by app, then first seen, then destination
-        // (rollups, which only know the day: on one day, the older version
-        // first), which is also the order of the findings. So they are worked through
+        // (rollups: by day, then by when each row was first seen that day),
+        // which is also the order of the findings. So they are worked through
         // as they come and the read stops once the page is full (#574). A
         // fixed cap on the rows read used to drop everything past 10,000
         // pairs without a word. An app's baseline always comes before the
