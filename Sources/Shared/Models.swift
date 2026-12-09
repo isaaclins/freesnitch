@@ -591,13 +591,20 @@ public struct BlocklistInfo: Codable, Sendable, Identifiable, Hashable {
     public var enabled: Bool
     public var lastUpdated: Date?
     public var entryCount: Int
-    public init(id: UUID = UUID(), name: String, url: String, enabled: Bool = true, lastUpdated: Date? = nil, entryCount: Int = 0) {
+    /// Why the last download of this list failed, or nil once one succeeded.
+    /// Set by every download, not only "Refresh Lists": switching a list on,
+    /// a profile change and the helper's start and schedule download too, and
+    /// their failures used to reach only the log (#513). The saved entries
+    /// keep blocking while it is set. Absent from an older helper's answer.
+    public var lastRefreshError: String?
+    public init(id: UUID = UUID(), name: String, url: String, enabled: Bool = true, lastUpdated: Date? = nil, entryCount: Int = 0, lastRefreshError: String? = nil) {
         self.id = id
         self.name = name
         self.url = url
         self.enabled = enabled
         self.lastUpdated = lastUpdated
         self.entryCount = entryCount
+        self.lastRefreshError = lastRefreshError
     }
 }
 
@@ -666,6 +673,10 @@ public struct AppConstants {
     /// Emitted by the helper when the active profile changes, so a connected
     /// GUI resynchronizes from the helper-owned snapshot instead of guessing.
     public static let profilePolicyChangedLogMessage = "Active profile policy changed; resynchronizing."
+    /// Sent after every round of domain list downloads, whoever started it,
+    /// so the GUI shows the lists' new counts and failed downloads (#513).
+    /// The GUI keeps it out of the activity log: it comes every round.
+    public static let blocklistsDownloadedLogMessage = "Blocklists were downloaded; resynchronizing."
     /// Sent when rules learned the team that signs their app (#364), so the
     /// GUI hands the extension the policy that carries it.
     public static let ruleSigningTeamsLearnedLogMessage = "Rules learned the signing team of their app; resynchronizing."

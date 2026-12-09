@@ -358,6 +358,16 @@ struct ProfilesSettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            // Whichever download failed, not only Refresh
+                            // Lists: switching the list on, Reset and the
+                            // helper's start download too (#513).
+                            if profile.blocklistIDs.contains(blocklist.id), let failure = blocklist.failureLine {
+                                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                    .lineLimit(2)
+                                    .help(failure)
+                            }
                         }
                         Spacer(minLength: 6)
                         // A list added from a URL has nothing in it until the
@@ -712,7 +722,25 @@ struct BlocklistRefreshStatus: View {
 extension BlocklistInfo {
     var countLabel: String {
         if entryCount > 0 { return "\(entryCount)" }
-        return lastUpdated == nil && !url.isEmpty ? String(localized: "Not downloaded yet") : "0"
+        if lastUpdated == nil && !url.isEmpty {
+            return lastRefreshError == nil ? String(localized: "Not downloaded yet") : String(localized: "Download failed")
+        }
+        return "0"
+    }
+
+    /// What the last failed download means for this list, or nil when the
+    /// last download worked (#513). The list keeps its saved names, so the
+    /// line says how many; a list that never downloaded is still empty. It
+    /// says nothing about blocking: that depends on enforcement and on which
+    /// profile is active, which the rest of the page already says.
+    var failureLine: String? {
+        guard let error = lastRefreshError else { return nil }
+        // In the app's language, like an address feed's reason (#505).
+        let reason = DomainListFailure(helperText: error).localizedReason
+        if entryCount == 0 {
+            return String(localized: "Couldn't download, so the list is still empty: \(reason)")
+        }
+        return String(localized: "Couldn't download, so the list keeps its last saved names (\(entryCount)): \(reason)")
     }
 }
 

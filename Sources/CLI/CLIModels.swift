@@ -71,6 +71,8 @@ struct BlocklistReport: Encodable {
     let enabled: Bool
     let lastUpdated: Date?
     let entryCount: Int
+    /// Why the list's last download failed, whichever download it was (#513).
+    let lastRefreshError: String?
 }
 
 struct RuleListReport: Encodable {

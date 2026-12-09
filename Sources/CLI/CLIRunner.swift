@@ -447,7 +447,7 @@ final class CLIRunner {
         let helper = CLIHelperClient()
         let status = try await helper.prepare()
         let values = try await helper.blocklists()
-        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount) }
+        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount, lastRefreshError: $0.lastRefreshError) }
         return CommandResult(data: report, human: humanBlocklists(report, dnsProxyActive: status.dnsProxyActive))
     }
 
@@ -456,7 +456,7 @@ final class CLIRunner {
         let status = try await helper.prepare()
         try await helper.refreshBlocklists()
         let values = try await helper.blocklists()
-        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount) }
+        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount, lastRefreshError: $0.lastRefreshError) }
         return CommandResult(data: report, human: "Refreshed blocklists.\n" + humanBlocklists(report, dnsProxyActive: status.dnsProxyActive))
     }
 
@@ -466,7 +466,7 @@ final class CLIRunner {
         let lists = try await helper.blocklists()
         let target = try resolveBlocklist(reference, from: lists)
         try await helper.setBlocklist(id: target.id.uuidString, enabled: enabled)
-        let report = BlocklistReport(id: target.id, name: target.name, url: target.url, enabled: enabled, lastUpdated: target.lastUpdated, entryCount: target.entryCount)
+        let report = BlocklistReport(id: target.id, name: target.name, url: target.url, enabled: enabled, lastUpdated: target.lastUpdated, entryCount: target.entryCount, lastRefreshError: target.lastRefreshError)
         return CommandResult(data: report, human: "Blocklist \(target.name) (\(target.id.uuidString)): \(humanBool(enabled)).")
     }
 
@@ -1068,7 +1068,16 @@ final class CLIRunner {
     /// surface that implies more protection than exists.
     private func humanBlocklists(_ values: [BlocklistReport], dnsProxyActive: Bool) -> String {
         if values.isEmpty { return "Blocklists: none." }
-        let listing = values.map { "  \($0.id.uuidString)  \($0.name)  \($0.enabled ? "on" : "off")  entries=\($0.entryCount)\($0.lastUpdated.map { " updated=\(formatDate($0))" } ?? "")" }.joined(separator: "\n")
+        let listing = values.map { list -> String in
+            var line = "  \(list.id.uuidString)  \(list.name)  \(list.enabled ? "on" : "off")  entries=\(list.entryCount)\(list.lastUpdated.map { " updated=\(formatDate($0))" } ?? "")"
+            // Whichever download failed, not only `blocklists refresh` (#513).
+            if list.enabled, let error = list.lastRefreshError {
+                line += list.entryCount > 0
+                    ? "\n      download failed, keeping its last saved entries (\(list.entryCount)): \(error)"
+                    : "\n      download failed, the list is still empty: \(error)"
+            }
+            return line
+        }.joined(separator: "\n")
         var notes = [Self.blocklistScopeNote]
         if !dnsProxyActive && values.contains(where: { $0.enabled }) {
             notes.append("The DNS proxy is not running, so enabled blocklists are currently blocking nothing. Turn on enforcement with `freesnitch enforcement on` to activate them.")

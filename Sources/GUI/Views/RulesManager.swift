@@ -582,6 +582,15 @@ struct RulesManagerView: View {
             } icon: {
                 Image(systemName: "shield.lefthalf.filled").foregroundStyle(.red)
             }
+            // A failed download shows where the list is, whichever download
+            // it was (#513); the line itself is on the tooltip and in Settings.
+            if activeProfileUses(b), let failure = b.failureLine {
+                Spacer(minLength: 4)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(failure)
+                    .accessibilityLabel(Text(verbatim: failure))
+            }
         }
         .tag(Category.blocklist(b.id))
     }
