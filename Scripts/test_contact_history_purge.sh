@@ -131,7 +131,16 @@ struct ContactPurgeHarness {
               "an answer to a refresh started during the delete is dropped")
         check(cache.classifier.decision(for: again) != .knownContact,
               "a refresh during the delete does not bring the old destination back")
+        // An observation from just before the delete was still waiting on
+        // the helper's recording queue (#569). It reaches the store only
+        // after the purge, and must not put the old destination back.
+        let queued = observation(host: "api.example.com", ip: "203.0.113.10", at: Date())
         try store.purge()
+        try store.record([queued])
+        try store.recordDNSMappings([DNSMapping(domain: "api.example.com", ip: "203.0.113.10",
+                                                observedAt: queued.observedAt)])
+        check(InsightsContactClassifier(snapshot: try store.contactSnapshot(now: Date())).decision(for: again) == .firstContact,
+              "an observation from before the delete that is written after it stays forgotten")
 
         // The stale answer arrives after the delete and must not bring the
         // old destination back.
@@ -155,7 +164,8 @@ struct ContactPurgeHarness {
               "right after the delete, the old destination is a first contact")
 
         // History keeps working after the delete.
-        try store.record([observation(host: "new.example.com", ip: "203.0.113.20", at: now)])
+        let afterDelete = Date().addingTimeInterval(0.001)
+        try store.record([observation(host: "new.example.com", ip: "203.0.113.20", at: afterDelete)])
         let later = cache.beginRefresh()
         cache.apply(try store.contactSnapshot(now: now), for: later, now: now)
         check(cache.classifier.decision(for: observation(host: "new.example.com", ip: "203.0.113.20", at: now))
