@@ -17,6 +17,9 @@
 #     allow when nobody decided it (fail open)
 #   - a flow nobody could be asked about is not paused and never resumed:
 #     its verdict is returned instead (#487)
+#   - a flow whose call to the GUI fails (the app quit or crashed with the
+#     alert up) is allowed as soon as the failure is reported, not at the
+#     ask timeout, and still no sooner than the floor (#643)
 # The answer-to-verdict rule (AskOutcome) is the one the extension uses. It
 # then breaks the floor, settle-once and fail open in copies of the source and
 # checks the harness catches each, so a pass means the checks reach the bug.
@@ -92,6 +95,11 @@ enum Answer {
     /// Answers `allow`, `delayMs` after being asked (0: on the asking stack),
     /// `times` times.
     case answer(allow: Bool, delayMs: UInt64, times: Int = 1)
+    /// The call to the GUI fails `delayMs` after being asked (0: on the
+    /// asking stack): IPCConnection's error handler reports `.unanswered`.
+    /// `thenAllow` is an answer arriving 10 ms later anyway, which must not
+    /// count.
+    case linkLost(delayMs: UInt64, thenAllow: Bool? = nil)
 }
 
 /// What a flow's bundle identity read does.
@@ -130,6 +138,15 @@ final class Provider {
                     let outcome = AskOutcome(userAllowed: allow)
                     if delayMs == 0 && i == 0 { reply(outcome); continue }
                     scheduler.run(atNanos: scheduler.nowNanos + (delayMs + UInt64(i) * 10) * ms) { reply(outcome) }
+                }
+                return true
+            case let .linkLost(delayMs, thenAllow):
+                let fail = { reply(.unanswered) }
+                if delayMs == 0 { fail() } else { scheduler.run(atNanos: scheduler.nowNanos + delayMs * ms, fail) }
+                if let thenAllow {
+                    scheduler.run(atNanos: scheduler.nowNanos + (delayMs + 10) * ms) {
+                        reply(AskOutcome(userAllowed: thenAllow))
+                    }
                 }
                 return true
             }
@@ -190,7 +207,14 @@ final class Provider {
 func deadline(pausedAt: UInt64, identity: IdentityRead, rule: Rule, answer: Answer) -> UInt64 {
     var deadline = pausedAt + floorMs * ms
     if case .known = identity {} else { deadline += identityWaitMs * ms }
-    if case .ask = rule, !{ if case .noGUI = answer { return true }; return false }() { deadline += askTimeoutMs * ms }
+    if case .ask = rule {
+        switch answer {
+        case .noGUI: break
+        // Decided when the failure is reported (#643), whatever the floor.
+        case .linkLost(let delayMs, _): deadline += delayMs * ms
+        default: deadline += askTimeoutMs * ms
+        }
+    }
     return deadline
 }
 
@@ -265,6 +289,17 @@ scenario("ask with no GUI: not paused, allow returned", identity: .known, rule: 
 scenario("deny rule, nothing to wait for: not paused", identity: .known, rule: .deny,
          answer: .never, expected: .drop)
 
+// The link to the GUI breaks while the alert is up (#643): allowed as soon as
+// the failure is reported, not at the ask timeout.
+scenario("call to the GUI fails on the asking stack: allowed at the floor", identity: .known, rule: .ask,
+         answer: .linkLost(delayMs: 0), expected: .allow)
+scenario("link breaks 2 s after the ask: allowed then", identity: .known, rule: .ask,
+         answer: .linkLost(delayMs: 2_000), expected: .allow)
+scenario("link breaks, then a block arrives anyway: the first outcome stands", identity: .known, rule: .ask,
+         answer: .linkLost(delayMs: 500, thenAllow: false), expected: .allow)
+scenario("identity then ask, link breaks 1 s later: allowed then", identity: .after(delayMs: 40), rule: .ask,
+         answer: .linkLost(delayMs: 1_000), expected: .allow)
+
 // Many flows at once on one provider, with every mix of the above, seeded so
 // a failure replays.
 do {
@@ -280,9 +315,10 @@ do {
         let identity: IdentityRead = [.known, .after(delayMs: 0), .after(delayMs: next(3_000)), .never][Int(next(4))]
         let rule: Rule = [.allow, .deny, .ask][Int(next(3))]
         let answer: Answer = {
-            switch next(4) {
+            switch next(5) {
             case 0: return .noGUI
             case 1: return .never
+            case 2: return .linkLost(delayMs: next(2) == 0 ? 0 : next(askTimeoutMs), thenAllow: [nil, true, false][Int(next(3))])
             default: return .answer(allow: next(2) == 0, delayMs: next(2) == 0 ? 0 : next(askTimeoutMs + 5_000),
                                     times: 1 + Int(next(3)))
             }

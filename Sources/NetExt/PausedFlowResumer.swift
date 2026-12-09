@@ -50,7 +50,8 @@ enum PausedFlowPlan<Verdict> {
 enum AskOutcome: Equatable {
     case allowed
     case blocked
-    /// Nobody answered by `askTimeout`.
+    /// Nobody answered by `askTimeout`, or the call to the GUI failed so no
+    /// answer can come (#643).
     case unanswered
 
     init(userAllowed: Bool) { self = userAllowed ? .allowed : .blocked }
