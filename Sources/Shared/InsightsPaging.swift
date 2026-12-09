@@ -69,3 +69,30 @@ public struct InsightsPageWindows<List: Hashable> {
         return rows + page.filter { !known.contains($0.id) }
     }
 }
+
+/// Where the next page of a list the app filters starts (#743). Suggestions
+/// hides the ones an existing rule already covers, so the rows on screen are
+/// fewer than the rows the helper sent, and asking for the next page at the
+/// on-screen count started it early and read rows again. The cursor counts
+/// what the helper sent instead.
+public struct InsightsPageCursor: Equatable, Sendable {
+    /// The offset the next page asks for: every row the helper has sent for
+    /// the current first page, kept on screen or not.
+    public private(set) var nextOffset = 0
+
+    public init() {}
+
+    /// A reply for the page at `offset` brought `received` rows.
+    public mutating func record(received: Int, at offset: Int) {
+        nextOffset = offset == 0 ? received : max(nextOffset, offset + received)
+    }
+
+    /// Whether to ask for the next page straight away: the page just read
+    /// added nothing to the screen (every row was filtered out or already
+    /// listed) and the helper has more. Without this a first page of covered
+    /// suggestions showed "No suggestions" with more waiting, and a later one
+    /// made "Load more" look like it did nothing. Bounded by the page limit.
+    public func continuesAfterEmptyPage(added: Int, hasMore: Bool) -> Bool {
+        added == 0 && hasMore && InsightsPaging.allowsPage(at: nextOffset)
+    }
+}
