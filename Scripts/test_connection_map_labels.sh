@@ -143,6 +143,17 @@ let nowhere = connection(ip: "6.6.6.7", country: nil, code: nil, city: nil,
 expect(only([basel, baselAgain, nowhere], level: 4, "one country, a variant name and an unknown"),
        title: "Switzerland", detail: "3 locations", "one country code is one country")
 
+// Older history may carry a country without its code. Seen next to the same
+// country with a code, in either order, it is still one country.
+let baselNoCode = connection(ip: "6.6.6.8", country: "Switzerland", code: nil, city: "Basel",
+                             latitude: 47.5450, longitude: 7.5950)
+expect(only([baselNoCode, basel], level: 4, "a country first without, then with its code"),
+       title: "Basel", detail: "2 locations", "a country without a code joins the coded one")
+expect(only([basel, baselNoCode], level: 4, "a country first with, then without its code"),
+       title: "Basel", detail: "2 locations", "a country without a code joins the coded one, other order")
+expect(only([baselNoCode, mulhouse], level: 4, "a code-less country next to another country"),
+       title: "France and Switzerland", detail: "2 locations", "a country without a code still counts as its own")
+
 // At world zoom the node is a country by code, so its name stays.
 expect(only([zurich, geneva], level: 1, "Zurich and Geneva grouped by country"),
        title: "Switzerland", detail: "2 locations", "a country node is still named after its country")

@@ -272,7 +272,7 @@
       }
     },
     "%@ and %@" : {
-      "comment" : "The end of a list of profile names, as in Home, Work and Cafe",
+      "comment" : "The end of a list of names: profiles, as in Home, Work and Cafe, or the countries a map location spans, as in Switzerland and France",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
