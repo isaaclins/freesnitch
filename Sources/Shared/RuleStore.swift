@@ -1565,7 +1565,7 @@ public final class RuleStore: @unchecked Sendable {
         // A row that does not decode is damaged, not empty: answering no
         // edits would let the next add or remove save over it (#654).
         guard let edits = try decodedBlocklistEditsLocked(id: id) else {
-            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged"))
+            throw StoreError.blocklistEditsReadFailed(String(localized: "the saved edits are damaged. Reset to what shipped starts the list over from its source"))
         }
         return edits
     }
