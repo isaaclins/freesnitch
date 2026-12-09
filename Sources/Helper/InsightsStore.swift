@@ -628,6 +628,10 @@ final class InsightsStore: @unchecked Sendable {
             for column in ["allowed_count", "blocked_count", "unfiltered_count"] {
                 try addColumnIfMissingLocked(table: "daily_rollups", column: column)
             }
+            // When each versioned rollup row was first seen (#739). A day alone
+            // cannot tell which of two versions first seen on the same day
+            // came first. NULL on rows recorded before this.
+            try addColumnIfMissingLocked(table: "versioned_rollups", column: "first_seen", definition: "REAL")
             // Only after the schema and its migrations: on a store that grew
             // past the ceiling before #228, SQLite pins the limit at the
             // current size, and new indexes would then have no room.
@@ -776,15 +780,17 @@ final class InsightsStore: @unchecked Sendable {
             }
         if let version = observation.processVersion {
             try executeLocked("""
-                INSERT INTO versioned_rollups(app_identity,app_version,destination_key,utc_day,connection_count)
-                VALUES (?,?,?,?,1)
+                INSERT INTO versioned_rollups(app_identity,app_version,destination_key,utc_day,connection_count,first_seen)
+                VALUES (?,?,?,?,1,?)
                 ON CONFLICT(app_identity,app_version,destination_key,utc_day)
-                DO UPDATE SET connection_count=connection_count+1;
+                DO UPDATE SET connection_count=connection_count+1,
+                              first_seen=MIN(COALESCE(first_seen, excluded.first_seen), excluded.first_seen);
                 """) { statement in
                     try self.bindText(statement, index: 1, value: app)
                     try self.bindText(statement, index: 2, value: version)
                     try self.bindText(statement, index: 3, value: destination)
                     try self.bindText(statement, index: 4, value: self.utcDay(for: observation.observedAt))
+                    try self.bindDouble(statement, index: 5, value: observation.observedAt.timeIntervalSince1970)
                 }
         }
     }
@@ -1539,7 +1545,8 @@ extension InsightsStore {
         // A year-old rollup deliberately cannot manufacture those details, so
         // it yields no finding rather than guessing an app build.
         //
-        // The rows arrive ordered by app, then first seen, then destination,
+        // The rows arrive ordered by app, then first seen, then destination
+        // (rollups: by app, then version in the order the versions appeared),
         // which is also the order of the findings. So they are worked through
         // as they come and the read stops once the page is full (#574). A
         // fixed cap on the rows read used to drop everything past 10,000
@@ -1651,12 +1658,38 @@ extension InsightsStore {
             })
         }
         if source == .dailyRollups {
+            // A rollup row only knows its day, so ordering rows by day let
+            // two versions first seen on the same day interleave by
+            // destination name, and an old version's destination could pass
+            // for new (#739). So each version's rows are read together, the
+            // versions in the order they first appeared: by first day, then
+            // by the first time seen on that day. A version with rows from
+            // before that time was recorded comes first on a shared day,
+            // since only the older version can have them; the version name
+            // is the last, stable tie-break.
             let rollupSQL = """
-                SELECT app_identity, app_version, destination_key, MIN(utc_day), SUM(connection_count)
-                FROM versioned_rollups
-                WHERE utc_day >= ? AND utc_day <= ?
-                GROUP BY app_identity, app_version, destination_key
-                ORDER BY app_identity ASC, MIN(utc_day) ASC, destination_key ASC
+                WITH ranged AS (
+                    SELECT app_identity, app_version, destination_key, utc_day, connection_count, first_seen
+                    FROM versioned_rollups
+                    WHERE utc_day >= ? AND utc_day <= ?
+                ), version_days AS (
+                    SELECT app_identity, app_version, MIN(utc_day) AS first_day
+                    FROM ranged
+                    GROUP BY app_identity, app_version
+                ), version_order AS (
+                    SELECT d.app_identity, d.app_version, d.first_day,
+                           (SELECT CASE WHEN COUNT(*) > COUNT(v.first_seen) THEN NULL ELSE MIN(v.first_seen) END
+                            FROM versioned_rollups v
+                            WHERE v.app_identity = d.app_identity AND v.app_version = d.app_version
+                              AND v.utc_day = d.first_day) AS first_seen
+                    FROM version_days d
+                )
+                SELECT r.app_identity, r.app_version, r.destination_key, MIN(r.utc_day), SUM(r.connection_count)
+                FROM ranged r
+                JOIN version_order o ON o.app_identity = r.app_identity AND o.app_version = r.app_version
+                GROUP BY r.app_identity, r.app_version, r.destination_key
+                ORDER BY r.app_identity ASC, o.first_day ASC, o.first_seen ASC, r.app_version ASC,
+                         MIN(r.utc_day) ASC, r.destination_key ASC
                 LIMIT ?;
                 """
             try queryLockedWhile(rollupSQL, bind: { statement in
