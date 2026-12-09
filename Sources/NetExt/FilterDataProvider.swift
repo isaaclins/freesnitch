@@ -1655,35 +1655,14 @@ final class BundleIdentifierCache: @unchecked Sendable {
     /// signed bundle id comes from the code signature, not from this file.
     static let maxInfoPlistBytes = 1 << 20
 
-    struct BoundedReadFailure: Error { let message: String }
-
-    /// Reads a regular file of at most `limit` bytes. A file that is larger,
-    /// or is not a regular file (a FIFO would block the read forever), is
-    /// refused after reading at most `limit + 1` bytes.
-    static func readBoundedFile(atPath path: String, limit: Int) -> Result<Data, BoundedReadFailure> {
-        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else {
-            return .failure(BoundedReadFailure(message: "reading Info.plist failed (\(String(cString: strerror(errno))))"))
+    /// The extension's log text for a refused Info.plist read. These lines
+    /// are what users and bug reports quote, so they stay word for word.
+    static func infoPlistReadFailureMessage(_ failure: BoundedFileRead.Failure) -> String {
+        switch failure {
+        case .failed(let reason): return "reading Info.plist failed (\(reason))"
+        case .notRegularFile: return "Info.plist is not a regular file"
+        case .tooLarge(let limit): return "Info.plist is larger than \(limit / 1024) KB and was not read"
         }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var info = stat()
-        guard fstat(fd, &info) == 0 else {
-            return .failure(BoundedReadFailure(message: "reading Info.plist failed (\(String(cString: strerror(errno))))"))
-        }
-        guard info.st_mode & S_IFMT == S_IFREG else {
-            return .failure(BoundedReadFailure(message: "Info.plist is not a regular file"))
-        }
-        let tooLarge = BoundedReadFailure(message: "Info.plist is larger than \(limit / 1024) KB and was not read")
-        guard info.st_size <= off_t(limit) else { return .failure(tooLarge) }
-        let data: Data
-        do {
-            // One byte past the limit: a file that grew after fstat is caught too.
-            data = try handle.read(upToCount: limit + 1) ?? Data()
-        } catch {
-            return .failure(BoundedReadFailure(message: "reading Info.plist failed (\(error.localizedDescription))"))
-        }
-        guard data.count <= limit else { return .failure(tooLarge) }
-        return .success(data)
     }
 
     /// The plist read, reached only from `resolveQueue`. Its bundle identifier
@@ -1692,11 +1671,11 @@ final class BundleIdentifierCache: @unchecked Sendable {
     static func readBundleMetadata(atAppPath appPath: String) -> AppBundleMetadataRead {
         let plist = AppBundleIdentity.infoPlistPath(forAppPath: appPath)
         let data: Data
-        switch readBoundedFile(atPath: plist, limit: maxInfoPlistBytes) {
+        switch BoundedFileRead.read(atPath: plist, limit: maxInfoPlistBytes) {
         case .success(let read):
             data = read
-        case .failure(let reason):
-            return .failed(reason.message)
+        case .failure(let failure):
+            return .failed(infoPlistReadFailureMessage(failure))
         }
         let dict: [String: Any]
         do {

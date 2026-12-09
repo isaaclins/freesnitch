@@ -250,7 +250,7 @@ xcrun swiftc -O \
   -target arm64-apple-macos13.0 \
   -module-name FreeSnitchPolicyBounds \
   -o "$TMP/build/run" \
-  "$ROOT/Sources/Shared/InternetAccessPolicy.swift" "$TMP/main.swift"
+  "$ROOT/Sources/Shared/InternetAccessPolicy.swift" "$ROOT/Sources/Shared/BoundedFileRead.swift" "$TMP/main.swift"
 
 "$TMP/build/run" "$TMP/apps"
 printf 'internet access policy bounds: PASS\n'
