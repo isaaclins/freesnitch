@@ -678,19 +678,23 @@ grep -Eq 'fail\(message(, logged: logged)?\)' <<<"$fail_turn_on_body" \
   && grep -Fq 'turnOnFailureShown = false' <<<"$enable_body" \
   && grep -Fq 'self.failTurnOn(String(localized: "filter load: ' "$SYSTEM_EXTENSION_MANAGER" \
   && grep -Fq 'self.failTurnOn(String(localized: "filter save: ' "$SYSTEM_EXTENSION_MANAGER" \
-  && awk '/private func failAbandonedTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'failTurnOn(message)' \
+  && awk '/private func failAbandonedTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'failTurnOn(message, logged: logged)' \
   || fail "after a failed turn-on, turning the filter on in System Settings keeps the app on failed (#390)"
 # A turn-on from System Settings that the helper gave no rules for: turned
 # off there again meanwhile, that is not a failed turn-on (#382).
 snapshot_status_body="$(awk '/private func recordSnapshotStatus\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-printf '%s\n' "$snapshot_status_body" | grep -A1 -F 'if turnOnFromSettings {' | read_all_then grep -Fq 'reportAbandonedSettingsTurnOn(message)' \
-  && grep -Fq 'failAbandonedTurnOn(message)' <<<"$snapshot_status_body" \
+printf '%s\n' "$snapshot_status_body" | grep -A1 -F 'if turnOnFromSettings {' | read_all_then grep -Fq 'reportAbandonedSettingsTurnOn(message, logged: logged)' \
+  && grep -Fq 'failAbandonedTurnOn(message, logged: logged)' <<<"$snapshot_status_body" \
   && awk '/private func failAbandonedTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'abandonedTurnOnShown = true' \
   || fail "a turn-on from System Settings that was turned off there again reports a failed turn-on (#382)"
+# A turn-on given up for lack of rules logs its wording in clear and only the
+# reason, the helper's text, as private, like the load and save failures (#761).
+grep -Fq 'let logged: PSLogMessage = "filter snapshot unavailable: \(reason)"' <<<"$snapshot_status_body" \
+  || fail "a turn-on given up for lack of rules logs its whole line as private (#761)"
 abandoned_body="$(awk '/private func reportAbandonedSettingsTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 grep -Fq 'filterPreferences.run {' <<<"$abandoned_body" \
   && grep -Fq 'guard !self.persistenceCycle.enableRequested else { return }' <<<"$abandoned_body" \
-  && printf '%s\n' "$abandoned_body" | tr -d '\n' | read_all_then grep -Eq 'FilterOffState\.abandonedTurnOnFailed\(fromSettings: true, readFailed: error != nil, +configured: configured, enabled: enabled\) \{ +self\.failAbandonedTurnOn\(message\) +return +\}' \
+  && printf '%s\n' "$abandoned_body" | tr -d '\n' | read_all_then grep -Eq 'FilterOffState\.abandonedTurnOnFailed\(fromSettings: true, readFailed: error != nil, +configured: configured, enabled: enabled\) \{ +self\.failAbandonedTurnOn\(message, logged: logged\) +return +\}' \
   && grep -Fq 'guard self.status != .needsApproval && self.status != .activating else { return }' <<<"$abandoned_body" \
   && printf '%s\n' "$abandoned_body" | grep -A3 -F 'self.apply(self.filterOff.observed(configured: configured, enabled: enabled, fromOutside: true))' | read_all_then grep -Fq 'self.showNotFiltering()' \
   || fail "a turn-on from System Settings given up for lack of rules does not check whether the filter is still on there (#382)"

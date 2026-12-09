@@ -521,9 +521,9 @@ mutate_and_expect_failure settings-turn-on-not-marked "$SEM" \
   'enableFilter(fromSettings: true)' 'enableFilter()'
 mutate_and_expect_failure abandoned-settings-turn-on-fails "$SEM" \
   'if turnOnFromSettings {
-                reportAbandonedSettingsTurnOn(message)' \
+                reportAbandonedSettingsTurnOn(message, logged: logged)' \
   'if false {
-                reportAbandonedSettingsTurnOn(message)'
+                reportAbandonedSettingsTurnOn(message, logged: logged)'
 mutate_and_expect_failure abandoned-settings-read-failure-hidden "$SEM" \
   'readFailed: error != nil,' 'readFailed: false,'
 mutate_and_expect_failure abandoned-settings-keeps-status "$SEM" \
@@ -532,9 +532,13 @@ mutate_and_expect_failure abandoned-settings-keeps-status "$SEM" \
 mutate_and_expect_failure failed-turn-on-then-off-keeps-error "$SEM" \
   'if (filterConfigurationActive || abandonedTurnOnShown) &&' 'if (filterConfigurationActive) &&'
 mutate_and_expect_failure failed-turn-on-not-marked "$SEM" \
-  $'        failTurnOn(message)\n        abandonedTurnOnShown = true' $'        failTurnOn(message)'
+  $'        failTurnOn(message, logged: logged)\n        abandonedTurnOnShown = true' $'        failTurnOn(message, logged: logged)'
 mutate_and_expect_failure abandoned-turn-on-not-retryable "$SEM" \
-  $'        failTurnOn(message)\n        abandonedTurnOnShown = true' $'        fail(message)\n        abandonedTurnOnShown = true'
+  $'        failTurnOn(message, logged: logged)\n        abandonedTurnOnShown = true' $'        fail(message, logged: logged)\n        abandonedTurnOnShown = true'
+mutate_and_expect_failure abandoned-turn-on-logs-all-private "$SEM" \
+  $'        failTurnOn(message, logged: logged)\n        abandonedTurnOnShown = true' $'        failTurnOn(message)\n        abandonedTurnOnShown = true'
+mutate_and_expect_failure abandoned-turn-on-log-line-private "$SEM" \
+  'let logged: PSLogMessage = "filter snapshot unavailable: \(reason)"' 'let logged: PSLogMessage = .private(message)'
 mutate_and_expect_failure abandoned-settings-hides-approval "$SEM" \
   'guard self.status != .needsApproval && self.status != .activating else { return }
                     self.showNotFiltering()' \
