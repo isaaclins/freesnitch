@@ -42,6 +42,11 @@ final class PFManager: @unchecked Sendable {
     /// read failed. Guarded by `stateLock` (#485).
     private var anchorAttached: Bool?
     private var anchorAttachmentCheckedAt: Date?
+    /// Bumped each time enforcement is turned off, so a ruleset read that
+    /// started before can tell it belongs to an earlier enable and records
+    /// nothing, even when enforcement is back on by the time it finishes
+    /// (#677). Guarded by `stateLock`.
+    private var attachmentGeneration: UInt64 = 0
     /// Held while the running ruleset is read for the attach (#485).
     private let attachmentReadLock = NSLock()
 
@@ -137,13 +142,17 @@ final class PFManager: @unchecked Sendable {
     /// Reads the running main ruleset and records whether it attaches the
     /// anchor. Only reads: nothing here changes pf. A read that finishes after
     /// enforcement was turned off records nothing, so an off helper never
-    /// reports an attachment.
+    /// reports an attachment, and neither does one that started before a
+    /// turn-off and finishes after the next enable (#677).
     @discardableResult
     private func checkAnchorAttachment() -> Bool? {
+        stateLock.lock()
+        let generation = attachmentGeneration
+        stateLock.unlock()
         let read = (try? run(pfctl, ["-s", "rules"], quiet: true)).map(PFManager.rulesetAttachesAnchor)
         stateLock.lock()
         defer { stateLock.unlock() }
-        guard loaded else { return nil }
+        guard loaded, attachmentGeneration == generation else { return nil }
         if let read { anchorAttached = read }
         anchorAttachmentCheckedAt = now()
         return anchorAttached
@@ -227,6 +236,7 @@ final class PFManager: @unchecked Sendable {
         stateLock.lock()
         anchorAttached = nil
         anchorAttachmentCheckedAt = nil
+        attachmentGeneration &+= 1
         stateLock.unlock()
         return nil
     }

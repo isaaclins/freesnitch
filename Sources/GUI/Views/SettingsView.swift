@@ -291,11 +291,13 @@ struct SettingsView: View {
     /// Lookups have reached the proxy lately: a sign the setting above
     /// works, which no setting can give (an exit node or the tailnet's own
     /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
-    private var lookupsArrive: Bool {
+    /// nil while FreeSnitch hasn't watched the count across a status yet,
+    /// so the tab says it is checking instead of "no lookups" (#729).
+    private var lookupsArrive: Bool? {
         // Reading dnsTick only makes SwiftUI redraw on every refresh, so the
         // line turns back to "No" once the two minutes pass.
         _ = dnsTick
-        return DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.arrivedRecently(at: Date())
+        return DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.lookupsArrive(at: Date())
     }
 
     /// A DNS server set to one of this Mac's own network addresses. Before
@@ -361,6 +363,9 @@ struct SettingsView: View {
         // A VPN that brings its own DNS outranks the network's DNS server,
         // so the general advice below would send the user to a setting that
         // changes nothing while it is connected (#424).
+        // Read once: it depends on the time, and the label and the sentence
+        // below must agree.
+        let lookupsArrive = self.lookupsArrive
         let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy,
                                           networkResolvers: network.networkResolvers,
                                           lookupsArrive: lookupsArrive)
@@ -368,7 +373,10 @@ struct SettingsView: View {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
-        if let vpnDNS, reachesProxyThroughVPN, lookupsArrive {
+        if let vpnDNS, reachesProxyThroughVPN, lookupsArrive != false {
+            if lookupsArrive == nil {
+                return (String(localized: "Checking", comment: "Whether this Mac uses the DNS proxy, before FreeSnitch has watched lookups arrive"), vpnDNS)
+            }
             return (String(localized: "Probably, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A
@@ -542,6 +550,17 @@ struct SettingsView: View {
         // a change, so the proxy's lookup count would stand still and the
         // Tailscale line could never see lookups arrive (#437). Ask again
         // while this tab is open; the task ends when it closes.
+        //
+        // This is the whole status, not only the lookup count, and that is
+        // deliberate (#732). Adopting it again is harmless: an answer that
+        // lands while an enforcement change is in flight is dropped
+        // (EnforcementToggle.statusArrived, changePending), the mode picker
+        // only ever moves to what the helper reports, and a snapshot fetch
+        // already running is not started twice (EnforcedModeSync,
+        // fetchInFlight). The helper also handles this connection's calls one
+        // at a time, so a status asked after a change describes the result.
+        // While connected nothing else polls the status, so this also lets an
+        // open Settings window catch a helper that changed on its own.
         .task {
             while !Task.isCancelled {
                 if !DemoMode.isOn, state.helperConnected { state.helper.refreshStatus() }

@@ -1530,7 +1530,7 @@ struct RulesManagerView: View {
         default:
             let leading = items.dropLast().joined(separator: ", ")
             let last = items[items.count - 1]
-            return String(localized: "\(leading) and \(last)", comment: "The end of a list of profile names, as in Home, Work and Cafe")
+            return String(localized: "\(leading) and \(last)", comment: "The end of a list of names: profiles, as in Home, Work and Cafe, or the countries a map location spans, as in Switzerland and France")
         }
     }
 

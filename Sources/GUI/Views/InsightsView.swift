@@ -1299,7 +1299,7 @@ final class InsightsViewModel: ObservableObject {
             return
         }
         guard let helper = state?.helper,
-              let request = query(.apps, offset: offset, destinationKey: key,
+              let request = query(.apps, list: .reachingApps, offset: offset, destinationKey: key,
                                   excludesLookups: excludesLookups) else { return }
         isLoading = true
         let generation = reachingGeneration
@@ -1318,7 +1318,8 @@ final class InsightsViewModel: ObservableObject {
                 return
             }
             self.source = report.source
-            self.reachingApps = offset == 0 ? report.apps : self.reachingApps + report.apps
+            self.pin(.reachingApps, from: report, for: request)
+            self.reachingApps = offset == 0 ? report.apps : Self.appending(report.apps, to: self.reachingApps)
             self.hasMoreReachingApps = report.hasMore
         }
     }
@@ -1344,23 +1345,42 @@ final class InsightsViewModel: ObservableObject {
         InsightsPaging.isAtLimit(loaded: loaded)
     }
 
-    private func query(_ kind: InsightsQueryKind, offset: Int, appIdentity: String? = nil,
+    /// The lists that load page by page.
+    private enum PagedList: Hashable {
+        case apps, destinations, unresolved, proposals, findings, reachingApps
+    }
+
+    private var pageWindows = InsightsPageWindows<PagedList>()
+
+    /// A first page starts a new window for its list; the pages after it
+    /// reuse that one. `list` is nil for a one-off query such as the overview.
+    private func query(_ kind: InsightsQueryKind, list: PagedList?, offset: Int, appIdentity: String? = nil,
                        destinationKey: String? = nil, excludesLookups: Bool? = nil) -> InsightsQuery? {
         guard InsightsPaging.allowsPage(at: offset) else { return nil }
-        let now = Date()
+        let window = pageWindows.window(for: list, offset: offset, range: range.seconds)
         return InsightsQuery(kind: kind,
                              appIdentity: appIdentity,
                              destinationKey: destinationKey,
                              excludesLookups: excludesLookups,
-                             since: now.addingTimeInterval(-range.seconds),
-                             until: now,
+                             since: window.since,
+                             until: window.until,
                              limit: Self.pageSize,
-                             offset: offset)
+                             offset: offset,
+                             recordedThrough: window.recordedThrough,
+                             namesRecordedThrough: window.namesRecordedThrough)
+    }
+
+    private func pin(_ list: PagedList, from report: InsightsReport, for request: InsightsQuery) {
+        pageWindows.pin(list, from: report, for: request)
+    }
+
+    private static func appending<Row: Identifiable>(_ page: [Row], to rows: [Row]) -> [Row] {
+        InsightsPageWindows<PagedList>.appending(page, to: rows)
     }
 
     private func loadApps(offset: Int) {
         if offset == 0 { appsGate.restart() }
-        guard let helper = state?.helper, let request = query(.apps, offset: offset) else { return }
+        guard let helper = state?.helper, let request = query(.apps, list: .apps, offset: offset) else { return }
         isLoading = true
         let ticket = appsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
@@ -1368,7 +1388,8 @@ final class InsightsViewModel: ObservableObject {
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
-            self.apps = offset == 0 ? report.apps : self.apps + report.apps
+            self.pin(.apps, from: report, for: request)
+            self.apps = offset == 0 ? report.apps : Self.appending(report.apps, to: self.apps)
             self.hasMoreApps = report.hasMore
             // App-first: land on something rather than an empty right pane.
             if self.selectedApp == nil, let first = self.apps.first {
@@ -1384,7 +1405,8 @@ final class InsightsViewModel: ObservableObject {
         if offset == 0 { destinationsGate.restart() }
         guard let helper = state?.helper,
               let app = selectedApp,
-              let request = query(.destinations, offset: offset, appIdentity: app.appIdentity) else { return }
+              let request = query(.destinations, list: .destinations, offset: offset,
+                                  appIdentity: app.appIdentity) else { return }
         isLoading = true
         let ticket = destinationsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
@@ -1392,14 +1414,16 @@ final class InsightsViewModel: ObservableObject {
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
-            self.destinations = offset == 0 ? report.destinations : self.destinations + report.destinations
+            self.pin(.destinations, from: report, for: request)
+            self.destinations = offset == 0
+                ? report.destinations : Self.appending(report.destinations, to: self.destinations)
             self.hasMoreDestinations = report.hasMore
         }
     }
 
     private func loadUnresolved(offset: Int) {
         if offset == 0 { unresolvedGate.restart() }
-        guard let helper = state?.helper, let request = query(.unresolved, offset: offset) else { return }
+        guard let helper = state?.helper, let request = query(.unresolved, list: .unresolved, offset: offset) else { return }
         isLoading = true
         let ticket = unresolvedGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
@@ -1407,7 +1431,8 @@ final class InsightsViewModel: ObservableObject {
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
-            self.unresolved = offset == 0 ? report.unresolved : self.unresolved + report.unresolved
+            self.pin(.unresolved, from: report, for: request)
+            self.unresolved = offset == 0 ? report.unresolved : Self.appending(report.unresolved, to: self.unresolved)
             self.hasMoreUnresolved = report.hasMore
             // Like the Apps tab: land on a row rather than an empty pane, and
             // keep the one the reader picked when it is still in the list.
@@ -1435,7 +1460,7 @@ final class InsightsViewModel: ObservableObject {
             findingsPageInFlight = nil
         }
         if offset > 0 && findingsPageInFlight == offset { return }
-        guard let helper = state?.helper, let request = query(.findings, offset: offset) else { return }
+        guard let helper = state?.helper, let request = query(.findings, list: .findings, offset: offset) else { return }
         isLoading = true
         findingsPageInFlight = offset
         let ticket = findingsGate.ticket
@@ -1445,6 +1470,7 @@ final class InsightsViewModel: ObservableObject {
             if self.findingsPageInFlight == offset { self.findingsPageInFlight = nil }
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
+            self.pin(.findings, from: report, for: request)
             // A helper from before #231 ignored the offset and sent the first
             // page again; never list the same finding twice.
             let known = offset == 0 ? [] : Set(self.findings.map(\.id))
@@ -1459,7 +1485,7 @@ final class InsightsViewModel: ObservableObject {
 
     private func loadProposals(offset: Int) {
         if offset == 0 { proposalsGate.restart() }
-        guard let helper = state?.helper, let request = query(.proposals, offset: offset) else { return }
+        guard let helper = state?.helper, let request = query(.proposals, list: .proposals, offset: offset) else { return }
         isLoading = true
         let ticket = proposalsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
@@ -1471,13 +1497,14 @@ final class InsightsViewModel: ObservableObject {
             // helper remains the authority at acceptance time, but filtering
             // here keeps the screen honest while preserving the bounded query.
             let novel = report.proposals.filter { !self.isCoveredByExistingRule($0) }
-            self.proposals = offset == 0 ? novel : self.proposals + novel
+            self.pin(.proposals, from: report, for: request)
+            self.proposals = offset == 0 ? novel : Self.appending(novel, to: self.proposals)
             self.hasMoreProposals = report.hasMore
         }
     }
 
     private func loadOverview() {
-        guard let helper = state?.helper, let request = query(.overview, offset: 0) else { return }
+        guard let helper = state?.helper, let request = query(.overview, list: nil, offset: 0) else { return }
         // The switch's state comes from this report: when the helper can't
         // read the setting the report fails with the reason, and the switch
         // shows that it doesn't know instead of showing on (#267).

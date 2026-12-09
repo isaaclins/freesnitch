@@ -1097,10 +1097,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
            persistenceCycle.abandonEnableIfIdle() {
             let reason = snapshotStatus.message ?? String(localized: "the helper returned no authoritative policy")
             let message = String(localized: "filter snapshot unavailable: \(reason)", comment: "Shown after \"The network extension failed:\"")
+            // The wording stays readable in the system log; only the reason,
+            // which is the helper's text, is private (#761).
+            let logged: PSLogMessage = "filter snapshot unavailable: \(reason)"
             if turnOnFromSettings {
-                reportAbandonedSettingsTurnOn(message)
+                reportAbandonedSettingsTurnOn(message, logged: logged)
             } else {
-                failAbandonedTurnOn(message)
+                failAbandonedTurnOn(message, logged: logged)
             }
             return
         }
@@ -1119,7 +1122,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// again meanwhile: then the filter is off as the user set it, and the
     /// app says not filtering instead of a failed turn-on (#382). Read in its
     /// turn on the preferences line, so it sees every earlier save.
-    private func reportAbandonedSettingsTurnOn(_ message: String) {
+    private func reportAbandonedSettingsTurnOn(_ message: String, logged: PSLogMessage) {
         turnOnFromSettings = false
         filterPreferences.run { [weak self] done in
             NEFilterManager.shared().loadFromPreferences { error in
@@ -1133,7 +1136,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                     guard !self.persistenceCycle.enableRequested else { return }
                     if FilterOffState.abandonedTurnOnFailed(fromSettings: true, readFailed: error != nil,
                                                             configured: configured, enabled: enabled) {
-                        self.failAbandonedTurnOn(message)
+                        self.failAbandonedTurnOn(message, logged: logged)
                         return
                     }
                     self.apply(self.filterOff.observed(configured: configured, enabled: enabled, fromOutside: true))
@@ -1147,8 +1150,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         }
     }
 
-    private func failAbandonedTurnOn(_ message: String) {
-        failTurnOn(message)
+    private func failAbandonedTurnOn(_ message: String, logged: PSLogMessage) {
+        failTurnOn(message, logged: logged)
         abandonedTurnOnShown = true
     }
 

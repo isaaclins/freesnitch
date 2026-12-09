@@ -286,6 +286,11 @@ enum MapClusterEngine {
         /// is its busiest address (#604).
         private var sharedCity: String?
         private var citiesDiffer = false
+        /// The known countries in this node and the traffic to each, keyed by
+        /// country code (or "name:" and the name when the code is missing). At grid zoom one
+        /// cell can straddle a border, and Basel plus Mulhouse is not
+        /// "Switzerland" just because Basel is busier (#749).
+        private var countries: [String: (name: String, bytes: Int64)] = [:]
 
         init(key: String) { self.key = key }
 
@@ -297,6 +302,9 @@ enum MapClusterEngine {
                 sharedCity = city
             } else if city != sharedCity {
                 citiesDiffer = true
+            }
+            if let country = Self.named(connection.country) {
+                addCountry(country, code: Self.named(connection.countryCode)?.uppercased(), traffic: traffic)
             }
             connectionCount += 1
             lastSeen = max(lastSeen, connection.lastSeen)
@@ -323,6 +331,24 @@ enum MapClusterEngine {
             }
         }
 
+        /// Counts traffic to a country. A connection without a code joins the
+        /// coded entry with the same name, and a coded one takes in an entry
+        /// that only had the name, so one country seen with and without a code
+        /// (older history next to new) is never counted as two.
+        private mutating func addCountry(_ name: String, code: String?, traffic: Int64) {
+            let nameKey = "name:" + name.lowercased()
+            guard let code else {
+                let coded = countries.first {
+                    !$0.key.hasPrefix("name:") && $0.value.name.caseInsensitiveCompare(name) == .orderedSame
+                }?.key
+                countries[coded ?? nameKey, default: (name, 0)].bytes &+= traffic
+                return
+            }
+            var total = traffic
+            if let nameOnly = countries.removeValue(forKey: nameKey) { total &+= nameOnly.bytes }
+            countries[code, default: (name, 0)].bytes &+= total
+        }
+
         func node(intensity: Double, showsLabel: Bool) -> MapNode {
             MapNode(id: key,
                     point: representativePoint,
@@ -340,6 +366,7 @@ enum MapClusterEngine {
 
         private var title: String {
             guard let representative else { return String(localized: "Unknown", comment: "Map location whose place is not known") }
+            if let countries = borderCrossing { return countries }
             if let city = commonCity { return city }
             if let country = Self.named(representative.country) { return country }
             if let city = Self.named(representative.city) { return city }
@@ -354,7 +381,25 @@ enum MapClusterEngine {
             return Self.named(representative.country)
         }
 
-        private var commonCity: String? { citiesDiffer ? nil : sharedCity }
+        /// A city name only stands for the node when it is one city in one
+        /// country.
+        private var commonCity: String? { citiesDiffer || countries.count > 1 ? nil : sharedCity }
+
+        /// The title for a node whose connections are in more than one known
+        /// country: both names, busiest first, or how many countries there are.
+        /// Nil when the node is in at most one country.
+        private var borderCrossing: String? {
+            guard countries.count > 1 else { return nil }
+            guard countries.count == 2 else {
+                return String(localized: "\(countries.count) countries",
+                              comment: "Map location whose connections are in several countries")
+            }
+            let names = countries.values
+                .sorted { $0.bytes == $1.bytes ? $0.name < $1.name : $0.bytes > $1.bytes }
+                .map(\.name)
+            return String(localized: "\(names[0]) and \(names[1])",
+                          comment: "The end of a list of names: profiles, as in Home, Work and Cafe, or the countries a map location spans, as in Switzerland and France")
+        }
 
         /// A name worth showing: blank and whitespace-only values count as
         /// unknown, so a label is never empty.

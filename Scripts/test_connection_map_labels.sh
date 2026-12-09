@@ -11,6 +11,7 @@
 #   * the country when the node's connections are in different cities, or
 #     when the city is unknown or blank
 #   * the host, then the address, when not even the country is known
+#   * both countries, or how many, when the node crosses a border (#749)
 #   * never an empty title or an empty detail line
 set -euo pipefail
 
@@ -107,6 +108,55 @@ expect(only([connection(ip: "5.5.5.6", country: " ", code: nil, city: nil,
 expect(only([connection(ip: "", country: nil, code: nil, city: nil,
                         latitude: 10, longitude: 10)], level: 8, "nothing known"),
        title: "Unknown", detail: nil, "nothing known about the place")
+
+// A grid cell that straddles a border (#749): Basel and Mulhouse share a
+// cell at mid zoom. The busier Swiss side must not name the whole node.
+let basel = connection(ip: "6.6.6.1", country: "Switzerland", code: "CH", city: "Basel",
+                       latitude: 47.5596, longitude: 7.5886, bytes: 9_000)
+let mulhouse = connection(ip: "6.6.6.2", country: "France", code: "FR", city: "Mulhouse",
+                          latitude: 47.7508, longitude: 7.3359)
+expect(only([basel, mulhouse], level: 4, "Basel and Mulhouse in one grid cell"),
+       title: "Switzerland and France", detail: "2 locations", "a node in two countries, busiest first")
+expect(only([mulhouse, basel], level: 4, "Mulhouse and Basel, other order"),
+       title: "Switzerland and France", detail: "2 locations", "the order of arrival doesn't change the name")
+
+// Even when both sides report the same city name, two countries aren't one city.
+let saintLouisFR = connection(ip: "6.6.6.3", country: "France", code: "FR", city: "Saint-Louis",
+                              latitude: 47.5900, longitude: 7.5600)
+let saintLouisCH = connection(ip: "6.6.6.4", country: "Switzerland", code: "CH", city: "Saint-Louis",
+                              latitude: 47.5600, longitude: 7.5800, bytes: 50)
+expect(only([saintLouisFR, saintLouisCH], level: 4, "one city name in two countries"),
+       title: "France and Switzerland", detail: "2 locations", "a shared city name across a border")
+
+// Three countries in one cell: how many, not a pick of one.
+let weil = connection(ip: "6.6.6.5", country: "Germany", code: "DE", city: "Weil am Rhein",
+                      latitude: 47.5947, longitude: 7.6108)
+expect(only([basel, mulhouse, weil], level: 4, "the tri-border cell"),
+       title: "3 countries", detail: "3 locations", "a node in three countries")
+
+// One country written two ways with the same code is still one country, and
+// a connection without a country doesn't make a second one.
+let baselAgain = connection(ip: "6.6.6.6", country: "Schweiz", code: "ch", city: "Basel",
+                            latitude: 47.5500, longitude: 7.5900)
+let nowhere = connection(ip: "6.6.6.7", country: nil, code: nil, city: nil,
+                         latitude: 47.5700, longitude: 7.6000)
+expect(only([basel, baselAgain, nowhere], level: 4, "one country, a variant name and an unknown"),
+       title: "Switzerland", detail: "3 locations", "one country code is one country")
+
+// Older history may carry a country without its code. Seen next to the same
+// country with a code, in either order, it is still one country.
+let baselNoCode = connection(ip: "6.6.6.8", country: "Switzerland", code: nil, city: "Basel",
+                             latitude: 47.5450, longitude: 7.5950)
+expect(only([baselNoCode, basel], level: 4, "a country first without, then with its code"),
+       title: "Basel", detail: "2 locations", "a country without a code joins the coded one")
+expect(only([basel, baselNoCode], level: 4, "a country first with, then without its code"),
+       title: "Basel", detail: "2 locations", "a country without a code joins the coded one, other order")
+expect(only([baselNoCode, mulhouse], level: 4, "a code-less country next to another country"),
+       title: "France and Switzerland", detail: "2 locations", "a country without a code still counts as its own")
+
+// At world zoom the node is a country by code, so its name stays.
+expect(only([zurich, geneva], level: 1, "Zurich and Geneva grouped by country"),
+       title: "Switzerland", detail: "2 locations", "a country node is still named after its country")
 
 // Every label the map drew in this run has text in it.
 for node in shown {
