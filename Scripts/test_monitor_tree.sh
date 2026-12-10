@@ -656,6 +656,42 @@ equal(MonitorAppPresentation.of(processName: "bird",
 let webKitPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
 check(MonitorAppPresentation.of(processName: "com.apple.WebKit.Networking", path: webKitPath)?.isWebContent == true,
       "WebKit's networking service is labelled as web content, not as one app")
+// #159: the alert and the Rules table name it the same way, from the process
+// path or name alone, and no ordinary app or helper is mistaken for it.
+check(WebContentProcess.matches(processName: "com.apple.WebKit.Networking", path: webKitPath),
+      "the shared WebKit process is recognised from its path")
+check(WebContentProcess.matches(processName: nil,
+                                path: "/System/Volumes/Preboot/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"),
+      "a rule saved for the cryptex copy of the WebKit process is recognised without a name")
+check(WebContentProcess.matches(processName: "com.apple.WebKit.Networking", path: nil),
+      "a connection that only carries the process name is recognised")
+check(!WebContentProcess.matches(processName: "Safari",
+                                 path: "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari"),
+      "Safari itself keeps its own name")
+check(!WebContentProcess.matches(processName: "com.apple.WebKit.WebContent",
+                                 path: "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent"),
+      "only the networking service is the shared web process")
+check(!WebContentProcess.matches(processName: nil, path: nil), "a rule for any process is not web content")
+check(!WebContentProcess.matches(processName: "com.apple.WebKit.Networking",
+                                 path: "/Users/someone/Downloads/com.apple.WebKit.Networking"),
+      "a lookalike outside the system folders keeps its own name")
+check(!WebContentProcess.matches(processName: "com.apple.WebKit.Networking",
+                                 path: "/Users/someone/Library/WebKit.framework/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"),
+      "a copy of the XPC bundle outside the system folders keeps its own name")
+check(!WebContentProcess.matches(processName: "com.apple.WebKit.Networking",
+                                 path: "/Applications/Fake.app/Contents/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"),
+      "an app shipping its own process of that name keeps its own name")
+check(WebContentProcess.matches(processName: nil,
+                                path: "/Library/Apple/System/Library/StagedFrameworks/Safari/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"),
+      "the staged Safari WebKit is recognised")
+// A rule, and an alert whose answer saves one, count only by path.
+check(WebContentProcess.matchesRule(processName: "com.apple.WebKit.Networking", path: webKitPath),
+      "a rule saved for the WebKit process path is web content")
+check(!WebContentProcess.matchesRule(processName: "com.apple.WebKit.Networking", path: nil),
+      "a legacy rule naming the process only by name is not shown as web content")
+check(!WebContentProcess.matchesRule(processName: "com.apple.WebKit.Networking", path: ""),
+      "a connection without a path is not shown as web content")
+equal(MonitorAppPresentation.webContentTitle, WebContentProcess.title, "the Monitor uses the same title as the alert")
 check(MonitorAppPresentation.of(processName: "Simulator",
                                 path: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator") == nil,
       "a full app shipped inside another keeps its own title")

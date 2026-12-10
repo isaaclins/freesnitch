@@ -272,6 +272,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] {
                 case "monitor": self.windowManager.showNetworkMonitor()
                 case "rules": self.windowManager.showRulesManager()
+                // A rule for Apple's shared web process, named for what it
+                // covers rather than after the process (#159), for review.
+                // The rule itself is seeded with the others in `seedDemoState`.
+                case "rules-webcontent": self.windowManager.showRulesManager()
                 case "insights": self.windowManager.showInsights()
                 // Insights' Silent Allow banner, for review (#434).
                 case "insights-silent-allow":
@@ -305,6 +309,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 case "alert": self.seedDemoAlert()
                 // An address macOS reported without a port, as for ping (#223).
                 case "alert-noport": self.seedDemoAlert(port: 0)
+                // A page loaded through Apple's shared web process, which
+                // cannot be tied to one app (#159).
+                case "alert-webcontent": self.seedDemoAlert(webContent: true)
                 // A remembered answer the helper did not save (#246), on its
                 // own and on top of the next question.
                 case "alert-unsaved": self.seedDemoUnsavedAnswer()
@@ -334,16 +341,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    private func seedDemoAlert(port: Int = 443) {
+    private static let demoWebKitNetworkingPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
+
+    private func seedDemoAlert(port: Int = 443, webContent: Bool = false) {
         // Built here rather than picked out of `state.connections`: a running
         // helper replaces that list with live data, so the demo alert appeared
         // or did not depending on what the Mac happened to be doing.
         let now = Date()
         let connection = Connection(pid: 4242,
-                                    processName: "Discord",
-                                    processPath: "/Applications/Discord.app",
-                                    processBundleId: "com.hnc.Discord",
-                                    remoteHost: port > 0 ? "gateway.discord.gg" : "",
+                                    processName: webContent ? "com.apple.WebKit.Networking" : "Discord",
+                                    processPath: webContent ? Self.demoWebKitNetworkingPath : "/Applications/Discord.app",
+                                    processBundleId: webContent ? "com.apple.WebKit.Networking" : "com.hnc.Discord",
+                                    remoteHost: port == 0 ? "" : webContent ? "securepubads.g.doubleclick.net" : "gateway.discord.gg",
                                     remoteIP: "162.159.128.233",
                                     remotePort: port,
                                     direction: .outgoing,
@@ -497,6 +506,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "*.whatsapp.net", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 902),
             Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "157.240.0.0/16", remoteIP: "157.240.0.0/16", direction: .outgoing, action: .ask, scope: .ip, priority: 40, profile: "default", hitCount: 0)
         ]
+        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] == "rules-webcontent" {
+            state.rules.append(Rule(processPath: Self.demoWebKitNetworkingPath, processName: "com.apple.WebKit.Networking",
+                                    remoteHost: "*.doubleclick.net", direction: .outgoing, action: .deny, scope: .domain,
+                                    priority: 60, profile: "default", hitCount: 74))
+        }
 
         // Rules of a profile that isn't active, so the Rules window shows
         // them as not in force and the Profiles counts include them.

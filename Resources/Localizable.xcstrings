@@ -7446,6 +7446,16 @@
         }
       }
     },
+    "Safari, Mail and other apps load web pages through this shared macOS process, so FreeSnitch cannot tell which app this is for. A rule for it applies to web pages in all of them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS, поэтому FreeSnitch не может определить, для какого приложения это соединение. Правило для него действует для веб-страниц во всех этих приложениях."
+          }
+        }
+      }
+    },
     "The address feed settings could not be saved, so after a restart the feeds come back as they were last saved." : {
       "localizations" : {
         "ru" : {
@@ -16155,6 +16165,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ сейчас обрабатывает DNS (%@). Он сам отвечает на имена в вашем tailnet и должен передавать все остальные запросы FreeSnitch, DNS-серверу этого Mac. FreeSnitch ещё проверяет, доходят ли до него запросы. Если доходят, это займёт несколько секунд, если нет, то две минуты."
+          }
+        }
+      }
+    },
+    "web content from Safari and other apps" : {
+      "comment" : "Names Apple's shared web process inside a sentence, as in: Creates a rule for <this> reaching example.com",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "веб-контента из Safari и других приложений"
           }
         }
       }
