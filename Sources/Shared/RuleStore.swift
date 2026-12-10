@@ -83,6 +83,7 @@ public final class RuleStore: @unchecked Sendable {
         case profileNotFound(String)
         case profileAlreadyExists(String)
         case cannotDeleteDefaultProfile
+        case cannotRenameDefaultProfile
         case cannotDeleteLastProfile
         case blocklistNotFound(UUID)
         case blocklistAlreadyExists(String)
@@ -108,6 +109,7 @@ public final class RuleStore: @unchecked Sendable {
             case .profileNotFound(let name): return String(localized: "Profile “\(name)” was not found.")
             case .profileAlreadyExists(let name): return String(localized: "Profile “\(name)” already exists.")
             case .cannotDeleteDefaultProfile: return String(localized: "The default profile cannot be deleted.")
+            case .cannotRenameDefaultProfile: return String(localized: "The default profile cannot be renamed.")
             case .cannotDeleteLastProfile: return String(localized: "At least one profile must remain.")
             case .blocklistNotFound(let id): return String(localized: "Blocklist “\(id.uuidString)” was not found.")
             case .blocklistAlreadyExists(let name): return String(localized: "Blocklist “\(name)” already exists.")
@@ -1179,7 +1181,7 @@ public final class RuleStore: @unchecked Sendable {
                 throw StoreError.profileNotFound(profile.name)
             }
             if current.name == Profile.defaultName && normalizedName != current.name {
-                throw StoreError.profileNotFound("the default profile cannot be renamed")
+                throw StoreError.cannotRenameDefaultProfile
             }
             if let duplicate = try profileLocked(named: normalizedName), duplicate.id != current.id {
                 throw StoreError.profileAlreadyExists(normalizedName)

@@ -204,6 +204,21 @@ expectThrows("the reserved name always") { _ = try store.createProfile(name: "Al
 expectThrows("an empty profile name") { _ = try store.createProfile(name: "   ") }
 expectThrows("deleting the default profile") { _ = try store.deleteProfile(name: "default") }
 
+// Renaming the default profile is refused with its own reason, not as a
+// profile that "was not found" with the reason in the name's place (#757).
+var renamedDefault = store.profile(named: Profile.defaultName)!
+renamedDefault.name = "Work"
+do {
+    _ = try store.updateProfile(renamedDefault)
+    fail("renaming the default profile was accepted")
+} catch let error as RuleStore.StoreError {
+    expect(error == .cannotRenameDefaultProfile, "renaming the default profile failed with \(error)")
+    expect(error.localizedDescription == "The default profile cannot be renamed.",
+           "renaming the default profile reads \(error.localizedDescription.debugDescription)")
+}
+expect(store.profile(named: Profile.defaultName) != nil && store.profile(named: "Work") == nil,
+       "a refused rename of the default profile still changed it")
+
 var renamed = office
 renamed.name = "Office HQ"
 renamed.mode = .silentDeny

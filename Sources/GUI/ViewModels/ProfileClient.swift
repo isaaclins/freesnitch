@@ -102,6 +102,9 @@ final class ProfileClient: ObservableObject {
         case .updateProfile(let profile):
             guard let index = snapshot.profiles.firstIndex(where: { $0.id == profile.id }) else { return nil }
             let previousName = snapshot.profiles[index].name
+            if previousName == Profile.defaultName && profile.name != previousName {
+                return RuleStore.StoreError.cannotRenameDefaultProfile.localizedDescription
+            }
             snapshot.profiles[index] = profile
             if snapshot.activeProfile == previousName { snapshot.activeProfile = profile.name }
         case .deleteProfile(let name):
