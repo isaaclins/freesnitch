@@ -1608,6 +1608,61 @@ struct InsightsHarness {
             check(false, "No Name over the daily totals: \(error)")
         }
         do {
+            // No Name over the daily totals when names sit between the
+            // addresses. A page used to read names too and drop them after
+            // the LIMIT, so it came back short, said there was no more, and
+            // the next offset started before what it had read (#805).
+            let mixedSupport = root.appendingPathComponent("Mixed Nameless Support")
+            try FileManager.default.createDirectory(at: mixedSupport.appendingPathComponent("Insights"),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let mixed = try InsightsStore(path: mixedSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                          expectedUID: getuid())
+            let mixedNow = Date()
+            var flows: [FlowObservation] = []
+            // Busiest first: address, name, address, name, ... so every page
+            // boundary has names on both sides of it.
+            let keys: [(host: String, ip: String, count: Int)] = [
+                ("", "198.51.100.1", 10), ("one.mixed.example.com", "203.0.113.91", 9),
+                ("", "198.51.100.2", 8), ("two.mixed.example.com", "203.0.113.92", 7),
+                ("", "198.51.100.3", 6), ("three.mixed.example.com", "203.0.113.93", 5),
+                ("", "198.51.100.4", 4), ("four.mixed.example.com", "203.0.113.94", 3),
+                ("", "198.51.100.5", 2), ("five.mixed.example.com", "203.0.113.95", 1)]
+            for key in keys {
+                for index in 0..<key.count {
+                    flows.append(observation(app: "Mixed", bundle: "com.example.mixed", path: "/Applications/Mixed.app",
+                                             host: key.host, ip: key.ip,
+                                             at: mixedNow.addingTimeInterval(-12 * day + Double(index))))
+                }
+            }
+            try mixed.record(flows)
+            let since = mixedNow.addingTimeInterval(-30 * day)
+            var seen: [String] = []
+            var pages = 0
+            var first: InsightsReport?
+            while pages < 10 {
+                let page = try mixed.report(for: InsightsQuery(kind: .unresolved, since: since, until: mixedNow,
+                                                               limit: 2, offset: seen.count,
+                                                               recordedThrough: first?.recordedThrough,
+                                                               namesRecordedThrough: first?.namesRecordedThrough))
+                if first == nil {
+                    first = page
+                    equal(page.source, .dailyRollups, "the mixed No Name range is answered from the daily totals")
+                    equal(page.unresolved.map(\.remoteIP), ["198.51.100.1", "198.51.100.2"],
+                          "No Name's first daily-totals page is full although names sit between its addresses")
+                    check(page.hasMore, "No Name's first daily-totals page says more addresses follow")
+                }
+                seen += page.unresolved.map(\.remoteIP)
+                pages += 1
+                if !page.hasMore { break }
+            }
+            equal(seen, ["198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5"],
+                  "No Name over the daily totals pages on past names to every unnamed address, without a repeat or a gap")
+            equal(pages, 3, "No Name over the daily totals stops on the page with the last address")
+        } catch {
+            check(false, "No Name over the daily totals with names in between: \(error)")
+        }
+        do {
             // New Since Update over the daily totals orders a day's rows by
             // when each was first seen. A late flow carrying an earlier time
             // used to move a row ahead of the ones already loaded (#752).
