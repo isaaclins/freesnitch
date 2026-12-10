@@ -16303,6 +16303,46 @@
           }
         }
       }
+    },
+    "Remove Command takes its link away too." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить команду» удалит и эту ссылку."
+          }
+        }
+      }
+    },
+    "Install Command replaces it with `freefirewall`." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Установить команду» заменит её на `freefirewall`."
+          }
+        }
+      }
+    },
+    "Type `freefirewall` instead." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вместо неё вводите `freefirewall`."
+          }
+        }
+      }
+    },
+    "The `freesnitch` command from before the rename no longer works. %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Команда `freesnitch`, оставшаяся с прежнего названия, больше не работает. %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
