@@ -31,6 +31,7 @@ import Foundation
 import os.log
 
 enum PSLog {
+    static let app = OSLog.disabled
     static let netext = OSLog.disabled
     static func error(_ log: OSLog, _ msg: PSLogMessage) {}
     static func info(_ log: OSLog, _ msg: PSLogMessage) {}
