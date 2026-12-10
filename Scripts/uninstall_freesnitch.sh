@@ -19,6 +19,8 @@ set -euo pipefail
 # only when that fake root is set, so a stray environment variable cannot
 # redirect pfctl or launchctl during a real uninstall.
 readonly TEST_ROOT="${FREESNITCH_UNINSTALL_TEST_ROOT:-}"
+SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+readonly SCRIPT_PATH
 
 readonly TEAM_ID="BHAF4L4726"
 readonly APP_BUNDLE_ID="io.isaaclins.freesnitch"
@@ -50,7 +52,8 @@ Usage: Scripts/uninstall_freesnitch.sh [--yes] [--remove-database]
 
 Finishes a FreeSnitch uninstall: flushes the reused puresnitch PF anchor,
 removes the FreeSnitch app and the root Insights data, and leaves the legacy
-PureSnitch user data untouched.
+PureSnitch user data untouched. It needs root: run it with sudo, or it asks
+for your password once before it starts.
 
 Deactivate the system extension FIRST, in FreeSnitch under Settings >
 Uninstall. `systemextensionsctl uninstall` cannot do it while System Integrity
@@ -103,13 +106,19 @@ if [[ -n "$TEST_ROOT" ]]; then
   SYSTEMEXTENSIONSCTL="${FREESNITCH_SYSTEMEXTENSIONSCTL:-systemextensionsctl}"
   LAUNCHCTL="${FREESNITCH_LAUNCHCTL:-launchctl}"
   CSRUTIL="${FREESNITCH_CSRUTIL:-csrutil}"
+  # Escalation is off in a test root unless a test passes a sudo stub, and
+  # the user id it sees can be faked so that stub is reachable as non-root.
+  SUDO="${FREESNITCH_SUDO:-}"
+  CURRENT_UID="${FREESNITCH_UNINSTALL_TEST_EUID:-$EUID}"
 else
   PFCTL="/sbin/pfctl"
   SYSTEMEXTENSIONSCTL="systemextensionsctl"
   LAUNCHCTL="launchctl"
   CSRUTIL="csrutil"
+  SUDO="sudo"
+  CURRENT_UID="$EUID"
 fi
-readonly PFCTL SYSTEMEXTENSIONSCTL LAUNCHCTL CSRUTIL
+readonly PFCTL SYSTEMEXTENSIONSCTL LAUNCHCTL CSRUTIL SUDO CURRENT_UID
 
 parse_arguments() {
   while [[ $# -gt 0 ]]; do
@@ -144,17 +153,22 @@ confirm() {
   [[ "$answer" == "y" || "$answer" == "Y" ]] || { log 'Uninstall cancelled.'; exit 0; }
 }
 
-if (( EUID == 0 )); then
-  run_privileged() { "$@"; }
-else
-  run_privileged() { sudo "$@"; }
-fi
+# The script runs as root from start to end (see require_root), so privileged
+# steps run directly. In a test root nothing may escalate either: a guard test
+# must never be able to ask the real system for privileges.
+run_privileged() { "$@"; }
 
-# In a test root nothing may escalate: a guard test must never be able to ask
-# the real system for privileges.
-if [[ -n "$TEST_ROOT" ]]; then
-  run_privileged() { "$@"; }
-fi
+# /Library/Application Support/FreeSnitch is root only (0700). Run as another
+# user, every test for a file in it reads "absent", so removing Insights or the
+# database was skipped and still reported as done (#802). Get root once, before
+# the first check, by running this script again through sudo. Cancelling the
+# password prompt stops the uninstall before anything was touched.
+require_root() {
+  (( CURRENT_UID == 0 )) && return 0
+  [[ -n "$SUDO" ]] || return 0
+  log "FreeSnitch's data folder can only be read by root, so this asks for your password to run as root."
+  exec "$SUDO" -- /bin/bash "$SCRIPT_PATH" "$@"
+}
 
 assert_exact_path() {
   local path="$1"
@@ -394,6 +408,7 @@ flush_pf_anchor() {
 
 main() {
   parse_arguments "$@"
+  require_root "$@"
   confirm
   assert_fixed_paths
 
