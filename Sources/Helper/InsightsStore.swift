@@ -1317,6 +1317,7 @@ extension InsightsStore {
                   \(destination == nil ? "" : "AND \(Self.destinationSQL) = ?")
                   \(destination != nil && query.excludesLookups == true ? "AND (remote_host = '' OR remote_host = remote_ip)" : "")
                 GROUP BY app
+                HAVING app <> ''
                 ORDER BY COUNT(*) DESC, app ASC
                 LIMIT ? OFFSET ?;
                 """
@@ -1391,6 +1392,7 @@ extension InsightsStore {
                 FROM flow_observations
                 WHERE observed_at >= ? AND observed_at <= ? AND flow_observations.rowid <= ? AND \(Self.appIdentitySQL) = ?
                 GROUP BY dest
+                HAVING dest <> ''
                 ORDER BY COUNT(*) DESC, dest ASC
                 LIMIT ? OFFSET ?;
                 """
