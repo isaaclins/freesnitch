@@ -1572,8 +1572,8 @@ struct InsightsHarness {
         }
         do {
             // No Name over the daily totals, with an address that only gets
-            // busy after the first page. Its own store: No Name drops the
-            // named rows of a daily-total page after reading it.
+            // busy after the first page. Its own store, so no other test's
+            // addresses share the pages.
             let namelessSupport = root.appendingPathComponent("Nameless Support")
             try FileManager.default.createDirectory(at: namelessSupport.appendingPathComponent("Insights"),
                                                     withIntermediateDirectories: true,
@@ -1661,6 +1661,46 @@ struct InsightsHarness {
             equal(pages, 3, "No Name over the daily totals stops on the page with the last address")
         } catch {
             check(false, "No Name over the daily totals with names in between: \(error)")
+        }
+        do {
+            // Apps and Destinations over raw events with an empty key ranked
+            // inside a page: it is left out before the page is cut, so the
+            // page stays full and says more follow (#805).
+            let emptySupport = root.appendingPathComponent("Empty Key Support")
+            try FileManager.default.createDirectory(at: emptySupport.appendingPathComponent("Insights"),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let empty = try InsightsStore(path: emptySupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                          expectedUID: getuid())
+            let emptyNow = Date()
+            var flows: [FlowObservation] = []
+            func add(_ count: Int, app: String, bundle: String?, path: String, host: String, ip: String) {
+                for index in 0..<count {
+                    flows.append(observation(app: app, bundle: bundle, path: path, host: host, ip: ip,
+                                             at: emptyNow.addingTimeInterval(-3600 + Double(index))))
+                }
+            }
+            add(5, app: "Alpha", bundle: "com.example.alpha", path: "/Applications/Alpha.app", host: "", ip: "192.0.2.31")
+            add(4, app: "Nobody", bundle: nil, path: "", host: "", ip: "192.0.2.32")
+            add(3, app: "Bravo", bundle: "com.example.bravo", path: "/Applications/Bravo.app", host: "", ip: "192.0.2.33")
+            add(1, app: "Charlie", bundle: "com.example.charlie", path: "/Applications/Charlie.app", host: "", ip: "192.0.2.34")
+            add(4, app: "Alpha", bundle: "com.example.alpha", path: "/Applications/Alpha.app", host: "", ip: "")
+            add(3, app: "Alpha", bundle: "com.example.alpha", path: "/Applications/Alpha.app", host: "", ip: "192.0.2.35")
+            add(1, app: "Alpha", bundle: "com.example.alpha", path: "/Applications/Alpha.app", host: "", ip: "192.0.2.36")
+            try empty.record(flows)
+            let since = emptyNow.addingTimeInterval(-day)
+            let apps = try empty.report(for: InsightsQuery(kind: .apps, since: since, until: emptyNow, limit: 2))
+            equal(apps.source, .rawEvents, "the empty-key range is answered from raw events")
+            equal(apps.apps.map(\.appIdentity), ["com.example.alpha", "com.example.bravo"],
+                  "Apps leaves an app with no identity out before the page is cut")
+            check(apps.hasMore, "Apps says more follow past an app with no identity")
+            let destinations = try empty.report(for: InsightsQuery(kind: .destinations, appIdentity: "com.example.alpha",
+                                                                   since: since, until: emptyNow, limit: 2))
+            equal(destinations.destinations.map(\.destinationKey), ["192.0.2.31", "192.0.2.35"],
+                  "Destinations leaves a flow with no name or address out before the page is cut")
+            check(destinations.hasMore, "Destinations says more follow past a flow with no name or address")
+        } catch {
+            check(false, "Apps and Destinations with an empty key: \(error)")
         }
         do {
             // New Since Update over the daily totals orders a day's rows by
