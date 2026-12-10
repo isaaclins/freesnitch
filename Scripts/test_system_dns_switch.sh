@@ -515,6 +515,16 @@ struct Verify {
             for _ in 0..<10_000 { recent.record() }
             clock += 30
             checks.expect(recent.count() == 10_000, "a network where every lookup falls back is counted in full")
+
+            // The default window as the DNS tab uses it: a lookup still counts
+            // just under ten minutes later and is gone ten seconds after that.
+            clock = Date(timeIntervalSince1970: 2_000_005)
+            let tab = RecentCount(window: 600, now: { clock })
+            tab.record()
+            clock += 599
+            checks.expect(tab.count() == 1, "a lookup 9 min 59 s ago still counts")
+            clock += 11
+            checks.expect(tab.count() == 0, "and is gone 10 min 10 s after it was made")
         }
 
         if checks.failures > 0 {

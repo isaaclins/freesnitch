@@ -837,7 +837,7 @@ final class BoundedDoH: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
 /// How many times something happened in the last `window` seconds, kept as
 /// one counter per `bucket` seconds so a network where every lookup falls
-/// back costs a few integers, not a timestamp per lookup (#806). The clock is
+/// back costs a few dozen integers, not a timestamp per lookup (#806). The clock is
 /// passed in so the harness can move time without waiting.
 final class RecentCount: @unchecked Sendable {
     let window: TimeInterval
@@ -847,7 +847,7 @@ final class RecentCount: @unchecked Sendable {
     /// Bucket number (seconds since 1970 divided by `bucket`) to its count.
     private var buckets: [Int: Int] = [:]
 
-    init(window: TimeInterval = 600, bucket: TimeInterval = 60, now: @escaping () -> Date = Date.init) {
+    init(window: TimeInterval = 600, bucket: TimeInterval = 10, now: @escaping () -> Date = Date.init) {
         self.window = window
         self.bucket = bucket
         self.now = now
@@ -856,8 +856,8 @@ final class RecentCount: @unchecked Sendable {
     private func index(_ date: Date) -> Int { Int((date.timeIntervalSince1970 / bucket).rounded(.down)) }
 
     /// The oldest bucket still inside the window. A bucket counts while any
-    /// part of it is, so an event is reported for up to one bucket longer
-    /// than `window`, never for less.
+    /// part of it is, so an event is reported for up to one bucket (10
+    /// seconds by default) longer than `window`, never for less.
     private func oldestKept(at date: Date) -> Int { index(date.addingTimeInterval(-window)) }
 
     func record() {
