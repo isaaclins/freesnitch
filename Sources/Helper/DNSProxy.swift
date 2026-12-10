@@ -308,6 +308,12 @@ final class DNSProxy: @unchecked Sendable {
         set { systemLock.lock(); storedSystemFallback = newValue; systemLock.unlock() }
     }
 
+    /// Lookups sent to plain DNS because DoH could not answer them (#806),
+    /// so the DNS tab can say when names went out unencrypted. The DoH
+    /// server's own name is not counted: it always goes to plain DNS and
+    /// says nothing about whether DoH works.
+    let plainFallbacks = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
+
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
@@ -607,6 +613,7 @@ final class DNSProxy: @unchecked Sendable {
             forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply); return
         }
         forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply) { [weak self] in
+            self?.plainFallbacks.record()
             self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply)
         }
     }
@@ -825,6 +832,46 @@ final class BoundedDoH: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         } else {
             exchange.completion(exchange.body, exchange.response ?? task.response, error)
         }
+    }
+}
+
+/// How many times something happened in the last `window` seconds, kept as
+/// one counter per `bucket` seconds so a network where every lookup falls
+/// back costs a few dozen integers, not a timestamp per lookup (#806). The clock is
+/// passed in so the harness can move time without waiting.
+final class RecentCount: @unchecked Sendable {
+    let window: TimeInterval
+    let bucket: TimeInterval
+    private let now: () -> Date
+    private let lock = NSLock()
+    /// Bucket number (seconds since 1970 divided by `bucket`) to its count.
+    private var buckets: [Int: Int] = [:]
+
+    init(window: TimeInterval = 600, bucket: TimeInterval = 10, now: @escaping () -> Date = Date.init) {
+        self.window = window
+        self.bucket = bucket
+        self.now = now
+    }
+
+    private func index(_ date: Date) -> Int { Int((date.timeIntervalSince1970 / bucket).rounded(.down)) }
+
+    /// The oldest bucket still inside the window. A bucket counts while any
+    /// part of it is, so an event is reported for up to one bucket (10
+    /// seconds by default) longer than `window`, never for less.
+    private func oldestKept(at date: Date) -> Int { index(date.addingTimeInterval(-window)) }
+
+    func record() {
+        let date = now()
+        lock.lock(); defer { lock.unlock() }
+        buckets[index(date), default: 0] += 1
+        let oldest = oldestKept(at: date)
+        buckets = buckets.filter { $0.key >= oldest }
+    }
+
+    func count() -> Int {
+        let oldest = oldestKept(at: now())
+        lock.lock(); defer { lock.unlock() }
+        return buckets.reduce(0) { $1.key >= oldest ? $0 + $1.value : $0 }
     }
 }
 

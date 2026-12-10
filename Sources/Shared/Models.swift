@@ -468,12 +468,20 @@ public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// Why the Mac is not pointed at the proxy although the setting is on,
     /// or why its own servers came back.
     public var problem: String?
+    /// Lookups that went to the network's DNS unencrypted in the last
+    /// `unencryptedWindowMinutes` minutes because the DNS over HTTPS server
+    /// could not answer them (#806). Nil from a helper that does not count.
+    public var unencryptedRecently: Int?
+    /// The DNS tab's sentence says "10 minutes": change both together.
+    public static let unencryptedWindowMinutes = 10
 
-    public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil) {
+    public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil,
+                unencryptedRecently: Int? = nil) {
         self.enabled = enabled
         self.pointed = pointed
         self.skipped = skipped
         self.problem = problem
+        self.unencryptedRecently = unencryptedRecently
     }
 }
 

@@ -60,11 +60,13 @@ enum DemoMode {
     /// `FREESNITCH_DEMO_SYSTEM_DNS=on`: "Use FreeFirewall for this Mac's DNS"
     /// is on and the Mac points at the proxy (pair it with
     /// `FREESNITCH_DEMO_DNS=127.0.0.1`); `=problem` shows it on with the
-    /// watchdog having put the Mac's own servers back, `=off` shows it off
+    /// watchdog having put the Mac's own servers back, `=unencrypted` shows it
+    /// on after lookups fell back to plain DNS (#806), `=off` shows it off
     /// with the proxy running (#160). Without it the switch is off.
     static var systemDNS: SystemDNSStatus {
         switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] {
         case "on": return SystemDNSStatus(enabled: true, pointed: true)
+        case "unencrypted": return SystemDNSStatus(enabled: true, pointed: true, unencryptedRecently: 14)
         case "problem":
             return SystemDNSStatus(enabled: true, pointed: false,
                                    problem: "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeFirewall again.")

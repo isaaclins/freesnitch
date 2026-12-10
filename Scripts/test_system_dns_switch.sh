@@ -28,6 +28,8 @@
 #      the blocklist still refuses, the DoH server's own name goes to plain
 #      DNS, and a lookup DoH cannot answer falls back to plain DNS instead of
 #      failing. With the switch off nothing of that changes.
+#  8b. Only a lookup that went to plain DNS because DoH failed is counted as
+#      unencrypted, and the count forgets it after ten minutes (#806).
 #  10. A Wi-Fi or Ethernet service that shows up while the Mac is pointed is
 #      saved and pointed by the next watchdog check and put back with the
 #      others; one the user changed is not pointed again, a failed change is
@@ -381,21 +383,27 @@ struct Verify {
             proxy.mode = .silentAllow
             checks.expect(ask("site.example", port: port)?.rcode == 2 && upstream.asked.isEmpty,
                           "switch off: nothing goes to plain DNS, a DoH failure is SERVFAIL")
+            checks.expect(proxy.plainFallbacks.count() == 0, "switch off: nothing is counted as unencrypted")
             proxy.mode = .silentDeny
 
             proxy.systemFallback = ["127.0.0.1"]
             let viaFallback = ask("site.example", port: port)
             checks.expect(viaFallback?.rcode == 0 && viaFallback?.answers == ["1.2.3.4"],
                           "switch on: an unnamed lookup is answered, through plain DNS when DoH fails")
+            checks.expect(proxy.plainFallbacks.count() == 1,
+                          "the lookup that fell back is counted as unencrypted: \(proxy.plainFallbacks.count())")
             checks.expect(ask("ads.example", port: port)?.rcode == 3, "switch on: the blocklist still refuses")
             proxy.applyPolicy(mode: .silentDeny, rules: [Rule(remoteHost: "denied.example", action: .deny)])
             checks.expect(ask("denied.example", port: port)?.rcode == 3, "switch on: a deny rule naming the host still refuses")
+            checks.expect(proxy.plainFallbacks.count() == 1, "refused lookups never leave, so they are not counted")
 
             proxy.dohURL = "https://doh.example/dns-query"
             let started = Date()
             let host = ask("doh.example", port: port)
             checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "switch on: the DoH server's own name goes straight to plain DNS")
+            checks.expect(proxy.plainFallbacks.count() == 1,
+                          "the DoH server's own name is not counted: it says nothing about DoH working")
             proxy.systemFallback = nil
         }
 
@@ -489,6 +497,34 @@ struct Verify {
             sw.restore(reason: "test")
             checks.expect(settings.manual("usb") == nil && settings.manual("tb") == ["4.4.4.4"],
                           "and turning off puts both back")
+        }
+
+        print("8b. counting unencrypted lookups")
+        do {
+            var clock = Date(timeIntervalSince1970: 1_000_000)
+            let recent = RecentCount(window: 600, bucket: 60, now: { clock })
+            checks.expect(recent.count() == 0, "nothing recorded counts nothing")
+            recent.record(); recent.record()
+            clock += 300
+            recent.record()
+            checks.expect(recent.count() == 3, "three lookups within ten minutes: \(recent.count())")
+            clock += 360
+            checks.expect(recent.count() == 1, "the two from eleven minutes ago are forgotten: \(recent.count())")
+            clock += 900
+            checks.expect(recent.count() == 0, "after a quiet quarter of an hour nothing is left")
+            for _ in 0..<10_000 { recent.record() }
+            clock += 30
+            checks.expect(recent.count() == 10_000, "a network where every lookup falls back is counted in full")
+
+            // The default window as the DNS tab uses it: a lookup still counts
+            // just under ten minutes later and is gone ten seconds after that.
+            clock = Date(timeIntervalSince1970: 2_000_005)
+            let tab = RecentCount(window: 600, now: { clock })
+            tab.record()
+            clock += 599
+            checks.expect(tab.count() == 1, "a lookup 9 min 59 s ago still counts")
+            clock += 11
+            checks.expect(tab.count() == 0, "and is gone 10 min 10 s after it was made")
         }
 
         if checks.failures > 0 {
