@@ -146,8 +146,8 @@ if grep -q 'func loadMoreProposals() { loadProposals(offset: proposalsCursor.nex
 else
   fail "Load more doesn't page from the cursor"
 fi
-if grep -q 'self.proposalsCursor.record(received: report.proposals.count, at: offset)' "$VIEW"; then
-  pass "the cursor counts the rows received, before filtering"
+if grep -q 'self.proposalsCursor.record(received: report.pageAdvance, at: offset)' "$VIEW"; then
+  pass "the cursor counts every row the helper read, before filtering"
 else
   fail "the cursor doesn't count the rows received"
 fi

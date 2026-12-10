@@ -1232,11 +1232,17 @@ public struct InsightsReport: Codable, Sendable {
     public let recordedThrough: Int64?
     /// The same for the DNS answers (`InsightsQuery.namesRecordedThrough`).
     public let namesRecordedThrough: Int64?
+    /// How many history rows this page read, whether or not each became a
+    /// row in the reply. The next page starts that far on, through
+    /// `pageAdvance`, which keeps it between the rows sent and one page. Only
+    /// Suggestions sets it, because the helper drops the pairs no rule could
+    /// match (#777). A helper from before that never sends it.
+    public let rowsRead: Int?
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, generatedAt, rangeStart, rangeEnd, source, recordingEnabled,
              limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview,
-             destinationKey, incomplete, recordedThrough, namesRecordedThrough
+             destinationKey, incomplete, recordedThrough, namesRecordedThrough, rowsRead
     }
 
     public init(from decoder: Decoder) throws {
@@ -1261,6 +1267,7 @@ public struct InsightsReport: Codable, Sendable {
         incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
         recordedThrough = try c.decodeIfPresent(Int64.self, forKey: .recordedThrough)
         namesRecordedThrough = try c.decodeIfPresent(Int64.self, forKey: .namesRecordedThrough)
+        rowsRead = try c.decodeIfPresent(Int.self, forKey: .rowsRead)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1285,6 +1292,7 @@ public struct InsightsReport: Codable, Sendable {
         try c.encode(incomplete, forKey: .incomplete)
         try c.encodeIfPresent(recordedThrough, forKey: .recordedThrough)
         try c.encodeIfPresent(namesRecordedThrough, forKey: .namesRecordedThrough)
+        try c.encodeIfPresent(rowsRead, forKey: .rowsRead)
     }
 
     public init(kind: InsightsQueryKind,
@@ -1305,8 +1313,10 @@ public struct InsightsReport: Codable, Sendable {
                 destinationKey: String? = nil,
                 incomplete: Bool = false,
                 recordedThrough: Int64? = nil,
-                namesRecordedThrough: Int64? = nil) {
+                namesRecordedThrough: Int64? = nil,
+                rowsRead: Int? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
+        self.rowsRead = rowsRead
         self.incomplete = incomplete
         self.destinationKey = destinationKey
         self.recordedThrough = recordedThrough
@@ -1326,6 +1336,15 @@ public struct InsightsReport: Codable, Sendable {
         self.proposals = proposals
         self.findings = findings
         self.overview = overview
+    }
+
+    /// How far the next page of this list starts past this one's offset:
+    /// the history rows the helper read when it says (#777), else the rows
+    /// it sent. Never fewer than the rows sent, never more than a page.
+    public var pageAdvance: Int {
+        let sent = apps.count + destinations.count + unresolved.count + proposals.count + findings.count
+        guard let rowsRead else { return sent }
+        return max(sent, min(rowsRead, limit))
     }
 
     /// Bounds only. Reading our own store back out must never re-judge the

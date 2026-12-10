@@ -1682,6 +1682,81 @@ struct InsightsHarness {
         } catch {
             check(false, "No Name over the daily totals with busy names: \(error)")
         }
+
+        // MARK: Suggestions page past pairs that make no suggestion (#777)
+        let droppedSupport = root.appendingPathComponent("Dropped Support")
+        try! FileManager.default.createDirectory(at: droppedSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        do {
+            let dropped = try InsightsStore(path: droppedSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                            expectedUID: getuid())
+            let droppedNow = Date()
+            // Busiest first: Alpha, then a pair with neither a name nor an
+            // address (no rule could match it, so it makes no suggestion),
+            // then Charlie, Delta and Echo.
+            var seeded: [FlowObservation] = []
+            for (app, host, count) in [("Alpha", "alpha.example.com", 5), ("Bravo", "", 4),
+                                       ("Charlie", "charlie.example.com", 3), ("Delta", "delta.example.com", 2),
+                                       ("Echo", "echo.example.com", 1)] {
+                for index in 0..<count {
+                    seeded.append(observation(app: app, bundle: "com.example.\(app.lowercased())",
+                                              path: "/Applications/\(app).app",
+                                              host: host, ip: host.isEmpty ? "" : "192.0.2.\(10 + count)",
+                                              at: droppedNow.addingTimeInterval(-600 + Double(index))))
+                }
+            }
+            try dropped.record(seeded)
+            let since = droppedNow.addingTimeInterval(-day)
+            let whole = try dropped.report(for: InsightsQuery(kind: .proposals, since: since, until: droppedNow, limit: 50))
+            equal(whole.proposals.map(\.appDisplayName).sorted(), ["Alpha", "Charlie", "Delta", "Echo"],
+                  "the pair with neither a name nor an address makes no suggestion")
+
+            let first = try dropped.report(for: InsightsQuery(kind: .proposals, since: since, until: droppedNow, limit: 2))
+            equal(first.proposals.map(\.appDisplayName), ["Alpha"], "the first page drops the unmatched pair")
+            check(first.hasMore, "a dropped pair doesn't end paging: more suggestions follow (the #777 failure)")
+            equal(first.rowsRead, 2, "the first page says it read two pairs")
+            equal(first.pageAdvance, 2, "the next page starts after both pairs the first page read")
+
+            var shown = first.proposals.map(\.appDisplayName)
+            var offset = first.pageAdvance
+            var last = first
+            while last.hasMore, offset <= 10 {
+                last = try dropped.report(for: InsightsQuery(kind: .proposals, since: since, until: droppedNow,
+                                                             limit: 2, offset: offset,
+                                                             recordedThrough: first.recordedThrough,
+                                                             namesRecordedThrough: first.namesRecordedThrough))
+                shown += last.proposals.map(\.appDisplayName)
+                offset += last.pageAdvance
+            }
+            equal(shown, ["Alpha", "Charlie", "Delta", "Echo"],
+                  "paging from where the helper stopped reaches every suggestion once, in order")
+            equal(offset, 5, "the pages together read each of the five pairs once")
+            check(!last.hasMore, "the last page says there is no more")
+
+            let onlyDropped = try dropped.report(for: InsightsQuery(kind: .proposals, since: since, until: droppedNow,
+                                                                    limit: 1, offset: 1,
+                                                                    recordedThrough: first.recordedThrough))
+            check(onlyDropped.proposals.isEmpty && onlyDropped.hasMore,
+                  "a page holding only the unmatched pair is empty but says more follow")
+            equal(onlyDropped.pageAdvance, 1, "an empty page still moves the next one past the pair it read")
+
+            let older = InsightsReport(kind: .proposals, rangeStart: since, rangeEnd: droppedNow,
+                                       source: .rawEvents, recordingEnabled: true, limit: 2, offset: 0,
+                                       hasMore: true, proposals: first.proposals)
+            let olderDecoded = try JSONDecoder().decode(InsightsReport.self, from: JSONEncoder().encode(older))
+            check(olderDecoded.rowsRead == nil, "a report from a helper before #777 still decodes")
+            equal(olderDecoded.pageAdvance, 1, "without rowsRead the next page starts after the rows sent")
+            let decoded = try JSONDecoder().decode(InsightsReport.self, from: JSONEncoder().encode(first))
+            equal(decoded.rowsRead, 2, "the report carries how many pairs it read to the app")
+            let inflated = InsightsReport(kind: .proposals, rangeStart: since, rangeEnd: droppedNow,
+                                          source: .rawEvents, recordingEnabled: true, limit: 2, offset: 0,
+                                          hasMore: true, proposals: first.proposals, rowsRead: 500)
+            equal(inflated.pageAdvance, 2, "a rowsRead past the page size never moves the next page past one page")
+        } catch {
+            check(false, "Suggestions page past dropped pairs: \(error)")
+        }
+
         expectThrow("a negative DNS line") {
             _ = try store.report(for: InsightsQuery(kind: .unresolved, since: now.addingTimeInterval(-day),
                                                     namesRecordedThrough: -1))
