@@ -91,7 +91,7 @@ struct ConnectionAlertView: View {
     /// What the answer will actually create, in the same words the Rules table
     /// uses, so the two can be recognised as the same thing.
     private var ruleSummary: String {
-        let name = processName
+        let name = isWebContent ? WebContentProcess.inlineName : processName
         let host = alert.connection.remoteHost.isEmpty
             ? alert.connection.remoteIP
             : alert.connection.remoteHost
@@ -170,6 +170,12 @@ struct ConnectionAlertView: View {
             .padding(10)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
 
+            if isWebContent {
+                Text(WebContentProcess.explanation)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let context = state.firstContactContext(for: alert.connection) {
                 Text(context)
                     .font(.callout)
@@ -265,8 +271,17 @@ struct ConnectionAlertView: View {
         }
     }
 
+    /// Apple's shared web process loads pages for many apps, so the alert
+    /// names it for what it does and says why no app is named (#159).
+    /// Only with a path, as in the Rules table: the rule an answer saves
+    /// is for that path, and is shown there under the same name.
+    private var isWebContent: Bool {
+        WebContentProcess.matchesRule(processName: alert.connection.processName, path: alert.connection.processPath)
+    }
+
     private var processName: String {
-        alert.connection.processName.isEmpty ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known") : alert.connection.processName
+        if isWebContent { return WebContentProcess.title }
+        return alert.connection.processName.isEmpty ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known") : alert.connection.processName
     }
 
     private var destination: String {
@@ -277,7 +292,12 @@ struct ConnectionAlertView: View {
     /// identifies who is asking. The shield only appears when the app cannot be
     /// located on this Mac, which is itself worth seeing.
     @ViewBuilder private var appIcon: some View {
-        if let icon = AppIcon.resolve(bundleId: alert.connection.processBundleId,
+        if isWebContent {
+            Image(systemName: "safari")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .foregroundStyle(.secondary)
+        } else if let icon = AppIcon.resolve(bundleId: alert.connection.processBundleId,
                                       path: alert.connection.processPath,
                                       name: alert.connection.processName) {
             Image(nsImage: icon)
@@ -302,7 +322,11 @@ struct UnsavedRememberedAnswerNotice: View {
     let compact: Bool
 
     private var app: String {
-        answer.processName.isEmpty
+        // Named as the alert it was answered on named it (#159).
+        if answer.rule.isWebContent {
+            return WebContentProcess.title
+        }
+        return answer.processName.isEmpty
             ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known")
             : answer.processName
     }
