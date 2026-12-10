@@ -1233,7 +1233,8 @@ public struct InsightsReport: Codable, Sendable {
     /// The same for the DNS answers (`InsightsQuery.namesRecordedThrough`).
     public let namesRecordedThrough: Int64?
     /// How many history rows this page read, whether or not each became a
-    /// row in the reply: the next page starts at `offset + rowsRead`. Only
+    /// row in the reply. The next page starts that far on, through
+    /// `pageAdvance`, which keeps it between the rows sent and one page. Only
     /// Suggestions sets it, because the helper drops the pairs no rule could
     /// match (#777). A helper from before that never sends it.
     public let rowsRead: Int?
