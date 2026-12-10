@@ -33,6 +33,15 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 cat > "$TMP/main.swift" <<'SWIFT'
 import Foundation
 import Security
+import os.log
+
+/// Stand-in for the shared logger: the check below reads what was logged on stderr.
+enum PSLog {
+    static let app = OSLog.disabled
+    static func error(_ log: OSLog, _ msg: PSLogMessage) {
+        FileHandle.standardError.write(Data((msg.unredacted + "\n").utf8))
+    }
+}
 
 @_silgen_name("csops_audittoken")
 func csops_audittoken(_ pid: pid_t, _ ops: UInt32, _ useraddr: UnsafeMutableRawPointer?,
@@ -104,7 +113,7 @@ for pid in pids { kill(pid, SIGKILL) }
 exit(tool.terminationStatus)
 SWIFT
 
-xcrun swiftc -O -o "$TMP/tool" "$TMP/main.swift" "$ROOT/Sources/Shared/CodeSigningIdentity.swift" 2>"$TMP/build.log" || { cat "$TMP/build.log"; fail "tool did not build"; }
+xcrun swiftc -O -o "$TMP/tool" "$TMP/main.swift" "$ROOT/Sources/Shared/CodeSigningIdentity.swift" "$ROOT/Sources/Shared/LogMessage.swift" 2>"$TMP/build.log" || { cat "$TMP/build.log"; fail "tool did not build"; }
 xcrun swiftc -O -o "$TMP/launcher" "$TMP/launcher.swift" 2>"$TMP/build.log" || { cat "$TMP/build.log"; fail "launcher did not build"; }
 
 # The sandbox needs the tool inside an app bundle with its own identifier.
