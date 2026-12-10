@@ -1645,6 +1645,43 @@ struct InsightsHarness {
         } catch {
             check(false, "New Since Update first-seen order: \(error)")
         }
+        do {
+            // No Name over the daily totals when names are busier than every
+            // address: the names must not use up the page (#784).
+            let rankedSupport = root.appendingPathComponent("Ranked Support")
+            try FileManager.default.createDirectory(at: rankedSupport.appendingPathComponent("Insights"),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let ranked = try InsightsStore(path: rankedSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                           expectedUID: getuid())
+            let rankedNow = Date()
+            func flow(_ host: String, _ ip: String, _ offset: Int) -> FlowObservation {
+                observation(app: "Ranked", bundle: "com.example.ranked", path: "/Applications/Ranked.app",
+                            host: host, ip: ip, at: rankedNow.addingTimeInterval(-12 * day + Double(offset)))
+            }
+            var flows: [FlowObservation] = []
+            for name in 0..<5 {
+                for index in 0..<20 { flows.append(flow("busy\(name).example.com", "198.51.100.\(name + 1)", index)) }
+            }
+            for (row, count) in [4, 3, 2].enumerated() {
+                for index in 0..<count { flows.append(flow("", "192.0.2.\(210 + row)", index)) }
+            }
+            try ranked.record(flows)
+            let since = rankedNow.addingTimeInterval(-30 * day)
+            let first = try ranked.report(for: InsightsQuery(kind: .unresolved, since: since, until: rankedNow, limit: 2))
+            equal(first.source, .dailyRollups, "No Name over 30 days reads the daily totals")
+            equal(first.unresolved.map(\.remoteIP), ["192.0.2.210", "192.0.2.211"],
+                  "No Name's first page over the daily totals is full of addresses when names are busier")
+            check(first.hasMore, "No Name says there is more when another address exists")
+            let second = try ranked.report(for: InsightsQuery(kind: .unresolved, since: since, until: rankedNow,
+                                                              limit: 2, offset: 2,
+                                                              recordedThrough: first.recordedThrough,
+                                                              namesRecordedThrough: first.namesRecordedThrough))
+            equal(second.unresolved.map(\.remoteIP), ["192.0.2.212"], "No Name's last page holds the last address")
+            check(!second.hasMore, "No Name says there is no more after the last address")
+        } catch {
+            check(false, "No Name over the daily totals with busy names: \(error)")
+        }
         expectThrow("a negative DNS line") {
             _ = try store.report(for: InsightsQuery(kind: .unresolved, since: now.addingTimeInterval(-day),
                                                     namesRecordedThrough: -1))

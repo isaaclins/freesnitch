@@ -363,25 +363,9 @@ final class AppState: ObservableObject {
     let helper = HelperClient()
     private var processUsages: [ProcessUsage] = []
 
-    struct PendingAlert: Identifiable {
-        /// Stable for the life of the alert and shared with the helper, so the
-        /// CLI can name exactly this question.
-        let id: UUID
-        let connection: Connection
-        let reply: (Bool, Bool) -> Void
-        /// Connections from the same app to the same destination that were
-        /// allowed while this question was waiting. They are not new
-        /// questions, but they did get through, so the dialog says how many
-        /// and the log records them when the question closes (#245).
-        var repeatsAllowed: Int
-
-        init(id: UUID = UUID(), connection: Connection, repeatsAllowed: Int = 0, reply: @escaping (Bool, Bool) -> Void) {
-            self.id = id
-            self.connection = connection
-            self.repeatsAllowed = repeatsAllowed
-            self.reply = reply
-        }
-    }
+    /// A question on screen. The queue's rules live in AlertQuestionQueue.swift,
+    /// where Scripts/test_pending_alerts.sh drives them (#511).
+    typealias PendingAlert = PendingConnectionAlert
 
     struct LogEntry: Identifiable {
         let id = UUID()
@@ -708,7 +692,7 @@ final class AppState: ObservableObject {
     var modeOwnerDescription: String? {
         let name = activeProfile
         guard name != Profile.defaultName else { return nil }
-        return String(localized: "Changing the mode here changes it for the \(name) profile, which is active.")
+        return String(localized: "Changing the mode here changes it for the \(Profile.quoted(name)) profile, which is active.")
     }
 
     /// Takes the mode from the helper's status, which is the active profile's
@@ -780,34 +764,10 @@ final class AppState: ObservableObject {
         overflowAllowedToday = 0
     }
 
-    /// Every connection Alert mode lets through without asking leaves a line
-    /// the user can read afterwards.
-    private enum SilentAllowReason {
-        case knownContact
-        case queueFull(Int)
-        /// Repeats of a question that was already on screen, logged once when
-        /// that question closes (#245).
-        case sameQuestionOnScreen(Int)
-        /// A question nobody answered before its flow ran out of time (#225).
-        case unanswered
-    }
-
-    private func recordSilentAllow(_ c: Connection, because reason: SilentAllowReason) {
-        let name = c.processName.isEmpty ? String(localized: "An app") : c.processName
-        let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
-        let destination = host.isEmpty ? String(localized: "a destination") : host
-        let message: String
-        switch reason {
-        case .knownContact:
-            message = String(localized: "Allowed \(name) to reach \(destination) without asking, because this app already reaches it.")
-        case .queueFull(let waiting):
-            message = String(localized: "Allowed \(name) to reach \(destination) without asking, because \(waiting) questions were already waiting.")
-        case .sameQuestionOnScreen(let count):
-            message = String(localized: "Allowed \(name) to reach \(destination) \(count) more times without asking, because the same question was already on screen.")
-        case .unanswered:
-            message = String(localized: "Allowed \(name) to reach \(destination), because nobody answered the question in time.")
-        }
-        appendLog(level: "warning", message: message, namesHistory: true)
+    /// Writes a line of the question queue to Recent activity. "Allowed <app>
+    /// to reach <host>" lines are marked as history (#295).
+    private func appendAlertLog(_ line: AlertLogLine) {
+        appendLog(level: line.level, message: line.message, namesHistory: line.namesHistory)
     }
 
     /// Alerts answered "allow" here without anyone deciding (#447).
@@ -832,47 +792,34 @@ final class AppState: ObservableObject {
         // retained observation is evidence that this app/destination pair is
         // known. Explicit rules have already been matched by the extension and
         // remain authoritative. If the cache is unavailable, stale, or
-        // malformed, this switch falls through to the existing ask behavior.
+        // malformed, this falls through to the existing ask behavior.
         //
         // It is now switchable, and every silent allow leaves a line behind, so
         // the mode can be checked rather than trusted (#130).
-        if mode == .alert,
-           !askAboutKnownContacts,
-           contactClassifier.decision(for: c) == .knownContact {
+        let knownContact = mode == .alert
+            && !askAboutKnownContacts
+            && contactClassifier.decision(for: c) == .knownContact
+        // Admitted on a copy, so a connection let through without touching the
+        // queue does not republish it to the alert window.
+        var queue = pendingAlerts
+        let (arrival, lines) = queue.admit(c, allowAsKnownContact: knownContact,
+                                           capacity: Self.maxPendingAlerts, reply: reply)
+        if arrival.changesQueue { pendingAlerts = queue }
+        switch arrival {
+        case .knownContact:
             knownContactsAllowedToday += 1
-            recordSilentAllow(c, because: .knownContact)
-            reply(true, false)
-            return
-        }
-        // One question per process and destination. Without this a single
-        // chatty process floods the queue with identical prompts.
-        let waitingIndex = pendingAlerts.firstIndex {
-            $0.connection.processPath == c.processPath
-                && $0.connection.remoteHost == c.remoteHost
-                && $0.connection.remoteIP == c.remoteIP
-                && $0.connection.remotePort == c.remotePort
-        }
-        if let waitingIndex {
-            // Not a new decision, so it is not a new question. It is still let
-            // through, so it is counted on the question it repeats: the dialog
-            // shows the count and closing the question logs it (#245).
-            pendingAlerts[waitingIndex].repeatsAllowed += 1
+        case .repeatOf:
             unansweredAlerts.note(c.id)
-            reply(true, false)
-            return
-        }
-        if pendingAlerts.count >= Self.maxPendingAlerts {
+        case .queueFull:
             overflowAllowedToday += 1
-            recordSilentAllow(c, because: .queueFull(Self.maxPendingAlerts))
             unansweredAlerts.note(c.id)
-            reply(true, false)
-            return
+        case .asked(let alert):
+            firstContactAskedToday += 1
+            registerPendingAlertWithHelper(alert)
+            scheduleAlertTimeout(alert.id)
         }
-        firstContactAskedToday += 1
-        let alert = PendingAlert(connection: c, reply: reply)
-        pendingAlerts.append(alert)
-        registerPendingAlertWithHelper(alert)
-        scheduleAlertTimeout(alert.id)
+        lines.forEach(appendAlertLog)
+        if arrival.letThroughNow { reply(true, false) }
     }
 
     /// When each question on screen stops being answerable (#225).
@@ -900,8 +847,7 @@ final class AppState: ObservableObject {
         // Nobody decided, so the flow is recorded as not filtered, like every
         // other connection this app lets through without an answer (#447).
         unansweredAlerts.note(alert.connection.id)
-        guard finishAlert(id: id, allow: PendingAlertRegistry.defaultDecision, remember: false) else { return }
-        recordSilentAllow(alert.connection, because: .unanswered)
+        closeAlert(id: id, because: .unanswered)
     }
 
     /// Publishes the alert this app is already showing to the helper's bounded
@@ -915,7 +861,7 @@ final class AppState: ObservableObject {
         guard let proxy = helper.remote else { return }
         guard proxy.registerPendingAlert != nil else {
             appendLog(level: "info",
-                      message: String(localized: "The running helper is too old to index pending alerts, so `freesnitch alerts` cannot see this one."))
+                      message: String(localized: "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one."))
             return
         }
         let now = Date()
@@ -936,7 +882,8 @@ final class AppState: ObservableObject {
     }
 
     /// The helper reports how a registered alert finished. Only an answer from
-    /// the command line, and the registry's own overflow, change anything here.
+    /// the command line, the registry's own overflow and its expiry change
+    /// anything here.
     private func applyPendingAlertResolution(id: UUID, payload: Data, message: String?) {
         if let message, !message.isEmpty {
             appendLog(level: "error", message: String(localized: "The helper refused to index a connection alert: \(message)"))
@@ -946,30 +893,26 @@ final class AppState: ObservableObject {
             appendLog(level: "error", message: String(localized: "The helper returned an unreadable pending alert resolution."))
             return
         }
-        switch resolution.kind {
-        case .answered:
-            // A remembered rule, if the answer asked for one, was already
-            // stored by the helper, which owns policy.
-            let allow = resolution.flowVerdict ?? PendingAlertRegistry.defaultDecision
-            guard finishAlert(id: id, allow: allow, remember: false) else { return }
-            appendLog(level: "info",
-                      message: allow
-                          ? String(localized: "A connection alert was answered from the command line: allow.")
-                          : String(localized: "A connection alert was answered from the command line: deny."))
-        case .overflow:
+        // A withdrawal was answered here, so it changes nothing.
+        guard let closing = AlertClosing(helperResolution: resolution) else { return }
+        switch closing {
+        case .unanswered:
+            // Nobody answered in time, from here or from the command line.
+            // Usually the app's own timeout has already closed it (#225).
+            expireUnansweredAlert(id: id)
+        case .registryOverflow:
             // The registry is full. Do not queue a question nobody can answer:
             // resume with the same fail-open default this view model already
             // uses when its own alert queue overflows.
             if let alert = pendingAlerts.first(where: { $0.id == id }) {
                 unansweredAlerts.note(alert.connection.id)
             }
-            finishAlert(id: id, allow: PendingAlertRegistry.defaultDecision, remember: false)
-        case .expired:
-            // Nobody answered in time, from here or from the command line.
-            // Usually the app's own timeout has already closed it (#225).
-            expireUnansweredAlert(id: id)
-        case .withdrawn:
-            // Answered here.
+            closeAlert(id: id, because: closing)
+        case .answeredFromCommandLine:
+            closeAlert(id: id, because: closing)
+        case .answeredHere:
+            // Never comes from the helper: an answer given in this app closed
+            // the question in resolveAlert already.
             break
         }
     }
@@ -988,17 +931,11 @@ final class AppState: ObservableObject {
     /// window or from a command line verdict that arrives at the same moment,
     /// finds nothing and does nothing.
     @discardableResult
-    private func finishAlert(id: UUID, allow: Bool, remember: Bool) -> Bool {
-        guard let index = pendingAlerts.firstIndex(where: { $0.id == id }) else { return false }
-        let alert = pendingAlerts.remove(at: index)
+    private func closeAlert(id: UUID, because closing: AlertClosing) -> Bool {
+        guard let closed = pendingAlerts.closeAlert(id: id, because: closing) else { return false }
         alertDeadlines.end(id)
-        alert.reply(allow, remember)
-        // The repeats it let through while it waited, as one line in the same
-        // log as the other silent allows: one per question rather than one per
-        // repeat, so a chatty app cannot flood the log (#245).
-        if alert.repeatsAllowed > 0 {
-            recordSilentAllow(alert.connection, because: .sameQuestionOnScreen(alert.repeatsAllowed))
-        }
+        closed.answer()
+        closed.logLines.forEach(appendAlertLog)
         return true
     }
 
@@ -1043,7 +980,7 @@ final class AppState: ObservableObject {
         scope: RememberScope = .thisHost,
         duration: RememberDuration = .forever
     ) {
-        guard finishAlert(id: alert.id, allow: allow, remember: remember) else { return }
+        guard closeAlert(id: alert.id, because: .answeredHere(allow: allow, remember: remember)) else { return }
         // Claim the registry entry too, so a command line answer arriving after
         // this one is told the app already answered instead of appearing to
         // decide a flow that is already decided.

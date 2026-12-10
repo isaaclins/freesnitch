@@ -263,6 +263,12 @@ extension Connection {
 
 public struct Profile: Identifiable, Codable, Hashable, Sendable {
     public static let alwaysName = "always"
+
+    /// A profile name as messages show it: in quotes, the way the store's
+    /// refusals name it (#633, #758), with «» in Russian.
+    public static func quoted(_ name: String) -> String {
+        String(localized: "“\(name)”", comment: "A profile name in quotes")
+    }
     public static let defaultName = "default"
 
     public var id: UUID

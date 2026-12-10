@@ -96,12 +96,15 @@ final class ProfileClient: ObservableObject {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return nil }
             guard !snapshot.profiles.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
-                return "A profile named \(trimmed) already exists."
+                return String(localized: "A profile named “\(trimmed)” already exists.")
             }
             snapshot.profiles.append(Profile(name: trimmed, mode: mode, icon: icon))
         case .updateProfile(let profile):
             guard let index = snapshot.profiles.firstIndex(where: { $0.id == profile.id }) else { return nil }
             let previousName = snapshot.profiles[index].name
+            if previousName == Profile.defaultName && profile.name != previousName {
+                return RuleStore.StoreError.cannotRenameDefaultProfile.localizedDescription
+            }
             snapshot.profiles[index] = profile
             if snapshot.activeProfile == previousName { snapshot.activeProfile = profile.name }
         case .deleteProfile(let name):

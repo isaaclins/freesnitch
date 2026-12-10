@@ -40,9 +40,12 @@ pass "the helper still reports lookups with the levels the delete forgets"
 notify_body="$(awk '/func notifyLog\(level:/{on=1} on{print} on&&/^    }$/{exit}' "$CLIENT")"
 grep -Eq 'namesHistory: *RecentActivityHistoryDelete\.namesHistory\(helperLevel: *level\)' <<<"$notify_body" \
   || fail "lines the helper forwards are not checked for lookups"
-silent_body="$(awk '/private func recordSilentAllow\(/{on=1} on{print} on&&/^    }$/{exit}' "$APPSTATE")"
-grep -Eq 'appendLog\(level: *"warning", *message: *message, *namesHistory: *true\)' <<<"$silent_body" \
+silent_body="$(awk '/func logLine\(for c: Connection\)/{on=1} on{print} on&&/^    }$/{exit}' "$ROOT/Sources/GUI/ViewModels/AlertQuestionQueue.swift")"
+grep -Eq 'AlertLogLine\(level: *"warning", *message: *message, *namesHistory: *true\)' <<<"$silent_body" \
   || fail "\"Allowed <app> to reach <host>\" lines are not removed with the history"
+alert_log_body="$(awk '/private func appendAlertLog\(/{on=1} on{print} on&&/^    }$/{exit}' "$APPSTATE")"
+grep -Eq 'appendLog\(level: *line\.level, *message: *line\.message, *namesHistory: *line\.namesHistory\)' <<<"$alert_log_body" \
+  || fail "the app drops the history mark of the alert queue's lines"
 pass "lookups and connections allowed without asking are marked as history"
 
 # The app applies the rule when the helper says the delete worked, and only

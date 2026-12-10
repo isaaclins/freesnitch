@@ -4511,7 +4511,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Изменение режима здесь меняет его для активного профиля «%@»."
+            "value" : "Изменение режима здесь меняет его для активного профиля %@."
           }
         }
       }
@@ -5107,16 +5107,6 @@
         }
       }
     },
-    "Could not import the rules: %@ Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось импортировать правила: %@ Выполните `%@` и повторите попытку."
-          }
-        }
-      }
-    },
     "Could not move the rule for %@" : {
       "localizations" : {
         "ru" : {
@@ -5153,16 +5143,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось прочитать этот файл"
-          }
-        }
-      }
-    },
-    "Could not read the authoritative rule snapshot: %@ Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось прочитать авторитетный снимок правил: %@ Выполните `%@` и повторите попытку."
           }
         }
       }
@@ -5333,16 +5313,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Создать профиль"
-          }
-        }
-      }
-    },
-    "Create the file with `freesnitch rules export` or the GUI export button." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Создайте файл командой `freesnitch rules export` или кнопкой экспорта в приложении."
           }
         }
       }
@@ -5565,16 +5535,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить всю историю Аналитики?"
-          }
-        }
-      }
-    },
-    "Delete the profile %@?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить профиль %@?"
           }
         }
       }
@@ -9406,36 +9366,6 @@
         }
       }
     },
-    "Only in %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Только в профиле «%@»"
-          }
-        }
-      }
-    },
-    "Only in %@, which is active" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Только в профиле «%@» (активен)"
-          }
-        }
-      }
-    },
-    "Only in %@, which is not active" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Только в профиле «%@» (не активен)"
-          }
-        }
-      }
-    },
     "Open It" : {
       "localizations" : {
         "ru" : {
@@ -10913,16 +10843,6 @@
         }
       }
     },
-    "Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выполните `%@`, затем повторите попытку."
-          }
-        }
-      }
-    },
     "Running on port %@" : {
       "localizations" : {
         "ru" : {
@@ -10979,16 +10899,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SMAppService не оставил пригодной записи о регистрации. Пока не выполняйте команду kickstart: снова запустите повторную проверку службы и сообщите состояние регистрации."
-          }
-        }
-      }
-    },
-    "SMAppService registered the helper, but it did not reconnect. Registration exists, so run `%@` in Terminal." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SMAppService зарегистрировал службу, но она не подключилась снова. Регистрация есть, поэтому выполните `%@` в Терминале."
           }
         }
       }
@@ -11869,6 +11779,16 @@
         }
       }
     },
+    "The default profile cannot be renamed." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль по умолчанию нельзя переименовать."
+          }
+        }
+      }
+    },
     "The download flag could not be removed from the copy." : {
       "localizations" : {
         "ru" : {
@@ -12071,16 +11991,6 @@
         }
       }
     },
-    "The helper did not answer the import within 30 seconds. The import may still have finished, so check the rule list before importing again. If nothing changed, the helper may be an older version. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Служба не ответила на импорт в течение 30 секунд. Импорт мог всё же завершиться, поэтому проверьте список правил перед повторным импортом. Если ничего не изменилось, возможно, служба устаревшей версии. Выполните `%@`, затем повторите попытку."
-          }
-        }
-      }
-    },
     "The helper did not answer the Insights query." : {
       "localizations" : {
         "ru" : {
@@ -12139,16 +12049,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "The helper did not return an authoritative rule snapshot within 5 seconds. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Служба не вернула достоверный снимок правил в течение 5 секунд. Выполните `%@`, затем повторите попытку."
           }
         }
       }
@@ -12243,16 +12143,6 @@
         }
       }
     },
-    "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeSnitch only restarts it. Run `%@` in Terminal if this keeps happening." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Служба включена, но не отвечает. Автоматическая замена отключена, так как отмена регистрации включённой службы может её удалить, поэтому FreeSnitch только перезапускает её. Если это повторяется, выполните `%@` в Терминале."
-          }
-        }
-      }
-    },
     "The helper is not connected." : {
       "localizations" : {
         "ru" : {
@@ -12289,26 +12179,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Службу нужно восстановить"
-          }
-        }
-      }
-    },
-    "The helper process is running v%@ while the installed app is v%@. Automatic replacement is disabled because unregistering an enabled helper can remove the service. Run `%@` in Terminal. This works while launchd still has the helper service registered." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Процесс службы работает в версии %1$@, а установленное приложение имеет версию %2$@. Автоматическая замена отключена, так как отмена регистрации включённой службы может её удалить. Выполните `%3$@` в Терминале. Это сработает, пока служба ещё зарегистрирована в launchd."
-          }
-        }
-      }
-    },
-    "The helper process is running v%@ while the installed app is v%@. FreeSnitch asked it to restart with `%@`; the registration is left untouched. If this message stays, run that command in Terminal." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Процесс службы работает в версии %1$@, а установленное приложение имеет версию %2$@. FreeSnitch запросил её перезапуск командой `%3$@`; регистрация не затронута. Если это сообщение не исчезает, выполните эту команду в Терминале."
           }
         }
       }
@@ -12553,26 +12423,6 @@
         }
       }
     },
-    "The helper returned an empty authoritative rule snapshot. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Служба вернула пустой достоверный снимок правил. Выполните `%@`, затем повторите попытку."
-          }
-        }
-      }
-    },
-    "The helper returned an invalid authoritative rule snapshot: %@ Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Служба вернула недействительный достоверный снимок правил: %1$@ Выполните `%2$@`, затем повторите попытку."
-          }
-        }
-      }
-    },
     "The helper returned an oversized Insights report: %lld bytes." : {
       "localizations" : {
         "ru" : {
@@ -12641,16 +12491,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Служба вернула нечитаемое решение по ожидающему запросу."
-          }
-        }
-      }
-    },
-    "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Служба не вернула правил, хотя в FreeSnitch они есть, поэтому ничего не экспортировано. Выполните `%@`, затем повторите попытку."
           }
         }
       }
@@ -12917,16 +12757,6 @@
         }
       }
     },
-    "The privileged helper is unavailable. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Привилегированная служба недоступна. Выполните `%@`, затем повторите попытку."
-          }
-        }
-      }
-    },
     "The privileged restart did not complete." : {
       "localizations" : {
         "ru" : {
@@ -12953,16 +12783,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Привилегированное удаление не завершено."
-          }
-        }
-      }
-    },
-    "the profile %@ no longer exists" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "профиль %@ больше не существует"
           }
         }
       }
@@ -13099,16 +12919,6 @@
         }
       }
     },
-    "The registered helper did not reconnect with the expected build. Run `%@` while launchd still has the service registered." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Зарегистрированная служба не подключилась снова с ожидаемой сборкой. Выполните `%@`, пока служба ещё зарегистрирована в launchd."
-          }
-        }
-      }
-    },
     "The removal could not be prepared." : {
       "localizations" : {
         "ru" : {
@@ -13239,82 +13049,12 @@
         }
       }
     },
-    "The running helper does not support atomic rule replacement. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба не поддерживает атомарную замену правил. Выполните `%@` и повторите попытку."
-          }
-        }
-      }
-    },
-    "The running helper does not support authoritative rule snapshots. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба не поддерживает эталонные снимки правил. Выполните `%@` и повторите попытку."
-          }
-        }
-      }
-    },
     "The running helper is not the installed build" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Запущенная служба не совпадает с установленной сборкой"
-          }
-        }
-      }
-    },
-    "The running helper is too old to answer Insights queries. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба слишком старая для запросов Аналитики. Выполните `%@` и повторите попытку."
-          }
-        }
-      }
-    },
-    "The running helper is too old to index pending alerts, so `freesnitch alerts` cannot see this one." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба слишком старая, чтобы учитывать ожидающие запросы, поэтому `freesnitch alerts` не увидит этот запрос."
-          }
-        }
-      }
-    },
-    "The running helper is too old to list blocklist entries. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба слишком старая, чтобы показать записи списка блокировки. Выполните `%@` и повторите попытку."
-          }
-        }
-      }
-    },
-    "The running helper is too old to manage IP feeds. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба слишком старая, чтобы управлять IP-источниками. Выполните `%@` и повторите попытку."
-          }
-        }
-      }
-    },
-    "The running helper is too old to manage profiles. Run `%@`, then retry." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запущенная служба слишком старая для управления профилями. Выполните `%@` и повторите попытку."
           }
         }
       }
@@ -14487,16 +14227,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Использовать «%@» здесь"
-          }
-        }
-      }
-    },
-    "Use %@ while %@ is the active profile." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Использовать «%1$@», пока активен профиль «%2$@»."
           }
         }
       }
@@ -16176,6 +15906,307 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "веб-контента из Safari и других приложений"
+          }
+        }
+      }
+    },
+    "Could not import the rules: %@ Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось импортировать правила: %@ Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "Could not read the authoritative rule snapshot: %@ Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать авторитетный снимок правил: %@ Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "Create the file with “freesnitch rules export” or the GUI export button." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создайте файл командой «freesnitch rules export» или кнопкой экспорта в приложении."
+          }
+        }
+      }
+    },
+    "Delete the profile “%@”?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить профиль «%@»?"
+          }
+        }
+      }
+    },
+    "Only in “%@”" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только в профиле «%@»"
+          }
+        }
+      }
+    },
+    "Only in “%@”, which is active" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только в профиле «%@» (активен)"
+          }
+        }
+      }
+    },
+    "Only in “%@”, which is not active" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только в профиле «%@» (не активен)"
+          }
+        }
+      }
+    },
+    "Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выполните «%@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "SMAppService registered the helper, but it did not reconnect. Registration exists, so run “%@” in Terminal." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SMAppService зарегистрировал службу, но она не подключилась снова. Регистрация есть, поэтому выполните «%@» в Терминале."
+          }
+        }
+      }
+    },
+    "The helper did not answer the import within 30 seconds. The import may still have finished, so check the rule list before importing again. If nothing changed, the helper may be an older version. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба не ответила на импорт в течение 30 секунд. Импорт мог всё же завершиться, поэтому проверьте список правил перед повторным импортом. Если ничего не изменилось, возможно, служба устаревшей версии. Выполните «%@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "The helper did not return an authoritative rule snapshot within 5 seconds. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба не вернула достоверный снимок правил в течение 5 секунд. Выполните «%@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeSnitch only restarts it. Run “%@” in Terminal if this keeps happening." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба включена, но не отвечает. Автоматическая замена отключена, так как отмена регистрации включённой службы может её удалить, поэтому FreeSnitch только перезапускает её. Если это повторяется, выполните «%@» в Терминале."
+          }
+        }
+      }
+    },
+    "The helper process is running v%@ while the installed app is v%@. Automatic replacement is disabled because unregistering an enabled helper can remove the service. Run “%@” in Terminal. This works while launchd still has the helper service registered." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Процесс службы работает в версии %1$@, а установленное приложение имеет версию %2$@. Автоматическая замена отключена, так как отмена регистрации включённой службы может её удалить. Выполните «%3$@» в Терминале. Это сработает, пока служба ещё зарегистрирована в launchd."
+          }
+        }
+      }
+    },
+    "The helper process is running v%@ while the installed app is v%@. FreeSnitch asked it to restart with “%@”; the registration is left untouched. If this message stays, run that command in Terminal." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Процесс службы работает в версии %1$@, а установленное приложение имеет версию %2$@. FreeSnitch запросил её перезапуск командой «%3$@»; регистрация не затронута. Если это сообщение не исчезает, выполните эту команду в Терминале."
+          }
+        }
+      }
+    },
+    "The helper returned an empty authoritative rule snapshot. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба вернула пустой достоверный снимок правил. Выполните «%@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "The helper returned an invalid authoritative rule snapshot: %@ Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба вернула недействительный достоверный снимок правил: %1$@ Выполните «%2$@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба не вернула правил, хотя в FreeSnitch они есть, поэтому ничего не экспортировано. Выполните «%@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "The privileged helper is unavailable. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Привилегированная служба недоступна. Выполните «%@», затем повторите попытку."
+          }
+        }
+      }
+    },
+    "the profile “%@” no longer exists" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "профиль «%@» больше не существует"
+          }
+        }
+      }
+    },
+    "The registered helper did not reconnect with the expected build. Run “%@” while launchd still has the service registered." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зарегистрированная служба не подключилась снова с ожидаемой сборкой. Выполните «%@», пока служба ещё зарегистрирована в launchd."
+          }
+        }
+      }
+    },
+    "The running helper does not support atomic rule replacement. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба не поддерживает атомарную замену правил. Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "The running helper does not support authoritative rule snapshots. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба не поддерживает эталонные снимки правил. Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "The running helper is too old to answer Insights queries. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба слишком старая для запросов Аналитики. Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба слишком старая, чтобы учитывать ожидающие запросы, поэтому «freesnitch alerts» не увидит этот запрос."
+          }
+        }
+      }
+    },
+    "The running helper is too old to list blocklist entries. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба слишком старая, чтобы показать записи списка блокировки. Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "The running helper is too old to manage IP feeds. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба слишком старая, чтобы управлять IP-источниками. Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "The running helper is too old to manage profiles. Run “%@”, then retry." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущенная служба слишком старая для управления профилями. Выполните «%@» и повторите попытку."
+          }
+        }
+      }
+    },
+    "Use “%@” while “%@” is the active profile." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать «%1$@», пока активен профиль «%2$@»."
+          }
+        }
+      }
+    },
+    "“%@”" : {
+      "comment" : "A profile name in quotes",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@»"
+          }
+        }
+      }
+    },
+    "Could not switch to %@. %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось переключиться на %1$@. %2$@"
           }
         }
       }
