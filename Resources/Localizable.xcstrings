@@ -16293,6 +16293,59 @@
           }
         }
       }
+    },
+    "%lld lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer them." : {
+      "comment" : "The number counts DNS lookups.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lookup went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer them."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запрос за последние 10 минут ушёл на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на него не ответил."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

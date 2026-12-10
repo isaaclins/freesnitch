@@ -1358,7 +1358,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private var systemDNSStatus: SystemDNSStatus {
         let state = systemDNS.state
         return SystemDNSStatus(enabled: systemDNSWanted, pointed: state.pointed,
-                               skipped: state.skipped, problem: state.problem)
+                               skipped: state.skipped, problem: state.problem,
+                               unencryptedRecently: dns.plainFallbacks.count())
     }
 
     func getDoHUpstream(reply: @escaping (String) -> Void) {
