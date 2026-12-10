@@ -32,13 +32,7 @@ final class MenubarController {
         // A popover takes its look from the menu bar, not from NSApp, so the
         // demo's pinned appearance has to be set on it too, or a dark
         // screenshot comes out with light-mode text on a dark panel (#814).
-        if DemoMode.isOn {
-            switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
-            case "dark": popover.appearance = NSAppearance(named: .darkAqua)
-            case "light": popover.appearance = NSAppearance(named: .aqua)
-            default: break
-            }
-        }
+        if let pinned = DemoMode.pinnedAppearance { popover.appearance = pinned }
         let popoverView = MenubarPopoverView(systemExtension: systemExtension,
                                               close: { [weak self] in self?.popover.performClose(nil) })
             .environmentObject(state)

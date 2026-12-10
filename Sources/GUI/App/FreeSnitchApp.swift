@@ -214,13 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             // "approve the helper" banner does not cover the screen under review.
             state.helperInstallState = .enabled
             state.helperConnected = true
-            // FREESNITCH_DEMO_APPEARANCE=dark|light pins the look for
-            // screenshots, whatever the reviewing Mac's own setting is.
-            switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
-            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-            case "light": NSApp.appearance = NSAppearance(named: .aqua)
-            default: break
-            }
+            // FREESNITCH_DEMO_APPEARANCE pins the look for screenshots.
+            if let pinned = DemoMode.pinnedAppearance { NSApp.appearance = pinned }
             state.monitorSourceFailures = DemoMode.monitorSourceFailures
             state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
             state.dnsProxyLostListeners = DemoMode.dnsListenerLost
@@ -270,11 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         if DemoMode.isOn {
             // Light and dark screenshots without switching the whole Mac.
-            switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
-            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-            case "light": NSApp.appearance = NSAppearance(named: .aqua)
-            default: break
-            }
+            if let pinned = DemoMode.pinnedAppearance { NSApp.appearance = pinned }
             seedDemoState()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] {
@@ -505,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             Rule(remoteHost: "*.doubleclick.net", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Ad/tracker", hitCount: 3771),
             Rule(remoteHost: "*.facebook.com", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Tracker", hitCount: 845),
             Rule(processBundleId: "com.apple.podcasts", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Podcasts.app", processName: "Podcasts", remoteHost: "podcasts.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-40), hitCount: 1204),
-            Rule(processBundleId: "com.apple.weather", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Weather.app", processName: "Weather", remoteHost: "weatherkit.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", temporary: true, expiresAt: now.addingTimeInterval(3600), hitCount: 12),
+            Rule(processBundleId: "com.apple.weather", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Weather.app", processName: "Weather", remoteHost: "*.weather.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", temporary: true, expiresAt: now.addingTimeInterval(3600), hitCount: 12),
             Rule(processBundleId: "com.apple.Safari", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/Applications/Safari.app", processName: "Safari", remoteHost: "github.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-300), hitCount: 640),
             Rule(processBundleId: "com.apple.mail", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Mail.app", processName: "Mail", remoteHost: "*.mail.me.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 2210),
             Rule(processBundleId: "com.apple.mail", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Mail.app", processName: "Mail", remoteHost: "outlook.office365.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 388),

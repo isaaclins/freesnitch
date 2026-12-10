@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// `FREESNITCH_DEMO=1`: the app shows sample data for screenshots and review.
 ///
@@ -21,6 +21,17 @@ enum DemoMode {
     #endif
 
     static let isOn = buildHasDemo && ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
+
+    /// `FREESNITCH_DEMO_APPEARANCE=dark|light` pins the look for screenshots,
+    /// whatever the reviewing Mac's own setting is. Nil: follow the Mac.
+    static var pinnedAppearance: NSAppearance? {
+        guard isOn else { return nil }
+        switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
+        case "dark": return NSAppearance(named: .darkAqua)
+        case "light": return NSAppearance(named: .aqua)
+        default: return nil
+        }
+    }
 
     /// `FREESNITCH_DEMO_VPN=1`: a sample Tailscale connection that handles
     /// DNS, for reviewing what the app says about VPNs (#424). Without it a
