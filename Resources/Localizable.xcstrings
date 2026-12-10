@@ -3397,16 +3397,6 @@
         }
       }
     },
-    "An app" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приложение"
-          }
-        }
-      }
-    },
     "An older FreeSnitch is already in Applications" : {
       "localizations" : {
         "ru" : {
@@ -14469,6 +14459,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "адрес назначения"
+          }
+        }
+      }
+    },
+    "an app" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приложение"
           }
         }
       }
