@@ -16293,6 +16293,59 @@
           }
         }
       }
+    },
+    "%lld lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server could not be reached." : {
+      "comment" : "The number counts DNS lookups.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lookup went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server could not be reached."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server could not be reached."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запрос за последние 10 минут ушёл на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS был недоступен."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS был недоступен."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS был недоступен."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS был недоступен."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

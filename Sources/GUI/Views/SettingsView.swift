@@ -423,6 +423,14 @@ struct SettingsView: View {
                     .font(.caption).foregroundColor(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let unencrypted = systemDNS.unencryptedRecently, unencrypted > 0 {
+                // The caption says this can happen; this says it did (#806).
+                Label(String(localized: "\(unencrypted) lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server could not be reached.",
+                             comment: "The number counts DNS lookups."),
+                      systemImage: "lock.open.fill")
+                    .font(.caption).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
