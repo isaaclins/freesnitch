@@ -294,6 +294,9 @@ struct Verify {
             sw.point()
             checks.expect(!sw.state.pointed && backups.stored == nil && settings.manual("eth") == ["9.9.9.9"],
                           "nothing is left pointed and nothing is left saved")
+            checks.expect(sw.state.problem?.contains("could not be set") == true, "and the reason stays shown")
+            sw.restore(reason: "the setting was turned off")
+            checks.expect(sw.state.problem == nil, "turning the switch off clears a warning that no longer applies")
         }
 
         print("7. enforcement ordering")

@@ -188,9 +188,12 @@ final class SystemDNSSwitch: @unchecked Sendable {
         var changes: [String: [String]?] = [:]
         for service in targets { changes[service.id] = Self.proxyServers }
         do { try settings.setManualServers(changes) } catch {
-            problem = "This Mac's DNS servers could not be set: \(error.localizedDescription)"
             PSLog.error(PSLog.dns, "system dns: could not point the network services at the proxy: \(error: error)")
-            _ = restoreLocked(reason: "setting the proxy failed")
+            // The undo clears the warning when it works, so the reason is set
+            // after it. An undo that fails keeps its own, more urgent one.
+            if restoreLocked(reason: "setting the proxy failed") {
+                problem = "This Mac's DNS servers could not be set: \(error.localizedDescription)"
+            }
             return
         }
         pointed = true
@@ -222,7 +225,10 @@ final class SystemDNSSwitch: @unchecked Sendable {
         let backup: SystemDNSBackup
         do {
             guard let saved = try backups.load() else {
+                // Nothing pointed at the proxy, so no earlier warning about
+                // it still applies.
                 restorePending = false
+                problem = nil
                 stopWatchdogLocked()
                 return true
             }
