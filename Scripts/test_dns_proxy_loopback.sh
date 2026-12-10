@@ -18,6 +18,8 @@
 #     DNSProxy started on a squatted high port, never on port 53,
 #   - each failure is recorded with its transport, address and reason, and
 #     the helper status names which transport failed (issue #265),
+#   - once a port conflict is released, the same proxy brings all four
+#     listeners back and accepts TCP on ::1,
 #   - overlapping start() and stop() calls from many queues at once end with
 #     exactly one set of listeners: after concurrent starts the proxy runs and
 #     answers, and after the final stop every 127.0.0.1 and ::1 port is free
@@ -43,6 +45,42 @@ struct Checks {
     var failures = 0
     mutating func expect(_ ok: Bool, _ message: String) {
         if ok { print("  ok   \(message)") } else { print("  FAIL \(message)"); failures += 1 }
+    }
+}
+
+/// Records the first readiness or failure for each listener in one start.
+final class ListenerOutcomes {
+    struct Endpoint: Hashable {
+        let transport: String
+        let address: String
+    }
+
+    private let expected = Set(DNSProxy.loopbackHosts.flatMap { host in
+        ["udp", "tcp"].map { Endpoint(transport: $0, address: "\(host)") }
+    })
+    private let condition = NSCondition()
+    private var outcomes: [Endpoint: Bool] = [:]
+
+    func record(transport: String, address: String, ready: Bool) {
+        let endpoint = Endpoint(transport: transport, address: address)
+        condition.lock(); defer { condition.unlock() }
+        guard expected.contains(endpoint), outcomes[endpoint] == nil else { return }
+        outcomes[endpoint] = ready
+        if outcomes.count == expected.count { condition.signal() }
+    }
+
+    func waitForAll() -> [Endpoint: Bool]? {
+        let deadline = Date().addingTimeInterval(5)
+        condition.lock(); defer { condition.unlock() }
+        while outcomes.count < expected.count {
+            if !condition.wait(until: deadline), outcomes.count < expected.count { return nil }
+        }
+        return outcomes
+    }
+
+    func reset() {
+        condition.lock(); defer { condition.unlock() }
+        outcomes.removeAll()
     }
 }
 
@@ -405,11 +443,21 @@ struct Main {
                 checks.expect(false, "could not squat \(proto) \(host):\(takenPort)"); continue
             }
             let proxy = DNSProxy()
+            let listenerOutcomes = ListenerOutcomes()
+            proxy.onListenerState = { transport, address, failure in
+                listenerOutcomes.record(transport: transport, address: address, ready: failure == nil)
+            }
             do { try proxy.start(port: takenPort.rawValue) } catch {
                 checks.expect(false, "start on a taken \(proto) \(host) port threw: \(error)")
                 squatter.cancel(); continue
             }
-            checks.expect(settles(proxy, to: false, within: 5),
+            // Wait for the usable sibling listeners to bind too. Restarting
+            // before they bind can miss a race with their cancellation.
+            guard listenerOutcomes.waitForAll() != nil else {
+                checks.expect(false, "all four listeners reported readiness or failure on the taken \(proto) port")
+                _ = release(squatter); proxy.stop(); continue
+            }
+            checks.expect(!proxy.running,
                           "a proxy whose \(proto) port on \(host) is taken stops reporting itself running")
             // #265: the status names the transport that failed, and only it.
             let failed = proxy.failedListeners
@@ -423,11 +471,18 @@ struct Main {
             guard release(squatter) else {
                 checks.expect(false, "the \(proto) squatter never let go of \(takenPort)"); proxy.stop(); continue
             }
+            listenerOutcomes.reset()
             do {
                 try proxy.start(port: takenPort.rawValue)
-                checks.expect(proxy.running && !settles(proxy, to: false, within: 1),
+                let outcomes = listenerOutcomes.waitForAll()
+                checks.expect(outcomes?.values.allSatisfy { $0 } == true,
+                              "all four distinct listeners reported ready after the \(proto) conflict")
+                checks.expect(proxy.running,
                               "starting again on the freed \(proto) port keeps the proxy running")
-                checks.expect(proxy.failedListeners.isEmpty, "a clean start clears the recorded failures")
+                let restartFailures = proxy.failedListeners
+                checks.expect(restartFailures.isEmpty, "all listeners restart after the \(proto) conflict (\(restartFailures))")
+                checks.expect(tcpConnects(DNSProxy.loopbackHosts[1], takenPort),
+                              "TCP on ::1 accepts connections after the \(proto) conflict")
             } catch { checks.expect(false, "restart on the freed port threw: \(error)") }
             proxy.stop()
             checks.expect(!proxy.running, "stop clears running")
