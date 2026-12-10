@@ -658,7 +658,7 @@ final class AppState: ObservableObject {
     var modeOwnerDescription: String? {
         let name = activeProfile
         guard name != Profile.defaultName else { return nil }
-        return String(localized: "Changing the mode here changes it for the \(name) profile, which is active.")
+        return String(localized: "Changing the mode here changes it for the \(Profile.quoted(name)) profile, which is active.")
     }
 
     /// Takes the mode from the helper's status, which is the active profile's
@@ -827,7 +827,7 @@ final class AppState: ObservableObject {
         guard let proxy = helper.remote else { return }
         guard proxy.registerPendingAlert != nil else {
             appendLog(level: "info",
-                      message: String(localized: "The running helper is too old to index pending alerts, so `freesnitch alerts` cannot see this one."))
+                      message: String(localized: "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one."))
             return
         }
         let now = Date()

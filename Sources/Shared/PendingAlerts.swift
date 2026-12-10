@@ -511,7 +511,7 @@ public enum PendingAlertRuleFactory {
         let action: RuleAction = answer.allow ? .allow : .deny
         let expiresAt = answer.remember.expiration(from: now)
         let temporary = expiresAt != nil
-        let notes = "Created from `freesnitch alerts answer`"
+        let notes = "Created from “freesnitch alerts answer”"
 
         switch scope {
         case .process:

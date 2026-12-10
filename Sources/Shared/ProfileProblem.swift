@@ -65,7 +65,7 @@ public enum ProfileProblem: Codable, Hashable, Sendable {
         case .unrecognisedGatewayMAC:
             return String(localized: "the gateway's hardware address is not in a recognised form")
         case .profileNotFound(let name):
-            return String(localized: "the profile \(name) no longer exists")
+            return String(localized: "the profile “\(name)” no longer exists")
         case .databaseBusy:
             return String(localized: "the rule database is busy")
         case .databaseError(let detail):

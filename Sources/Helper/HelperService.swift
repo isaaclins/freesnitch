@@ -277,7 +277,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             _ = self?.broadcast { client in
                 if let pending {
                     let target = pending.profileName.isEmpty
-                        ? "this network's profile" : "the profile \(pending.profileName)"
+                        ? "this network's profile" : "the profile “\(pending.profileName)”"
                     client.notifyLog(
                         level: "error",
                         message: "Could not switch to \(target) on this network: "
@@ -919,7 +919,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     // address must never reach the store, whatever the caller did.
     private func rejectionReason(for rule: Rule) -> String? {
         if let reason = RuleAddressValidator.rejectionReason(forRemoteIP: rule.remoteIP) {
-            return "rule \(rule.id.uuidString) has an invalid remote IP `\(rule.remoteIP ?? "")`: \(reason). \(RuleAddressValidator.remediation)"
+            return "rule \(rule.id.uuidString) has an invalid remote IP “\(rule.remoteIP ?? "")”: \(reason). \(RuleAddressValidator.remediation)"
         }
         if let reason = rule.nameOnlyRejectionReason {
             return "Refused: \(reason)."
@@ -1311,7 +1311,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     func setDoHUpstream(url: String, reply: @escaping (Bool, String?) -> Void) {
         if let reason = DoHUpstreamValidator.rejectionReason(for: url) {
-            reply(false, "Invalid DoH upstream `\(url)`: \(reason). \(DoHUpstreamValidator.remediation)")
+            reply(false, "Invalid DoH upstream “\(url)”: \(reason). \(DoHUpstreamValidator.remediation)")
             return
         }
         do {
@@ -1319,7 +1319,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dns.dohURL = url
             reply(true, nil)
         } catch {
-            reply(false, "Could not save DoH upstream `\(url)`: \(error.localizedDescription)")
+            reply(false, "Could not save DoH upstream “\(url)”: \(error.localizedDescription)")
         }
     }
 
