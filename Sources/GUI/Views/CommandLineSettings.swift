@@ -34,8 +34,8 @@ struct CommandLineSettingsView: View {
             return String(localized: "Remove Command takes its link away too.")
         }
         return canInstall
-            ? String(localized: "Install Command replaces it with `freefirewall`.")
-            : String(localized: "Type `freefirewall` instead.")
+            ? String(localized: "Install Command replaces it with “freefirewall”.")
+            : String(localized: "Type “freefirewall” instead.")
     }
 
     var body: some View {
@@ -59,7 +59,7 @@ struct CommandLineSettingsView: View {
                     .font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if hasLegacyLink {
-                    Text(LocalizedStringKey(String(localized: "The `freesnitch` command from before the rename no longer works. \(legacyLinkAdvice)")))
+                    Text(String(localized: "The “freesnitch” command from before the rename no longer works. \(legacyLinkAdvice)"))
                         .font(.caption).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

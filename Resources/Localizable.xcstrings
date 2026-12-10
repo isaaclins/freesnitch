@@ -16304,36 +16304,6 @@
         }
       }
     },
-    "Install Command replaces it with `freefirewall`." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«Установить команду» заменит её на `freefirewall`."
-          }
-        }
-      }
-    },
-    "Type `freefirewall` instead." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вместо неё вводите `freefirewall`."
-          }
-        }
-      }
-    },
-    "The `freesnitch` command from before the rename no longer works. %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Команда `freesnitch`, оставшаяся с прежнего названия, больше не работает. %@"
-          }
-        }
-      }
-    },
     "an app" : {
       "localizations" : {
         "ru" : {
@@ -16393,6 +16363,36 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Install Command replaces it with “freefirewall”." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Установить команду» заменит её на «freefirewall»."
+          }
+        }
+      }
+    },
+    "Type “freefirewall” instead." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вместо неё вводите «freefirewall»."
+          }
+        }
+      }
+    },
+    "The “freesnitch” command from before the rename no longer works. %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Команда «freesnitch», оставшаяся с прежнего названия, больше не работает. %@"
           }
         }
       }
