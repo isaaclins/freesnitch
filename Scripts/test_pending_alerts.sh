@@ -912,7 +912,7 @@ struct AlertQueueHarness {
         // A connection with no name or host still leaves a readable line.
         do {
             let line = AlertSilentAllow.unanswered.logLine(for: connection("", host: "", ip: ""))
-            check(line.message == "Allowed An app to reach a destination, because nobody answered the question in time.",
+            check(line.message == "Allowed an app to reach a destination, because nobody answered the question in time.",
                   "a line for a nameless connection still names the app and destination with a fallback")
         }
 
