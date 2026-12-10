@@ -14,7 +14,7 @@ private final class CheckForUpdatesViewModel: ObservableObject {
 
 /// Updates where a Mac user looks for them: next to the version number.
 ///
-/// The only way to check was the app menu, and whether FreeSnitch checked on
+/// The only way to check was the app menu, and whether FreeFirewall checked on
 /// its own was not stated anywhere, on an app whose own helper breaks on an
 /// in-place update (#139).
 @MainActor

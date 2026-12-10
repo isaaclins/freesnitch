@@ -4,7 +4,7 @@ import Foundation
 /// private unless marked otherwise (#264).
 ///
 /// The unified log shows a private value as `<private>` unless the user turns
-/// on private data for FreeSnitch's subsystem (for example with a logging
+/// on private data for FreeFirewall's subsystem (for example with a logging
 /// profile). Host names, paths, addresses, resolver URLs, list names and error
 /// descriptions therefore stay out of shared diagnostics by default, while the
 /// fixed wording still says what failed.
@@ -63,7 +63,7 @@ public struct PSLogMessage: ExpressibleByStringInterpolation {
         }
 
         /// For values that carry no user data: counts, process ids, versions,
-        /// states, flags, fixed names chosen by FreeSnitch.
+        /// states, flags, fixed names chosen by FreeFirewall.
         public mutating func appendInterpolation<T>(public value: T) {
             texts[texts.count - 1] += String(describing: value)
         }

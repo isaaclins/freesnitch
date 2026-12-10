@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-UNINSTALL="$ROOT/Scripts/uninstall_freesnitch.sh"
+UNINSTALL="$ROOT/Scripts/uninstall_freefirewall.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-uninstall-safety.XXXXXX")"
 trap '[[ -n "${FREESNITCH_KEEP_WORK:-}" ]] || rm -rf "$WORK"' EXIT
 
@@ -36,12 +36,12 @@ make_fake_root() {
   local name="$1"
   local root="$WORK/$name/root"
   local stubs="$WORK/$name/stubs"
-  mkdir -p "$root/Applications/FreeSnitch.app/Contents/Library/LaunchDaemons"
-  mkdir -p "$root/Applications/FreeSnitch.app/Contents/Helpers"
+  mkdir -p "$root/Applications/FreeFirewall.app/Contents/Library/LaunchDaemons"
+  mkdir -p "$root/Applications/FreeFirewall.app/Contents/Helpers"
   mkdir -p "$root/Library/Application Support/FreeSnitch/Insights"
   mkdir -p "$root/etc/pf.anchors"
-  : >"$root/Applications/FreeSnitch.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist"
-  : >"$root/Applications/FreeSnitch.app/Contents/Helpers/freesnitch-helper"
+  : >"$root/Applications/FreeFirewall.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist"
+  : >"$root/Applications/FreeFirewall.app/Contents/Helpers/freesnitch-helper"
   : >"$root/Library/Application Support/FreeSnitch/Insights/insights.sqlite"
   printf 'fake policy database\n' >"$root/Library/Application Support/FreeSnitch/freesnitch.sqlite"
   # What SQLite leaves beside it when the helper stopped mid-write (#237): the
@@ -125,8 +125,8 @@ case "${1:-}" in
     ;;
   print)
     if [[ "${FAKE_HELPER_RUNNING:-0}" == "1" ]]; then
-      printf 'system/io.isaaclins.freesnitch.helper = {\n\tactive count = 1\n\tprogram = %s/Applications/FreeSnitch.app/Contents/Helpers/freesnitch-helper\n}\n' \
-        "$FREESNITCH_UNINSTALL_TEST_ROOT"
+      printf 'system/io.isaaclins.freesnitch.helper = {\n\tactive count = 1\n\tprogram = %s/Applications/%s/Contents/Helpers/freesnitch-helper\n}\n' \
+        "$FREESNITCH_UNINSTALL_TEST_ROOT" "${FAKE_HELPER_APP:-FreeFirewall.app}"
       exit 0
     fi
     printf 'Could not find service "io.isaaclins.freesnitch.helper" in domain for system\n' >&2
@@ -231,7 +231,7 @@ test_refuses_unexpected_path() {
   set +e
   output="$(FREESNITCH_UNINSTALL_TEST_ROOT="$root" bash -c '
     source "$1"
-    assert_exact_path "Applications/FreeSnitch.app"
+    assert_exact_path "Applications/FreeFirewall.app"
   ' _ "$UNINSTALL" 2>&1)"
   status=$?
   set -e
@@ -275,7 +275,7 @@ test_asks_for_root_first() {
   expect_absent "$log" "pfctl" "pf was touched although sudo was refused"
   chmod 700 "$root/Library/Application Support/FreeSnitch"
   [[ -f "$db" ]] || fail "the database was removed although sudo was refused"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app was removed although sudo was refused"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "the app was removed although sudo was refused"
 
   # Already root: no second hand-off.
   FAKE_SUDO=1 FAKE_EUID=0 FAKE_EXT_PRESENT=0 run_uninstall needs-root --yes --remove-database
@@ -298,8 +298,8 @@ test_refuses_while_helper_runs() {
 
   (( status != 0 )) || fail "the app was removed while the helper was still running from the bundle"
   expect_contains "$output" "still running from" "live-helper guard message"
-  expect_absent "$output" "Removed $root/Applications/FreeSnitch.app" "the app must not be removed under a live helper"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app bundle was removed under a live helper"
+  expect_absent "$output" "Removed $root/Applications/FreeFirewall.app" "the app must not be removed under a live helper"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "the app bundle was removed under a live helper"
   [[ -d "$root/Library/Application Support/FreeSnitch/Insights" ]] || fail "Insights was removed under a live helper"
 }
 
@@ -321,7 +321,7 @@ test_sip_refusal_is_honest() {
   expect_contains "$output" "still holds a record" "registered-extension guard message"
   expect_absent "$output" "Requested deactivation" "no deactivation may be claimed"
   expect_absent "$output" "Removed " "nothing may be removed while the extension is registered"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app was removed with the extension still registered"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "the app was removed with the extension still registered"
 
   # SIP reported off, but the tool still answers with the SIP refusal. The
   # answer, not the csrutil reading, decides what is claimed.
@@ -333,10 +333,10 @@ test_sip_refusal_is_honest() {
   (( status != 0 )) || fail "the uninstall continued after a systemextensionsctl SIP refusal"
   expect_contains "$output" "Nothing was deactivated" "honest report of the tool refusal"
   expect_absent "$output" "Removed " "nothing may be removed after a refused deactivation"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app was removed after a refused deactivation"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "the app was removed after a refused deactivation"
 }
 
-# An extension FreeSnitch already removed stays listed as "terminated waiting
+# An extension FreeFirewall already removed stays listed as "terminated waiting
 # to uninstall on reboot" until the next restart. It no longer runs, so it must
 # not hold the uninstall up; a listing that fails still must (#391).
 test_stopped_extension_record() {
@@ -345,7 +345,7 @@ test_stopped_extension_record() {
   run_uninstall stopped-record --yes
   unset FAKE_EXT_STOPPED
   (( RUN_STATUS == 0 )) || fail "a stopped extension record held the uninstall up: $RUN_OUTPUT"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] && fail "the app was kept although the extension no longer runs"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] && fail "the app was kept although the extension no longer runs"
 
   root="$(make_fake_root disabled-record)"
   export FAKE_EXT_DISABLED=1
@@ -358,7 +358,7 @@ test_stopped_extension_record() {
   run_uninstall validating --yes
   unset FAKE_EXT_VALIDATING
   (( RUN_STATUS != 0 )) || fail "the uninstall went on while the extension was in another state"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app was removed while the extension was in another state"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "the app was removed while the extension was in another state"
 
   unset FAKE_SIP FAKE_HELPER_RUNNING
 }
@@ -374,7 +374,7 @@ expect_unknown_state_stops() {
   expect_absent "$RUN_OUTPUT" "still holds a record" "$name: an unknown state must not be reported as a record"
   expect_absent "$RUN_OUTPUT" "is not running any more" "$name: an unknown state must not be reported as gone"
   expect_absent "$RUN_OUTPUT" "Removed " "$name: nothing may be removed"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "$name: the app was removed"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "$name: the app was removed"
   [[ -d "$root/Library/Application Support/FreeSnitch/Insights" ]] || fail "$name: Insights was removed"
   grep -q '^pfctl ' "$WORK/$name/stub.log" && fail "$name: pf was flushed before the extension state was known"
   grep -q 'block drop' "$root/etc/pf.anchors/puresnitch" || fail "$name: the anchor file was changed"
@@ -431,7 +431,7 @@ test_flushes_only_named_anchor() {
   output="$RUN_OUTPUT"
   status=$RUN_STATUS
   (( status == 0 )) || fail "a clean uninstall failed: $output"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] && fail "the app bundle was not removed on the clean path"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] && fail "the app bundle was not removed on the clean path"
   [[ -d "$root/Library/Application Support/FreeSnitch/Insights" ]] && fail "Insights was not removed on the clean path"
   [[ -f "$root/Library/Application Support/FreeSnitch/freesnitch.sqlite" ]] || fail "the policy database was deleted without --remove-database"
   expect_contains "$output" "Kept $root/Library/Application Support/FreeSnitch/freesnitch.sqlite" "kept-database message"
@@ -492,7 +492,7 @@ test_flushes_only_named_anchor() {
 test_refuses_symlinked_anchor() {
   local root; root="$(make_fake_root symlinked-anchor)"
   local target="$WORK/symlinked-anchor/elsewhere"
-  printf 'not FreeSnitch\n' >"$target"
+  printf 'not FreeFirewall\n' >"$target"
   rm "$root/etc/pf.anchors/puresnitch"
   ln -s "$target" "$root/etc/pf.anchors/puresnitch"
 
@@ -500,30 +500,66 @@ test_refuses_symlinked_anchor() {
   run_uninstall symlinked-anchor --yes
   unset FAKE_SIP FAKE_EXT_PRESENT FAKE_HELPER_RUNNING
   (( RUN_STATUS != 0 )) || fail "the uninstall wrote through a symlinked anchor file"
-  [[ "$(cat "$target")" == "not FreeSnitch" ]] || fail "the symlink target was overwritten"
-  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app was removed although the anchor could not be emptied"
+  [[ "$(cat "$target")" == "not FreeFirewall" ]] || fail "the symlink target was overwritten"
+  [[ -d "$root/Applications/FreeFirewall.app" ]] || fail "the app was removed although the anchor could not be emptied"
 }
 
-# --- 4c. the command link goes only when it is FreeSnitch's (#423) ----------
+# --- 4c. the command link goes only when it is FreeFirewall's (#423) ----------
 
 test_command_link() {
   local root; root="$(make_fake_root command-link)"
   mkdir -p "$root/usr/local/bin"
-  ln -s /Applications/FreeSnitch.app/Contents/Helpers/freesnitch "$root/usr/local/bin/freesnitch"
+  ln -s /Applications/FreeFirewall.app/Contents/Helpers/freefirewall "$root/usr/local/bin/freefirewall"
   export FAKE_SIP=enabled FAKE_EXT_PRESENT=0 FAKE_HELPER_RUNNING=0
   run_uninstall command-link --yes
   (( RUN_STATUS == 0 )) || fail "the uninstall with a command link failed: $RUN_OUTPUT"
-  [[ -L "$root/usr/local/bin/freesnitch" ]] && fail "the uninstall left FreeSnitch's command link"
-  expect_contains "$RUN_OUTPUT" "Removed $root/usr/local/bin/freesnitch" "command link removal message"
+  [[ -L "$root/usr/local/bin/freefirewall" ]] && fail "the uninstall left FreeFirewall's command link"
+  expect_contains "$RUN_OUTPUT" "Removed $root/usr/local/bin/freefirewall" "command link removal message"
 
   local root2; root2="$(make_fake_root someone-elses-command)"
   mkdir -p "$root2/usr/local/bin"
-  printf '#!/bin/sh\necho mine\n' >"$root2/usr/local/bin/freesnitch"
+  printf '#!/bin/sh\necho mine\n' >"$root2/usr/local/bin/freefirewall"
   run_uninstall someone-elses-command --yes
   unset FAKE_SIP FAKE_EXT_PRESENT FAKE_HELPER_RUNNING
-  (( RUN_STATUS == 0 )) || fail "the uninstall next to a user's freesnitch file failed: $RUN_OUTPUT"
-  [[ -f "$root2/usr/local/bin/freesnitch" ]] || fail "the uninstall deleted a freesnitch file it did not make"
-  expect_contains "$RUN_OUTPUT" "Left $root2/usr/local/bin/freesnitch alone" "kept user file message"
+  (( RUN_STATUS == 0 )) || fail "the uninstall next to a user's freefirewall file failed: $RUN_OUTPUT"
+  [[ -f "$root2/usr/local/bin/freefirewall" ]] || fail "the uninstall deleted a freefirewall file it did not make"
+  expect_contains "$RUN_OUTPUT" "Left $root2/usr/local/bin/freefirewall alone" "kept user file message"
+}
+
+# --- 4c2. an install from before the rename (#812) ---------------------------
+# A copy that could not rename itself is still FreeSnitch.app, and the
+# command link from then points into it. Both are FreeFirewall's and go; a
+# helper still running from FreeSnitch.app stops the removal like any other.
+
+test_old_name() {
+  local root; root="$(make_fake_root old-name)"
+  mv "$root/Applications/FreeFirewall.app" "$root/Applications/FreeSnitch.app"
+  mkdir -p "$root/usr/local/bin"
+  ln -s /Applications/FreeSnitch.app/Contents/Helpers/freesnitch "$root/usr/local/bin/freesnitch"
+  export FAKE_SIP=enabled FAKE_EXT_PRESENT=0 FAKE_HELPER_RUNNING=0
+  run_uninstall old-name --yes
+  (( RUN_STATUS == 0 )) || fail "the uninstall of a copy still called FreeSnitch.app failed: $RUN_OUTPUT"
+  [[ -d "$root/Applications/FreeSnitch.app" ]] && fail "the uninstall left FreeSnitch.app"
+  [[ -L "$root/usr/local/bin/freesnitch" ]] && fail "the uninstall left the freesnitch command link"
+  expect_contains "$RUN_OUTPUT" "Removed $root/usr/local/bin/freesnitch" "old command link removal message"
+  grep -Fq "launchctl bootout system $root/Applications/FreeSnitch.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist" "$WORK/old-name/stub.log" \
+    || fail "the helper was not stopped through FreeSnitch.app's plist"
+
+  local root2; root2="$(make_fake_root old-name-helper-running)"
+  mv "$root2/Applications/FreeFirewall.app" "$root2/Applications/FreeSnitch.app"
+  export FAKE_HELPER_RUNNING=1 FAKE_HELPER_APP=FreeSnitch.app
+  run_uninstall old-name-helper-running --yes
+  unset FAKE_SIP FAKE_EXT_PRESENT FAKE_HELPER_RUNNING FAKE_HELPER_APP
+  (( RUN_STATUS != 0 )) || fail "the uninstall removed FreeSnitch.app under a live helper"
+  [[ -d "$root2/Applications/FreeSnitch.app" ]] || fail "FreeSnitch.app was removed under a live helper"
+
+  local root3; root3="$(make_fake_root someone-elses-freesnitch)"
+  mkdir -p "$root3/usr/local/bin"
+  ln -s /somewhere/else "$root3/usr/local/bin/freesnitch"
+  export FAKE_SIP=enabled FAKE_EXT_PRESENT=0 FAKE_HELPER_RUNNING=0
+  run_uninstall someone-elses-freesnitch --yes
+  unset FAKE_SIP FAKE_EXT_PRESENT FAKE_HELPER_RUNNING
+  [[ -L "$root3/usr/local/bin/freesnitch" ]] || fail "the uninstall removed a freesnitch link it did not make"
 }
 
 # --- 4d. a symlinked database companion is refused before anything goes ----
@@ -531,14 +567,14 @@ test_command_link() {
 test_refuses_symlinked_database_companion() {
   local root; root="$(make_fake_root symlinked-wal)"
   local target="$WORK/symlinked-wal/elsewhere"
-  printf 'not FreeSnitch\n' >"$target"
+  printf 'not FreeFirewall\n' >"$target"
   rm -f "$root/Library/Application Support/FreeSnitch/freesnitch.sqlite-wal"
   ln -s "$target" "$root/Library/Application Support/FreeSnitch/freesnitch.sqlite-wal"
   export FAKE_SIP=enabled FAKE_EXT_PRESENT=0 FAKE_HELPER_RUNNING=0
   run_uninstall symlinked-wal --yes --remove-database
   unset FAKE_SIP FAKE_EXT_PRESENT FAKE_HELPER_RUNNING
   (( RUN_STATUS != 0 )) || fail "the uninstall removed through a symlinked database companion"
-  [[ "$(cat "$target")" == "not FreeSnitch" ]] || fail "the symlink target was changed"
+  [[ "$(cat "$target")" == "not FreeFirewall" ]] || fail "the symlink target was changed"
   [[ -f "$root/Library/Application Support/FreeSnitch/freesnitch.sqlite" ]] \
     || fail "the database was deleted before the symlinked companion was refused"
 }
@@ -580,7 +616,7 @@ app_uninstall_command() {
           -e "s#/etc/pf.anchors#$root/etc/pf.anchors#g" \
           -e "s#/Library/Application Support#$root/Library/Application Support#g" \
           -e "s#/usr/local/bin#$root/usr/local/bin#g" \
-          -e "s#/Applications/FreeSnitch.app#$root/Applications/FreeSnitch.app#g"
+          -e "s#/Applications/FreeFirewall.app#$root/Applications/FreeFirewall.app#g"
 }
 
 test_app_uninstall_stops_at_failed_step() {
@@ -679,6 +715,7 @@ test_unknown_extension_state
 test_flushes_only_named_anchor
 test_refuses_symlinked_anchor
 test_command_link
+test_old_name
 test_refuses_symlinked_database_companion
 test_app_uninstall_removes_database_companions
 test_app_uninstall_stops_at_failed_step

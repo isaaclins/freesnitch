@@ -163,7 +163,7 @@ struct NetworkMonitorView: View {
                         if connectionsForMap().isEmpty {
                             Text(state.helperConnected
                                  ? String(localized: "No located connections yet")
-                                 : String(localized: "Waiting for the FreeSnitch helper"))
+                                 : String(localized: "Waiting for the FreeFirewall helper"))
                                 .font(.callout)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
                                 .background(.regularMaterial, in: Capsule())

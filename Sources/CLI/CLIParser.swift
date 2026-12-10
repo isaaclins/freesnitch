@@ -110,7 +110,7 @@ private struct TokenCursor {
         guard let value = next(), !value.isEmpty else {
             throw CLIError(.invalidArgument,
                            message: "\(flag) requires a value.",
-                           remediation: "Run `freesnitch --help` for usage.")
+                           remediation: "Run `freefirewall --help` for usage.")
         }
         return value
     }
@@ -119,7 +119,7 @@ private struct TokenCursor {
         guard isAtEnd else {
             throw CLIError(.invalidArgument,
                            message: "unexpected argument `\(tokens[index])` for \(context).",
-                           remediation: "Run `freesnitch \(context) --help` for usage.")
+                           remediation: "Run `freefirewall \(context) --help` for usage.")
         }
     }
 }
@@ -205,7 +205,7 @@ enum CLIParser {
         default:
             throw CLIError(.invalidArgument,
                            message: "unknown command `\(first)`.",
-                           remediation: "Run `freesnitch --help` to see the complete command list.")
+                           remediation: "Run `freefirewall --help` to see the complete command list.")
         }
 
         return CLIInvocation(command: command,
@@ -235,7 +235,7 @@ enum CLIParser {
         guard let value = cursor.next(), !value.hasPrefix("-") else {
             throw CLIError(.invalidArgument,
                            message: "\(context) requires a value.",
-                           remediation: "Run `freesnitch \(context) --help` for usage.")
+                           remediation: "Run `freefirewall \(context) --help` for usage.")
         }
         try cursor.requireEnd(context)
         return value
@@ -258,7 +258,7 @@ enum CLIParser {
             guard token == "--limit" else {
                 throw CLIError(.invalidArgument,
                                message: "unexpected argument `\(token)` for \(context).",
-                               remediation: "Run `freesnitch \(context) --help` for usage.")
+                               remediation: "Run `freefirewall \(context) --help` for usage.")
             }
             limit = try parseLimit(cursor.value(for: token), context: context)
         }
@@ -332,7 +332,7 @@ enum CLIParser {
             default:
                 throw CLIError(.invalidArgument,
                                message: "unexpected argument `\(token)` for rules list.",
-                               remediation: "Run `freesnitch rules list --help` for usage.")
+                               remediation: "Run `freefirewall rules list --help` for usage.")
             }
         }
         return RulesListOptions(profile: profile, category: category, group: group, blocklist: blocklist, search: search, limit: limit)
@@ -438,7 +438,7 @@ enum CLIParser {
             default:
                 throw CLIError(.invalidArgument,
                                message: "unexpected argument `\(token)` for rules add.",
-                               remediation: "Run `freesnitch rules add --help` for usage.")
+                               remediation: "Run `freefirewall rules add --help` for usage.")
             }
         }
 
@@ -480,14 +480,14 @@ enum CLIParser {
 
     private static func parseUUID(_ value: String, context: String) throws -> UUID {
         guard let id = UUID(uuidString: value) else {
-            throw CLIError(.invalidArgument, message: "`\(value)` is not a valid UUID.", remediation: "Use the rule ID printed by `freesnitch rules list`.")
+            throw CLIError(.invalidArgument, message: "`\(value)` is not a valid UUID.", remediation: "Use the rule ID printed by `freefirewall rules list`.")
         }
         return id
     }
 
     private static func parseUUIDs(_ tokens: [String], context: String) throws -> [UUID] {
         guard !tokens.isEmpty else {
-            throw CLIError(.invalidArgument, message: "\(context) requires at least one rule ID.", remediation: "Use the IDs printed by `freesnitch rules list`. Multiple IDs are allowed.")
+            throw CLIError(.invalidArgument, message: "\(context) requires at least one rule ID.", remediation: "Use the IDs printed by `freefirewall rules list`. Multiple IDs are allowed.")
         }
         return try tokens.map { try parseUUID($0, context: context) }
     }
@@ -592,7 +592,7 @@ enum CLIParser {
             }
             return .blocklist(id: id, enabled: enabled)
         default:
-            throw CLIError(.invalidArgument, message: "unknown settings action `\(subcommand)`.", remediation: "Run `freesnitch settings --help` for the complete list.")
+            throw CLIError(.invalidArgument, message: "unknown settings action `\(subcommand)`.", remediation: "Run `freefirewall settings --help` for the complete list.")
         }
     }
 

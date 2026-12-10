@@ -457,7 +457,7 @@ public struct MonitorSourceFailure: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// Where the switch "Use FreeSnitch for this Mac's DNS" stands (#160).
+/// Where the switch "Use FreeFirewall for this Mac's DNS" stands (#160).
 public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// The user's setting.
     public var enabled: Bool
@@ -486,7 +486,7 @@ public struct HelperStatus: Codable, Sendable {
     public let pfctlActive: Bool
     public let pfctlError: String?
     public let dnsProxyActive: Bool
-    /// Whether anything FreeSnitch runs can still block: the pf anchor is
+    /// Whether anything FreeFirewall runs can still block: the pf anchor is
     /// loaded or the DNS proxy is listening. A turn-off that could not empty
     /// the anchor leaves pf on with the proxy stopped, and that is not off
     /// (issue #211).
@@ -506,7 +506,7 @@ public struct HelperStatus: Codable, Sendable {
     public var installedVersion: String?
     /// The app copy the helper process was started from, frozen at process
     /// start. launchd keeps running the helper from the copy that registered
-    /// it, which is not the copy the user opens once FreeSnitch has been moved
+    /// it, which is not the copy the user opens once FreeFirewall has been moved
     /// or copied to another Applications folder (#418). Optional so status
     /// payloads from older helpers still decode.
     public var appPath: String?
@@ -544,7 +544,7 @@ public struct HelperStatus: Codable, Sendable {
         guard pfctlActive, pfctlLeftover != true, !dnsProxyActive else { return [] }
         return dnsProxyFailedListeners ?? []
     }
-    /// Whether the running pf ruleset sends packets through FreeSnitch's
+    /// Whether the running pf ruleset sends packets through FreeFirewall's
     /// anchor. False when the anchor holds the rules but pf only attaches it
     /// after the next restart (#485). Nil while enforcement is off, when it
     /// could not be read, or from helpers that predate the check.
@@ -553,7 +553,7 @@ public struct HelperStatus: Codable, Sendable {
     /// tell whether a VPN really passes lookups on to it (#437). Optional so
     /// status payloads from older helpers still decode.
     public var dnsQueries: Int?
-    /// "Use FreeSnitch for this Mac's DNS" (#160). Nil from a helper that
+    /// "Use FreeFirewall for this Mac's DNS" (#160). Nil from a helper that
     /// predates the switch, so the app can hide it there.
     public var systemDNS: SystemDNSStatus?
     /// The anchor is loaded but packets do not pass through it yet.

@@ -35,7 +35,7 @@ enum ExtensionInspector {
             system = await Task.detached { SystemExtensionProbe.read() }.value
             filter = await FilterPreferencesProbe.read()
         case .absent:
-            system = SystemExtensionObservation(state: "not-in-build", detail: "This FreeSnitch app build does not embed the network extension.")
+            system = SystemExtensionObservation(state: "not-in-build", detail: "This FreeFirewall app build does not embed the network extension.")
             filter = FilterObservation(configuration: "not-in-build", enabled: "no", detail: "The monitor-only build has no content filter configuration.")
         case .unreadable(let error):
             bundleInspectionError = error
@@ -104,9 +104,9 @@ enum SystemExtensionProbe {
             // Only a listing that succeeded can show the extension is missing.
             // A failed query proves nothing about approval (#255).
             guard exitStatus == 0 else {
-                return SystemExtensionObservation(state: "unknown", detail: "The system extension approval query failed (systemextensionsctl exit status \(exitStatus)) and listed no FreeSnitch extension, so approval could not be determined.")
+                return SystemExtensionObservation(state: "unknown", detail: "The system extension approval query failed (systemextensionsctl exit status \(exitStatus)) and listed no FreeFirewall extension, so approval could not be determined.")
             }
-            return SystemExtensionObservation(state: "not-approved", detail: "The FreeSnitch network extension is not listed as installed or approved.")
+            return SystemExtensionObservation(state: "not-approved", detail: "The FreeFirewall network extension is not listed as installed or approved.")
         }
 
         let statuses = matchingLines.map { $0.lowercased() }
@@ -128,7 +128,7 @@ enum SystemExtensionProbe {
                  status.contains("running"))
         }
         if hasActiveGeneration {
-            return SystemExtensionObservation(state: "approved", detail: "The FreeSnitch network extension is approved by macOS.")
+            return SystemExtensionObservation(state: "approved", detail: "The FreeFirewall network extension is approved by macOS.")
         }
 
         let hasApprovalProblem = statuses.contains { status in
@@ -139,16 +139,16 @@ enum SystemExtensionProbe {
                 status.contains("disabled")
         }
         if hasApprovalProblem {
-            return SystemExtensionObservation(state: "not-approved", detail: "The FreeSnitch network extension is installed but is waiting for approval or is disabled.")
+            return SystemExtensionObservation(state: "not-approved", detail: "The FreeFirewall network extension is installed but is waiting for approval or is disabled.")
         }
 
         let allTerminatedWaitingToUninstall = statuses.allSatisfy { status in
             status.contains("terminated") && status.contains("waiting to uninstall")
         }
         if allTerminatedWaitingToUninstall {
-            return SystemExtensionObservation(state: "unknown", detail: "The FreeSnitch network extension has only terminated generations waiting to uninstall; no approved generation was found.")
+            return SystemExtensionObservation(state: "unknown", detail: "The FreeFirewall network extension has only terminated generations waiting to uninstall; no approved generation was found.")
         }
-        return SystemExtensionObservation(state: "unknown", detail: "The FreeSnitch network extension is listed, but macOS reported no active generation.")
+        return SystemExtensionObservation(state: "unknown", detail: "The FreeFirewall network extension is listed, but macOS reported no active generation.")
     }
 }
 

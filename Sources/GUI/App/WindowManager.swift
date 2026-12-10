@@ -108,7 +108,7 @@ final class WindowManager {
 
     private func makeMainWindow() -> NSWindow {
         let window = makeWindow(
-            title: "FreeSnitch",
+            title: "FreeFirewall",
             defaultSize: NSSize(width: 1200, height: 780),
             // Fits the smallest display Apple ships, a 13 inch MacBook Air at
             // its most spacious scaled resolution, with room for the Dock and
@@ -187,7 +187,7 @@ final class WindowManager {
         // dark too instead of leaving a light title bar over dark content.
         window.title = title
         // No forced appearance. The app follows the system, like every
-        // Apple app: choosing Light in System Settings must make FreeSnitch
+        // Apple app: choosing Light in System Settings must make FreeFirewall
         // light. Forcing dark was only tenable while every colour in the app
         // was a hardcoded dark value.
         window.isReleasedWhenClosed = false

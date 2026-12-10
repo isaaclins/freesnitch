@@ -46,8 +46,8 @@ jobs:
       - name: Build monitor app with the Icon Composer icon
         run: |
           xcodebuild \
-            -project FreeSnitch.xcodeproj \
-            -scheme FreeSnitch \
+            -project FreeFirewall.xcodeproj \
+            -scheme FreeFirewall \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build/monitor \
@@ -60,7 +60,7 @@ jobs:
 
       - name: Verify the compiled icon
         run: |
-          RES=build/monitor/Build/Products/Release/FreeSnitch.app/Contents/Resources
+          RES=build/monitor/Build/Products/Release/FreeFirewall.app/Contents/Resources
           test -f "$RES/Assets.car"
           test -f "$RES/AppIcon.icns"
           echo 'Icon Composer icon compiled into Assets.car, AppIcon.icns written.'

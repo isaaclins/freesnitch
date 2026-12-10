@@ -33,18 +33,18 @@ if [ -n "${APP_LANGUAGE:-}" ]; then
 fi
 
 xcodegen generate --spec project.yml >/dev/null
-xcodebuild -project FreeSnitch.xcodeproj -scheme FreeSnitch -configuration Debug \
+xcodebuild -project FreeFirewall.xcodeproj -scheme FreeFirewall -configuration Debug \
   -derivedDataPath build/screenshot-build ONLY_ACTIVE_ARCH=YES \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
   PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=NO build >/dev/null
-BIN="build/screenshot-build/Build/Products/Debug/FreeSnitch.app/Contents/MacOS/FreeSnitch"
+BIN="build/screenshot-build/Build/Products/Debug/FreeFirewall.app/Contents/MacOS/FreeFirewall"
 
 # Window ids of the running demo app: "<id> <layer> <width>" per window.
 window_ids() {
   swift - <<'SWIFT'
 import CoreGraphics
 let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-for w in all where (w[kCGWindowOwnerName as String] as? String) == "FreeSnitch" {
+for w in all where (w[kCGWindowOwnerName as String] as? String) == "FreeFirewall" {
     let b = w[kCGWindowBounds as String] as! [String: Any]
     print(w[kCGWindowNumber as String]!, w[kCGWindowLayer as String]!, b["Width"]!)
 }
@@ -65,7 +65,7 @@ FRAME="$((SX + (SW - WIDTH) / 2)) $((SY + (SH - HEIGHT) / 2)) $WIDTH $HEIGHT $SX
 shoot() { # <window> <appearance>
   local window=$1 appearance=$2 extra=()
   [ "$appearance" = light ] && extra=(-NSRequiresAquaSystemAppearance YES)
-  pkill -x FreeSnitch 2>/dev/null || true
+  pkill -x FreeFirewall 2>/dev/null || true
   sleep 1
   FREESNITCH_DEMO=1 FREESNITCH_DEMO_WINDOW="$window" "$BIN" \
     -"NSWindow Frame FreeSnitch.MainWindow" "$FRAME" ${extra[@]+"${extra[@]}"} \
@@ -85,4 +85,4 @@ for appearance in dark light; do
     shoot "$window" "$appearance"
   done
 done
-pkill -x FreeSnitch 2>/dev/null || true
+pkill -x FreeFirewall 2>/dev/null || true

@@ -78,32 +78,32 @@
         }
       }
     },
-    "FreeSnitch can't tell which builds these are" : {
+    "FreeFirewall can't tell which builds these are" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не может определить, какие это сборки"
+            "value" : "FreeFirewall не может определить, какие это сборки"
           }
         }
       }
     },
-    "%@. FreeSnitch won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeSnitch, drag this copy onto it in Finder and choose Replace." : {
+    "%@. FreeFirewall won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeFirewall, drag this copy onto it in Finder and choose Replace." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@. FreeSnitch не откроет и не заменит эту копию за вас, так как не может определить, есть ли в ней сетевой фильтр. Проверьте права доступа обеих копий или закройте FreeSnitch, перетащите эту копию поверх неё в Finder и выберите «Заменить»."
+            "value" : "%@. FreeFirewall не откроет и не заменит эту копию за вас, так как не может определить, есть ли в ней сетевой фильтр. Проверьте права доступа обеих копий или закройте FreeFirewall, перетащите эту копию поверх неё в Finder и выберите «Заменить»."
           }
         }
       }
     },
-    "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: %@. Reinstall FreeSnitch from the disk image, then open it again." : {
+    "FreeFirewall couldn't check its own app for the network extension, so the network filter stays off: %@. Reinstall FreeFirewall from the disk image, then open it again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не смог проверить собственное приложение на наличие сетевого расширения, поэтому сетевой фильтр остаётся выключенным: %@. Переустановите FreeSnitch с образа диска и откройте его снова."
+            "value" : "FreeFirewall не смог проверить собственное приложение на наличие сетевого расширения, поэтому сетевой фильтр остаётся выключенным: %@. Переустановите FreeFirewall с образа диска и откройте его снова."
           }
         }
       }
@@ -151,12 +151,12 @@
         }
       }
     },
-    "%@ Drag FreeSnitch into Applications in Finder, then open it from there." : {
+    "%@ Drag FreeFirewall into Applications in Finder, then open it from there." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Перетащите FreeSnitch в папку «Программы» в Finder и откройте его оттуда."
+            "value" : "%@ Перетащите FreeFirewall в папку «Программы» в Finder и откройте его оттуда."
           }
         }
       }
@@ -171,32 +171,32 @@
         }
       }
     },
-    "%@ FreeSnitch can copy itself there and reopen." : {
+    "%@ FreeFirewall can copy itself there and reopen." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ FreeSnitch может скопировать себя туда и перезапуститься."
+            "value" : "%@ FreeFirewall может скопировать себя туда и перезапуститься."
           }
         }
       }
     },
-    "%@ FreeSnitch leaves it alone. Use the full path below, or remove that file yourself and come back here." : {
+    "%@ FreeFirewall leaves it alone. Use the full path below, or remove that file yourself and come back here." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ FreeSnitch не трогает этот файл. Используйте полный путь ниже или удалите файл сами и вернитесь сюда."
+            "value" : "%@ FreeFirewall не трогает этот файл. Используйте полный путь ниже или удалите файл сами и вернитесь сюда."
           }
         }
       }
     },
-    "%@ FreeSnitch will ask again next time it opens." : {
+    "%@ FreeFirewall will ask again next time it opens." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ FreeSnitch спросит снова при следующем запуске."
+            "value" : "%@ FreeFirewall спросит снова при следующем запуске."
           }
         }
       }
@@ -241,12 +241,12 @@
         }
       }
     },
-    "%@ already exists and is not FreeSnitch's." : {
+    "%@ already exists and is not FreeFirewall's." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ уже существует и не принадлежит FreeSnitch."
+            "value" : "%@ уже существует и не принадлежит FreeFirewall."
           }
         }
       }
@@ -302,22 +302,22 @@
         }
       }
     },
-    "%@ is connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules." : {
+    "%@ is connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeFirewall is on, check that neither the VPN app nor its network extension is denied in Rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ подключён. Ваши правила по-прежнему действуют для соединений всех приложений через туннель. Если VPN перестаёт подключаться при включённом FreeSnitch, проверьте, что ни приложение VPN, ни его сетевое расширение не запрещены в разделе «Правила»."
+            "value" : "%@ подключён. Ваши правила по-прежнему действуют для соединений всех приложений через туннель. Если VPN перестаёт подключаться при включённом FreeFirewall, проверьте, что ни приложение VPN, ни его сетевое расширение не запрещены в разделе «Правила»."
           }
         }
       }
     },
-    "%@ is handling DNS right now (%@), so FreeSnitch's DNS blocking and upstream don't apply while it is connected." : {
+    "%@ is handling DNS right now (%@), so FreeFirewall's DNS blocking and upstream don't apply while it is connected." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ сейчас обрабатывает DNS (%@), поэтому блокировка DNS и вышестоящий сервер FreeSnitch не действуют, пока он подключён."
+            "value" : "%@ сейчас обрабатывает DNS (%@), поэтому блокировка DNS и вышестоящий сервер FreeFirewall не действуют, пока он подключён."
           }
         }
       }
@@ -332,12 +332,12 @@
         }
       }
     },
-    "%@ macOS only installs background helpers for apps in Applications. Move FreeSnitch into /Applications, open it from there and try again." : {
+    "%@ macOS only installs background helpers for apps in Applications. Move FreeFirewall into /Applications, open it from there and try again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ macOS устанавливает фоновые службы только для приложений из папки «Программы». Переместите FreeSnitch в /Applications, откройте его оттуда и повторите попытку."
+            "value" : "%@ macOS устанавливает фоновые службы только для приложений из папки «Программы». Переместите FreeFirewall в /Applications, откройте его оттуда и повторите попытку."
           }
         }
       }
@@ -475,12 +475,12 @@
         }
       }
     },
-    "%@, so FreeSnitch can't install its helper. %@" : {
+    "%@, so FreeFirewall can't install its helper. %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, поэтому FreeSnitch не может установить свою службу. %@"
+            "value" : "%@, поэтому FreeFirewall не может установить свою службу. %@"
           }
         }
       }
@@ -642,12 +642,12 @@
         }
       }
     },
-    "%lld VPNs are connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules." : {
+    "%lld VPNs are connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeFirewall is on, check that neither the VPN app nor its network extension is denied in Rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подключено VPN: %lld. Ваши правила по-прежнему действуют для соединений всех приложений через туннель. Если VPN перестаёт подключаться при включённом FreeSnitch, проверьте, что ни приложение VPN, ни его сетевое расширение не запрещены в разделе «Правила»."
+            "value" : "Подключено VPN: %lld. Ваши правила по-прежнему действуют для соединений всех приложений через туннель. Если VPN перестаёт подключаться при включённом FreeFirewall, проверьте, что ни приложение VPN, ни его сетевое расширение не запрещены в разделе «Правила»."
           }
         }
       }
@@ -964,7 +964,7 @@
         }
       }
     },
-    "%lld connections recorded before FreeSnitch kept decisions" : {
+    "%lld connections recorded before FreeFirewall kept decisions" : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -972,25 +972,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld соединение записано до того, как FreeSnitch начал сохранять решения"
+                  "value" : "%lld соединение записано до того, как FreeFirewall начал сохранять решения"
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld соединения записаны до того, как FreeSnitch начал сохранять решения"
+                  "value" : "%lld соединения записаны до того, как FreeFirewall начал сохранять решения"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld соединений записано до того, как FreeSnitch начал сохранять решения"
+                  "value" : "%lld соединений записано до того, как FreeFirewall начал сохранять решения"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld соединений записано до того, как FreeSnitch начал сохранять решения"
+                  "value" : "%lld соединений записано до того, как FreeFirewall начал сохранять решения"
                 }
               }
             }
@@ -1002,13 +1002,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld connection recorded before FreeSnitch kept decisions"
+                  "value" : "%lld connection recorded before FreeFirewall kept decisions"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld connections recorded before FreeSnitch kept decisions"
+                  "value" : "%lld connections recorded before FreeFirewall kept decisions"
                 }
               }
             }
@@ -3137,23 +3137,23 @@
         }
       }
     },
-    "After a restart the filter may use older saved rules until FreeSnitch sends them again." : {
+    "After a restart the filter may use older saved rules until FreeFirewall sends them again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "После перезапуска фильтр может использовать старые сохранённые правила, пока FreeSnitch не отправит их снова."
+            "value" : "После перезапуска фильтр может использовать старые сохранённые правила, пока FreeFirewall не отправит их снова."
           }
         }
       }
     },
-    "After the Mac or the filter restarts, the per-process filter lets every connection through until FreeSnitch is open and sends them again." : {
+    "After the Mac or the filter restarts, the per-process filter lets every connection through until FreeFirewall is open and sends them again." : {
       "comment" : "\"them\" is the current firewall rules",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "После перезапуска Mac или фильтра фильтр процессов пропускает все соединения, пока FreeSnitch не откроется и снова не отправит правила."
+            "value" : "После перезапуска Mac или фильтра фильтр процессов пропускает все соединения, пока FreeFirewall не откроется и снова не отправит правила."
           }
         }
       }
@@ -3407,12 +3407,12 @@
         }
       }
     },
-    "An older FreeSnitch is already in Applications" : {
+    "An older FreeFirewall is already in Applications" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В папке «Программы» уже есть более старая версия FreeSnitch"
+            "value" : "В папке «Программы» уже есть более старая версия FreeFirewall"
           }
         }
       }
@@ -3478,22 +3478,22 @@
         }
       }
     },
-    "Applications has the firewall build of FreeSnitch" : {
+    "Applications has the firewall build of FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В папке «Программы» находится FreeSnitch с брандмауэром"
+            "value" : "В папке «Программы» находится FreeFirewall с брандмауэром"
           }
         }
       }
     },
-    "Applications has the monitor-only FreeSnitch" : {
+    "Applications has the monitor-only FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В папке «Программы» находится FreeSnitch только для мониторинга"
+            "value" : "В папке «Программы» находится FreeFirewall только для мониторинга"
           }
         }
       }
@@ -3960,132 +3960,132 @@
         }
       }
     },
-    "Approve FreeSnitch in Login Items, and this fills in on its own." : {
+    "Approve FreeFirewall in Login Items, and this fills in on its own." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите FreeSnitch в разделе «Объекты входа и расширения», и данные появятся автоматически."
+            "value" : "Одобрите FreeFirewall в разделе «Объекты входа и расширения», и данные появятся автоматически."
           }
         }
       }
     },
-    "Approve FreeSnitch in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering." : {
+    "Approve FreeFirewall in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите FreeSnitch в Системных настройках > Основные > Объекты входа и расширения > Сетевые расширения, и он начнёт фильтровать."
+            "value" : "Одобрите FreeFirewall в Системных настройках > Основные > Объекты входа и расширения > Сетевые расширения, и он начнёт фильтровать."
           }
         }
       }
     },
-    "Approve FreeSnitch in System Settings under General > Login Items & Extensions before starting the helper. Registration exists, but launchd cannot start it until approval." : {
+    "Approve FreeFirewall in System Settings under General > Login Items & Extensions before starting the helper. Registration exists, but launchd cannot start it until approval." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите FreeSnitch в Системных настройках в разделе «Основные» > «Объекты входа и расширения», прежде чем запускать службу. Служба зарегистрирована, но launchd не сможет запустить её без одобрения."
+            "value" : "Одобрите FreeFirewall в Системных настройках в разделе «Основные» > «Объекты входа и расширения», прежде чем запускать службу. Служба зарегистрирована, но launchd не сможет запустить её без одобрения."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper before adding rules." : {
+    "Approve the FreeFirewall helper before adding rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, прежде чем добавлять правила."
+            "value" : "Одобрите службу FreeFirewall, прежде чем добавлять правила."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper before changing rules." : {
+    "Approve the FreeFirewall helper before changing rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, прежде чем менять правила."
+            "value" : "Одобрите службу FreeFirewall, прежде чем менять правила."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper before deciding anything here." : {
+    "Approve the FreeFirewall helper before deciding anything here." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, прежде чем что-либо решать здесь."
+            "value" : "Одобрите службу FreeFirewall, прежде чем что-либо решать здесь."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper before deciding anything here. Rules are stored by the helper, not by this window." : {
+    "Approve the FreeFirewall helper before deciding anything here. Rules are stored by the helper, not by this window." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, прежде чем что-либо решать здесь. Правила хранит служба, а не это окно."
+            "value" : "Одобрите службу FreeFirewall, прежде чем что-либо решать здесь. Правила хранит служба, а не это окно."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper before exporting rules." : {
+    "Approve the FreeFirewall helper before exporting rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, прежде чем экспортировать правила."
+            "value" : "Одобрите службу FreeFirewall, прежде чем экспортировать правила."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper before importing rules." : {
+    "Approve the FreeFirewall helper before importing rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, прежде чем импортировать правила."
+            "value" : "Одобрите службу FreeFirewall, прежде чем импортировать правила."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper to add a blocklist." : {
+    "Approve the FreeFirewall helper to add a blocklist." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, чтобы добавить список блокировки."
+            "value" : "Одобрите службу FreeFirewall, чтобы добавить список блокировки."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper to add rules." : {
+    "Approve the FreeFirewall helper to add rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, чтобы добавлять правила."
+            "value" : "Одобрите службу FreeFirewall, чтобы добавлять правила."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper to change blocklists." : {
+    "Approve the FreeFirewall helper to change blocklists." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, чтобы изменять списки блокировки."
+            "value" : "Одобрите службу FreeFirewall, чтобы изменять списки блокировки."
           }
         }
       }
     },
-    "Approve the FreeSnitch helper to change this." : {
+    "Approve the FreeFirewall helper to change this." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Одобрите службу FreeSnitch, чтобы изменить это."
+            "value" : "Одобрите службу FreeFirewall, чтобы изменить это."
           }
         }
       }
@@ -4140,12 +4140,12 @@
         }
       }
     },
-    "Apps usually look up a name before they connect. FreeSnitch saw no lookup for these addresses. That is often harmless: VPNs, Tailscale, time servers and apps that do their own lookups connect to addresses directly. Worth a glance, not a verdict." : {
+    "Apps usually look up a name before they connect. FreeFirewall saw no lookup for these addresses. That is often harmless: VPNs, Tailscale, time servers and apps that do their own lookups connect to addresses directly. Worth a glance, not a verdict." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Обычно приложения выполняют DNS-запрос перед подключением. FreeSnitch не заметил DNS-запросов для этих адресов. Чаще всего это безобидно: VPN, Tailscale, серверы времени и приложения, которые сами разрешают имена, подключаются к адресам напрямую. Стоит взглянуть, но это не приговор."
+            "value" : "Обычно приложения выполняют DNS-запрос перед подключением. FreeFirewall не заметил DNS-запросов для этих адресов. Чаще всего это безобидно: VPN, Tailscale, серверы времени и приложения, которые сами разрешают имена, подключаются к адресам напрямую. Стоит взглянуть, но это не приговор."
           }
         }
       }
@@ -4747,12 +4747,12 @@
         }
       }
     },
-    "Connecting to the FreeSnitch helper…" : {
+    "Connecting to the FreeFirewall helper…" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подключение к службе FreeSnitch…"
+            "value" : "Подключение к службе FreeFirewall…"
           }
         }
       }
@@ -4877,32 +4877,32 @@
         }
       }
     },
-    "Copy FreeSnitch to /Applications" : {
+    "Copy FreeFirewall to /Applications" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скопировать FreeSnitch в /Applications"
+            "value" : "Скопировать FreeFirewall в /Applications"
           }
         }
       }
     },
-    "Copy FreeSnitch to the main Applications folder" : {
+    "Copy FreeFirewall to the main Applications folder" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скопировать FreeSnitch в основную папку «Программы»"
+            "value" : "Скопировать FreeFirewall в основную папку «Программы»"
           }
         }
       }
     },
-    "Copy FreeSnitch to the main Applications folder?" : {
+    "Copy FreeFirewall to the main Applications folder?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скопировать FreeSnitch в основную папку «Программы»?"
+            "value" : "Скопировать FreeFirewall в основную папку «Программы»?"
           }
         }
       }
@@ -5167,12 +5167,12 @@
         }
       }
     },
-    "Could not register the helper again from %@; it keeps running from the copy in ~/Applications: %@" : {
+    "Could not register the helper again from %@; it keeps running from where FreeFirewall was before: %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось снова зарегистрировать службу из %@; она продолжает работать из копии в ~/Applications: %@"
+            "value" : "Не удалось снова зарегистрировать службу из %@; она продолжает работать оттуда, где FreeFirewall был раньше: %@"
           }
         }
       }
@@ -6025,12 +6025,12 @@
         }
       }
     },
-    "Everything else is removed. Drag FreeSnitch from Applications to the Trash to finish." : {
+    "Everything else is removed. Drag FreeFirewall from Applications to the Trash to finish." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Всё остальное удалено. Перетащите FreeSnitch из папки «Программы» в Корзину, чтобы завершить."
+            "value" : "Всё остальное удалено. Перетащите FreeFirewall из папки «Программы» в Корзину, чтобы завершить."
           }
         }
       }
@@ -6115,12 +6115,12 @@
         }
       }
     },
-    "Export the file again with this version of FreeSnitch, or update FreeSnitch to a build that knows this format." : {
+    "Export the file again with this version of FreeFirewall, or update FreeFirewall to a build that knows this format." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Экспортируйте файл заново в этой версии FreeSnitch или обновите FreeSnitch до сборки, которая поддерживает этот формат."
+            "value" : "Экспортируйте файл заново в этой версии FreeFirewall или обновите FreeFirewall до сборки, которая поддерживает этот формат."
           }
         }
       }
@@ -6195,12 +6195,12 @@
         }
       }
     },
-    "Firewall not filtering. Approve FreeSnitch under General > Login Items & Extensions > Network Extensions" : {
+    "Firewall not filtering. Approve FreeFirewall under General > Login Items & Extensions > Network Extensions" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Брандмауэр не фильтрует. Одобрите FreeSnitch в разделе «Основные» > «Объекты входа и расширения» > «Сетевые расширения»"
+            "value" : "Брандмауэр не фильтрует. Одобрите FreeFirewall в разделе «Основные» > «Объекты входа и расширения» > «Сетевые расширения»"
           }
         }
       }
@@ -6337,17 +6337,17 @@
         }
       }
     },
-    "FreeSnitch" : {
+    "FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch"
+            "value" : "FreeFirewall"
           }
         }
       }
     },
-    "FreeSnitch blocked %lld connections from this app in this range." : {
+    "FreeFirewall blocked %lld connections from this app in this range." : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -6355,25 +6355,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "За этот период FreeSnitch заблокировал %lld соединение этого приложения."
+                  "value" : "За этот период FreeFirewall заблокировал %lld соединение этого приложения."
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "За этот период FreeSnitch заблокировал %lld соединения этого приложения."
+                  "value" : "За этот период FreeFirewall заблокировал %lld соединения этого приложения."
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "За этот период FreeSnitch заблокировал %lld соединений этого приложения."
+                  "value" : "За этот период FreeFirewall заблокировал %lld соединений этого приложения."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "За этот период FreeSnitch заблокировал %lld соединений этого приложения."
+                  "value" : "За этот период FreeFirewall заблокировал %lld соединений этого приложения."
                 }
               }
             }
@@ -6385,13 +6385,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "FreeSnitch blocked %lld connection from this app in this range."
+                  "value" : "FreeFirewall blocked %lld connection from this app in this range."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "FreeSnitch blocked %lld connections from this app in this range."
+                  "value" : "FreeFirewall blocked %lld connections from this app in this range."
                 }
               }
             }
@@ -6399,382 +6399,382 @@
         }
       }
     },
-    "FreeSnitch can move PureSnitch to the Trash." : {
+    "FreeFirewall can move PureSnitch to the Trash." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch может переместить PureSnitch в Корзину."
+            "value" : "FreeFirewall может переместить PureSnitch в Корзину."
           }
         }
       }
     },
-    "FreeSnitch can recover by restarting the network extension filter; restarting the Mac is not required." : {
+    "FreeFirewall can recover by restarting the network extension filter; restarting the Mac is not required." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch может восстановить работу, перезапустив фильтр сетевого расширения; перезагружать Mac не нужно."
+            "value" : "FreeFirewall может восстановить работу, перезапустив фильтр сетевого расширения; перезагружать Mac не нужно."
           }
         }
       }
     },
-    "FreeSnitch can set up the command once it runs from the Applications folder. Until then, use the full path below." : {
+    "FreeFirewall can set up the command once it runs from the Applications folder. Until then, use the full path below." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch сможет установить команду, когда будет запущен из папки «Программы». До тех пор используйте полный путь ниже."
+            "value" : "FreeFirewall сможет установить команду, когда будет запущен из папки «Программы». До тех пор используйте полный путь ниже."
           }
         }
       }
     },
-    "FreeSnitch can stop PureSnitch's helper and move PureSnitch to the Trash; macOS asks for your password once." : {
+    "FreeFirewall can stop PureSnitch's helper and move PureSnitch to the Trash; macOS asks for your password once." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch может остановить службу PureSnitch и переместить PureSnitch в Корзину; macOS один раз запросит пароль."
+            "value" : "FreeFirewall может остановить службу PureSnitch и переместить PureSnitch в Корзину; macOS один раз запросит пароль."
           }
         }
       }
     },
-    "FreeSnitch cannot reach the privileged helper, so profiles cannot be changed right now." : {
+    "FreeFirewall cannot reach the privileged helper, so profiles cannot be changed right now." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не может связаться с привилегированной службой, поэтому сейчас изменить профили нельзя."
+            "value" : "FreeFirewall не может связаться с привилегированной службой, поэтому сейчас изменить профили нельзя."
           }
         }
       }
     },
-    "FreeSnitch cannot see this network's gateway yet." : {
+    "FreeFirewall cannot see this network's gateway yet." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch пока не видит шлюз этой сети."
+            "value" : "FreeFirewall пока не видит шлюз этой сети."
           }
         }
       }
     },
-    "FreeSnitch could not deliver its rules" : {
+    "FreeFirewall could not deliver its rules" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось передать правила"
+            "value" : "FreeFirewall не удалось передать правила"
           }
         }
       }
     },
-    "FreeSnitch could not read whether history is being recorded." : {
+    "FreeFirewall could not read whether history is being recorded." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось узнать, записывается ли история."
+            "value" : "FreeFirewall не удалось узнать, записывается ли история."
           }
         }
       }
     },
-    "FreeSnitch could not register the missing helper. %@" : {
+    "FreeFirewall could not register the missing helper. %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось зарегистрировать отсутствующую службу. %@"
+            "value" : "FreeFirewall не удалось зарегистрировать отсутствующую службу. %@"
           }
         }
       }
     },
-    "FreeSnitch could not save the current rules" : {
+    "FreeFirewall could not save the current rules" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось сохранить текущие правила"
+            "value" : "FreeFirewall не удалось сохранить текущие правила"
           }
         }
       }
     },
-    "FreeSnitch could not switch to this network's profile: %@. It keeps trying, and %@ stays active until it works." : {
+    "FreeFirewall could not switch to this network's profile: %@. It keeps trying, and %@ stays active until it works." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось переключиться на профиль этой сети: %@. Попытки продолжаются, а %@ остаётся активным, пока это не получится."
+            "value" : "FreeFirewall не удалось переключиться на профиль этой сети: %@. Попытки продолжаются, а %@ остаётся активным, пока это не получится."
           }
         }
       }
     },
-    "FreeSnitch could not switch to %@ on this network: %@. It keeps trying, and %@ stays active until it works." : {
+    "FreeFirewall could not switch to %@ on this network: %@. It keeps trying, and %@ stays active until it works." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось переключиться на %@ в этой сети: %@. Попытки продолжаются, а %@ остаётся активным, пока это не получится."
+            "value" : "FreeFirewall не удалось переключиться на %@ в этой сети: %@. Попытки продолжаются, а %@ остаётся активным, пока это не получится."
           }
         }
       }
     },
-    "FreeSnitch couldn't move itself" : {
+    "FreeFirewall couldn't move itself" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось переместиться"
+            "value" : "FreeFirewall не удалось переместиться"
           }
         }
       }
     },
-    "FreeSnitch couldn’t delete some of its files" : {
+    "FreeFirewall couldn’t delete some of its files" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить некоторые свои файлы"
+            "value" : "FreeFirewall не удалось удалить некоторые свои файлы"
           }
         }
       }
     },
-    "FreeSnitch couldn’t finish removing its firewall rules and data" : {
+    "FreeFirewall couldn’t finish removing its firewall rules and data" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось до конца удалить свои правила брандмауэра и данные"
+            "value" : "FreeFirewall не удалось до конца удалить свои правила брандмауэра и данные"
           }
         }
       }
     },
-    "FreeSnitch couldn’t move itself to the Trash" : {
+    "FreeFirewall couldn’t move itself to the Trash" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось переместиться в Корзину"
+            "value" : "FreeFirewall не удалось переместиться в Корзину"
           }
         }
       }
     },
-    "FreeSnitch couldn’t remove everything" : {
+    "FreeFirewall couldn’t remove everything" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить всё"
+            "value" : "FreeFirewall не удалось удалить всё"
           }
         }
       }
     },
-    "FreeSnitch couldn’t remove its background helper" : {
+    "FreeFirewall couldn’t remove its background helper" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить свою фоновую службу"
+            "value" : "FreeFirewall не удалось удалить свою фоновую службу"
           }
         }
       }
     },
-    "FreeSnitch has not seen the address for this destination yet." : {
+    "FreeFirewall has not seen the address for this destination yet." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch ещё не видел адрес этого назначения."
+            "value" : "FreeFirewall ещё не видел адрес этого назначения."
           }
         }
       }
     },
-    "FreeSnitch is already in Applications" : {
+    "FreeFirewall is already in Applications" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch уже в папке «Программы»"
+            "value" : "FreeFirewall уже в папке «Программы»"
           }
         }
       }
     },
-    "FreeSnitch is in Silent Allow: every connection no rule covers is permitted, and your deny and ask rules still apply. Insights still records, and nothing on this screen is in force." : {
+    "FreeFirewall is in Silent Allow: every connection no rule covers is permitted, and your deny and ask rules still apply. Insights still records, and nothing on this screen is in force." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch в режиме «Тихое разрешение»: любое соединение, не охваченное правилом, разрешено, а ваши правила запрета и запроса по-прежнему действуют. Аналитика продолжает запись, но ничто на этом экране не применяется."
+            "value" : "FreeFirewall в режиме «Тихое разрешение»: любое соединение, не охваченное правилом, разрешено, а ваши правила запрета и запроса по-прежнему действуют. Аналитика продолжает запись, но ничто на этом экране не применяется."
           }
         }
       }
     },
-    "FreeSnitch is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force." : {
+    "FreeFirewall is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch ничего не блокирует: применение правил выключено. Аналитика продолжает запись, но ничто на этом экране не применяется."
+            "value" : "FreeFirewall ничего не блокирует: применение правил выключено. Аналитика продолжает запись, но ничто на этом экране не применяется."
           }
         }
       }
     },
-    "FreeSnitch is not filtering traffic" : {
+    "FreeFirewall is not filtering traffic" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не фильтрует трафик"
+            "value" : "FreeFirewall не фильтрует трафик"
           }
         }
       }
     },
-    "FreeSnitch is switched off in the background items. Open System Settings under General > Login Items & Extensions, switch FreeSnitch on under \"Allow in the Background\", then retry." : {
+    "FreeFirewall is switched off in the background items. Open System Settings under General > Login Items & Extensions, switch FreeFirewall on under \"Allow in the Background\", then retry." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch выключен в фоновых объектах. Откройте «Системные настройки» > «Основные» > «Объекты входа и расширения», включите FreeSnitch в разделе «Разрешить в фоне» и повторите попытку."
+            "value" : "FreeFirewall выключен в фоновых объектах. Откройте «Системные настройки» > «Основные» > «Объекты входа и расширения», включите FreeFirewall в разделе «Разрешить в фоне» и повторите попытку."
           }
         }
       }
     },
-    "FreeSnitch is turned off and isn’t protecting this Mac, but nothing else was removed. Try again, or quit and reopen FreeSnitch and turn Enforcement back on to keep using it." : {
+    "FreeFirewall is turned off and isn’t protecting this Mac, but nothing else was removed. Try again, or quit and reopen FreeFirewall and turn Enforcement back on to keep using it." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch выключен и не защищает этот Mac, но больше ничего не удалено. Повторите попытку или закройте и снова откройте FreeSnitch и включите применение правил, чтобы продолжить им пользоваться."
+            "value" : "FreeFirewall выключен и не защищает этот Mac, но больше ничего не удалено. Повторите попытку или закройте и снова откройте FreeFirewall и включите применение правил, чтобы продолжить им пользоваться."
           }
         }
       }
     },
-    "FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest." : {
+    "FreeFirewall is turned off and isn’t protecting this Mac. Try again to remove the rest." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch выключен и не защищает этот Mac. Повторите попытку, чтобы удалить остальное."
+            "value" : "FreeFirewall выключен и не защищает этот Mac. Повторите попытку, чтобы удалить остальное."
           }
         }
       }
     },
-    "FreeSnitch is uninstalled" : {
+    "FreeFirewall is uninstalled" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch удалён"
+            "value" : "FreeFirewall удалён"
           }
         }
       }
     },
-    "FreeSnitch isn’t filtering anything now, and macOS finishes removing it the next time you restart." : {
+    "FreeFirewall isn’t filtering anything now, and macOS finishes removing it the next time you restart." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch сейчас ничего не фильтрует, а macOS завершит его удаление при следующей перезагрузке."
+            "value" : "FreeFirewall сейчас ничего не фильтрует, а macOS завершит его удаление при следующей перезагрузке."
           }
         }
       }
     },
-    "FreeSnitch isn’t filtering anything, and everything else you asked to remove is gone." : {
+    "FreeFirewall isn’t filtering anything, and everything else you asked to remove is gone." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
+            "value" : "FreeFirewall ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
           }
         }
       }
     },
-    "FreeSnitch keeps running in the menu bar. Open its windows from the menu bar icon." : {
+    "FreeFirewall keeps running in the menu bar. Open its windows from the menu bar icon." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch продолжает работать в строке меню. Открывайте его окна через значок в строке меню."
+            "value" : "FreeFirewall продолжает работать в строке меню. Открывайте его окна через значок в строке меню."
           }
         }
       }
     },
-    "FreeSnitch lost its connection to the network extension. Send Rules Again, quit and reopen FreeSnitch, or turn the filter off and on to get rule changes and alerts back." : {
+    "FreeFirewall lost its connection to the network extension. Send Rules Again, quit and reopen FreeFirewall, or turn the filter off and on to get rule changes and alerts back." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch потерял связь с сетевым расширением. Нажмите «Отправить правила снова», закройте и снова откройте FreeSnitch или выключите и включите фильтр, чтобы изменения правил и запросы снова работали."
+            "value" : "FreeFirewall потерял связь с сетевым расширением. Нажмите «Отправить правила снова», закройте и снова откройте FreeFirewall или выключите и включите фильтр, чтобы изменения правил и запросы снова работали."
           }
         }
       }
     },
-    "FreeSnitch needs approval to filter traffic" : {
+    "FreeFirewall needs approval to filter traffic" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch требуется одобрение для фильтрации трафика"
+            "value" : "FreeFirewall требуется одобрение для фильтрации трафика"
           }
         }
       }
     },
-    "FreeSnitch needs your approval to monitor traffic" : {
+    "FreeFirewall needs your approval to monitor traffic" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch требуется ваше одобрение для мониторинга трафика"
+            "value" : "FreeFirewall требуется ваше одобрение для мониторинга трафика"
           }
         }
       }
     },
-    "FreeSnitch recognises a network by the MAC address of its gateway. It never reads the Wi-Fi name and never asks for Location Services." : {
+    "FreeFirewall recognises a network by the MAC address of its gateway. It never reads the Wi-Fi name and never asks for Location Services." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch узнаёт сеть по MAC-адресу её шлюза. Он никогда не читает имя сети Wi-Fi и не запрашивает доступ к Службам геолокации."
+            "value" : "FreeFirewall узнаёт сеть по MAC-адресу её шлюза. Он никогда не читает имя сети Wi-Fi и не запрашивает доступ к Службам геолокации."
           }
         }
       }
     },
-    "FreeSnitch restarted the network extension filter and the extension still rejected the helper policy. Turn the per-process firewall off and on again in FreeSnitch settings; restarting the Mac is not required." : {
+    "FreeFirewall restarted the network extension filter and the extension still rejected the helper policy. Turn the per-process firewall off and on again in FreeFirewall settings; restarting the Mac is not required." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch перезапустил фильтр сетевого расширения, но расширение по-прежнему отклоняет политику службы. Выключите и снова включите брандмауэр для процессов в настройках FreeSnitch; перезагружать Mac не нужно."
+            "value" : "FreeFirewall перезапустил фильтр сетевого расширения, но расширение по-прежнему отклоняет политику службы. Выключите и снова включите брандмауэр для процессов в настройках FreeFirewall; перезагружать Mac не нужно."
           }
         }
       }
     },
-    "FreeSnitch stops protecting this Mac right away." : {
+    "FreeFirewall stops protecting this Mac right away." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch сразу перестанет защищать этот Mac."
+            "value" : "FreeFirewall сразу перестанет защищать этот Mac."
           }
         }
       }
     },
-    "FreeSnitch won't replace it for you, because that copy may be running the network filter. %@" : {
+    "FreeFirewall won't replace it for you, because that copy may be running the network filter. %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не заменит её за вас, так как эта копия может выполнять сетевой фильтр. %@"
+            "value" : "FreeFirewall не заменит её за вас, так как эта копия может выполнять сетевой фильтр. %@"
           }
         }
       }
     },
-    "FreeSnitch's background helper hasn't been updated yet. Quit and reopen FreeSnitch to see which apps reached this address." : {
+    "FreeFirewall's background helper hasn't been updated yet. Quit and reopen FreeFirewall to see which apps reached this address." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Фоновая служба FreeSnitch ещё не обновлена. Закройте и снова откройте FreeSnitch, чтобы увидеть, какие приложения обращались к этому адресу."
+            "value" : "Фоновая служба FreeFirewall ещё не обновлена. Закройте и снова откройте FreeFirewall, чтобы увидеть, какие приложения обращались к этому адресу."
           }
         }
       }
@@ -6991,12 +6991,12 @@
         }
       }
     },
-    "Import rules from a FreeSnitch export, or from a legacy plain JSON array. This replaces the current rules." : {
+    "Import rules from a FreeFirewall export, or from a legacy plain JSON array. This replaces the current rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Импортируйте правила из экспорта FreeSnitch или из старого простого массива JSON. Текущие правила будут заменены."
+            "value" : "Импортируйте правила из экспорта FreeFirewall или из старого простого массива JSON. Текущие правила будут заменены."
           }
         }
       }
@@ -7196,12 +7196,12 @@
         }
       }
     },
-    "Install Command adds `%@`, a link to the tool inside FreeSnitch.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeSnitch removes it too." : {
+    "Install Command adds `%@`, a link to the tool inside FreeFirewall.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeFirewall removes it too." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Установить команду» добавляет `%@`, ссылку на инструмент внутри FreeSnitch.app. macOS один раз запросит пароль. Вы можете удалить её здесь в любое время, и удаление FreeSnitch тоже её удалит."
+            "value" : "«Установить команду» добавляет `%@`, ссылку на инструмент внутри FreeFirewall.app. macOS один раз запросит пароль. Вы можете удалить её здесь в любое время, и удаление FreeFirewall тоже её удалит."
           }
         }
       }
@@ -7256,12 +7256,12 @@
         }
       }
     },
-    "It is approved but not responding. FreeSnitch is restarting it. If macOS asks, authorize the restart. The enabled service is never unregistered and your approval stays intact." : {
+    "It is approved but not responding. FreeFirewall is restarting it. If macOS asks, authorize the restart. The enabled service is never unregistered and your approval stays intact." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Она одобрена, но не отвечает. FreeSnitch перезапускает её. Если macOS попросит, подтвердите перезапуск. Включённая служба не отменяет регистрацию, и ваше одобрение сохраняется."
+            "value" : "Она одобрена, но не отвечает. FreeFirewall перезапускает её. Если macOS попросит, подтвердите перезапуск. Включённая служба не отменяет регистрацию, и ваше одобрение сохраняется."
           }
         }
       }
@@ -7276,12 +7276,12 @@
         }
       }
     },
-    "Its background helper is also still there. Open Login Items & Extensions in System Settings and turn FreeSnitch off under “Allow in the Background”." : {
+    "Its background helper is also still there. Open Login Items & Extensions in System Settings and turn FreeFirewall off under “Allow in the Background”." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Его фоновая служба тоже осталась. Откройте «Объекты входа и расширения» в Системных настройках и выключите FreeSnitch в разделе «Разрешить в фоне»."
+            "value" : "Его фоновая служба тоже осталась. Откройте «Объекты входа и расширения» в Системных настройках и выключите FreeFirewall в разделе «Разрешить в фоне»."
           }
         }
       }
@@ -7316,12 +7316,12 @@
         }
       }
     },
-    "Keep %@ where it is until you have restarted your Mac and this message is gone. Deleting it before that leaves FreeSnitch without its helper, which runs the traffic monitor and the firewall rules." : {
+    "Keep %@ where it is until you have restarted your Mac and this message is gone. Deleting it before that leaves FreeFirewall without its helper, which runs the traffic monitor and the firewall rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не перемещайте %@, пока не перезагрузите Mac и это сообщение не исчезнет. Если удалить его раньше, FreeSnitch останется без службы, которая отвечает за мониторинг трафика и правила брандмауэра."
+            "value" : "Не перемещайте %@, пока не перезагрузите Mac и это сообщение не исчезнет. Если удалить его раньше, FreeFirewall останется без службы, которая отвечает за мониторинг трафика и правила брандмауэра."
           }
         }
       }
@@ -7396,22 +7396,22 @@
         }
       }
     },
-    "Launch FreeSnitch at login" : {
+    "Launch FreeFirewall at login" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открывать FreeSnitch при входе"
+            "value" : "Открывать FreeFirewall при входе"
           }
         }
       }
     },
-    "Safari, Mail and other apps load web pages through this shared macOS process, so FreeSnitch cannot tell which app this is for. A rule for it applies to web pages in all of them." : {
+    "Safari, Mail and other apps load web pages through this shared macOS process, so FreeFirewall cannot tell which app this is for. A rule for it applies to web pages in all of them." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS, поэтому FreeSnitch не может определить, для какого приложения это соединение. Правило для него действует для веб-страниц во всех этих приложениях."
+            "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS, поэтому FreeFirewall не может определить, для какого приложения это соединение. Правило для него действует для веб-страниц во всех этих приложениях."
           }
         }
       }
@@ -7595,22 +7595,22 @@
         }
       }
     },
-    "The connection to the FreeSnitch helper dropped before it answered: %@" : {
+    "The connection to the FreeFirewall helper dropped before it answered: %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Соединение со службой FreeSnitch прервалось до её ответа: %@"
+            "value" : "Соединение со службой FreeFirewall прервалось до её ответа: %@"
           }
         }
       }
     },
-    "The FreeSnitch helper did not answer within 10 seconds." : {
+    "The FreeFirewall helper did not answer within 10 seconds." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба FreeSnitch не ответила в течение 10 секунд."
+            "value" : "Служба FreeFirewall не ответила в течение 10 секунд."
           }
         }
       }
@@ -7826,7 +7826,7 @@
         }
       }
     },
-    "Lookups for %@ and %lld more go to %@, so FreeSnitch's DNS blocking doesn't apply to those names." : {
+    "Lookups for %@ and %lld more go to %@, so FreeFirewall's DNS blocking doesn't apply to those names." : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -7834,25 +7834,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Запросы для %@ и ещё %lld имени отправляются на %@, поэтому DNS-блокировка FreeSnitch к этим именам не применяется."
+                  "value" : "Запросы для %@ и ещё %lld имени отправляются на %@, поэтому DNS-блокировка FreeFirewall к этим именам не применяется."
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Запросы для %@ и ещё %lld имен отправляются на %@, поэтому DNS-блокировка FreeSnitch к этим именам не применяется."
+                  "value" : "Запросы для %@ и ещё %lld имен отправляются на %@, поэтому DNS-блокировка FreeFirewall к этим именам не применяется."
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Запросы для %@ и ещё %lld имен отправляются на %@, поэтому DNS-блокировка FreeSnitch к этим именам не применяется."
+                  "value" : "Запросы для %@ и ещё %lld имен отправляются на %@, поэтому DNS-блокировка FreeFirewall к этим именам не применяется."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Запросы для %@ и ещё %lld имени отправляются на %@, поэтому DNS-блокировка FreeSnitch к этим именам не применяется."
+                  "value" : "Запросы для %@ и ещё %lld имени отправляются на %@, поэтому DNS-блокировка FreeFirewall к этим именам не применяется."
                 }
               }
             }
@@ -7860,22 +7860,22 @@
         }
       }
     },
-    "Lookups for %@ go to %@, so FreeSnitch's DNS blocking doesn't apply to those names." : {
+    "Lookups for %@ go to %@, so FreeFirewall's DNS blocking doesn't apply to those names." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запросы для %@ отправляются на %@, поэтому DNS-блокировка FreeSnitch к этим именам не применяется."
+            "value" : "Запросы для %@ отправляются на %@, поэтому DNS-блокировка FreeFirewall к этим именам не применяется."
           }
         }
       }
     },
-    "MIT License · © 2026 FreeSnitch contributors" : {
+    "MIT License · © 2026 FreeFirewall contributors" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Лицензия MIT · © 2026 участники проекта FreeSnitch"
+            "value" : "Лицензия MIT · © 2026 участники проекта FreeFirewall"
           }
         }
       }
@@ -7960,62 +7960,62 @@
         }
       }
     },
-    "Most of what FreeSnitch does can also be done from Terminal with the `freesnitch` command: check its status, change the mode, manage rules and blocklists, and answer alerts. Scripts can use it too, since every command can answer in JSON." : {
+    "Most of what FreeFirewall does can also be done from Terminal with the `freefirewall` command: check its status, change the mode, manage rules and blocklists, and answer alerts. Scripts can use it too, since every command can answer in JSON." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Большую часть того, что делает FreeSnitch, можно делать и в Терминале командой `freesnitch`: проверять состояние, менять режим, управлять правилами и списками блокировки, отвечать на запросы. Ее могут использовать и скрипты, так как любая команда умеет отвечать в формате JSON."
+            "value" : "Большую часть того, что делает FreeFirewall, можно делать и в Терминале командой `freefirewall`: проверять состояние, менять режим, управлять правилами и списками блокировки, отвечать на запросы. Ее могут использовать и скрипты, так как любая команда умеет отвечать в формате JSON."
           }
         }
       }
     },
-    "Move FreeSnitch from Applications to the Trash in Finder, then drag it in again from the disk image." : {
+    "Move FreeFirewall from Applications to the Trash in Finder, then drag it in again from the disk image." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переместите FreeSnitch из папки «Программы» в Корзину в Finder, затем снова перетащите его из образа диска."
+            "value" : "Переместите FreeFirewall из папки «Программы» в Корзину в Finder, затем снова перетащите его из образа диска."
           }
         }
       }
     },
-    "Move FreeSnitch to /Applications" : {
+    "Move FreeFirewall to /Applications" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переместите FreeSnitch в /Applications"
+            "value" : "Переместите FreeFirewall в /Applications"
           }
         }
       }
     },
-    "Move FreeSnitch to /Applications before registering the helper." : {
+    "Move FreeFirewall to /Applications before registering the helper." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переместите FreeSnitch в /Applications перед регистрацией службы."
+            "value" : "Переместите FreeFirewall в /Applications перед регистрацией службы."
           }
         }
       }
     },
-    "Move FreeSnitch to Applications?" : {
+    "Move FreeFirewall to Applications?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переместить FreeSnitch в «Программы»?"
+            "value" : "Переместить FreeFirewall в «Программы»?"
           }
         }
       }
     },
-    "Move FreeSnitch to your Applications folder" : {
+    "Move FreeFirewall to your Applications folder" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переместите FreeSnitch в папку «Программы»"
+            "value" : "Переместите FreeFirewall в папку «Программы»"
           }
         }
       }
@@ -8040,12 +8040,12 @@
         }
       }
     },
-    "Moving FreeSnitch to the Trash" : {
+    "Moving FreeFirewall to the Trash" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Перемещение FreeSnitch в Корзину"
+            "value" : "Перемещение FreeFirewall в Корзину"
           }
         }
       }
@@ -8250,12 +8250,12 @@
         }
       }
     },
-    "Network owner data could not be downloaded. FreeSnitch tries again on the next launch." : {
+    "Network owner data could not be downloaded. FreeFirewall tries again on the next launch." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось загрузить данные о владельцах сетей. FreeSnitch попробует снова при следующем запуске."
+            "value" : "Не удалось загрузить данные о владельцах сетей. FreeFirewall попробует снова при следующем запуске."
           }
         }
       }
@@ -8421,12 +8421,12 @@
         }
       }
     },
-    "No DNS answers have been recorded, so destinations are shown as raw addresses. FreeSnitch only learns names from the DNS proxy, which runs when enforcement is on, and apps that resolve names themselves bypass it." : {
+    "No DNS answers have been recorded, so destinations are shown as raw addresses. FreeFirewall only learns names from the DNS proxy, which runs when enforcement is on, and apps that resolve names themselves bypass it." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS-ответы не записаны, поэтому адреса назначения показаны как IP-адреса. FreeSnitch узнает имена только через DNS-прокси, который работает при включенном применении правил, а приложения, сами разрешающие имена, его обходят."
+            "value" : "DNS-ответы не записаны, поэтому адреса назначения показаны как IP-адреса. FreeFirewall узнает имена только через DNS-прокси, который работает при включенном применении правил, а приложения, сами разрешающие имена, его обходят."
           }
         }
       }
@@ -8512,22 +8512,22 @@
         }
       }
     },
-    "Then quit FreeSnitch and delete it from the Trash." : {
+    "Then quit FreeFirewall and delete it from the Trash." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Затем закройте FreeSnitch и удалите его из Корзины."
+            "value" : "Затем закройте FreeFirewall и удалите его из Корзины."
           }
         }
       }
     },
-    "Then quit FreeSnitch and drag it from Applications to the Trash." : {
+    "Then quit FreeFirewall and drag it from Applications to the Trash." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Затем закройте FreeSnitch и перетащите его из папки «Программы» в Корзину."
+            "value" : "Затем закройте FreeFirewall и перетащите его из папки «Программы» в Корзину."
           }
         }
       }
@@ -8562,12 +8562,12 @@
         }
       }
     },
-    "To remove the background helper, open Login Items & Extensions in System Settings and turn FreeSnitch off under “Allow in the Background”." : {
+    "To remove the background helper, open Login Items & Extensions in System Settings and turn FreeFirewall off under “Allow in the Background”." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы удалить фоновую службу, откройте «Объекты входа и расширения» в Системных настройках и выключите FreeSnitch в разделе «Разрешить в фоне»."
+            "value" : "Чтобы удалить фоновую службу, откройте «Объекты входа и расширения» в Системных настройках и выключите FreeFirewall в разделе «Разрешить в фоне»."
           }
         }
       }
@@ -8874,12 +8874,12 @@
         }
       }
     },
-    "This range has more apps and destinations than FreeSnitch reads for this list, so some changes may be missing. Choose a shorter range to see them all." : {
+    "This range has more apps and destinations than FreeFirewall reads for this list, so some changes may be missing. Choose a shorter range to see them all." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В этом периоде больше приложений и адресов назначения, чем FreeSnitch читает для этого списка, поэтому некоторые изменения могут отсутствовать. Выберите более короткий период, чтобы увидеть их все."
+            "value" : "В этом периоде больше приложений и адресов назначения, чем FreeFirewall читает для этого списка, поэтому некоторые изменения могут отсутствовать. Выберите более короткий период, чтобы увидеть их все."
           }
         }
       }
@@ -9224,22 +9224,22 @@
         }
       }
     },
-    "Off by default. FreeSnitch estimates where this Mac is from its time zone, which needs no permission and never leaves the Mac. Turning this on asks macOS for your location once, only to place the marker the connection arcs start from." : {
+    "Off by default. FreeFirewall estimates where this Mac is from its time zone, which needs no permission and never leaves the Mac. Turning this on asks macOS for your location once, only to place the marker the connection arcs start from." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "По умолчанию выключено. FreeSnitch определяет положение этого Mac по часовому поясу: для этого не нужно разрешение, и данные не покидают Mac. Если включить, macOS один раз запросит вашу геопозицию, только чтобы поставить метку, от которой начинаются дуги соединений."
+            "value" : "По умолчанию выключено. FreeFirewall определяет положение этого Mac по часовому поясу: для этого не нужно разрешение, и данные не покидают Mac. Если включить, macOS один раз запросит вашу геопозицию, только чтобы поставить метку, от которой начинаются дуги соединений."
           }
         }
       }
     },
-    "Off by default. Turning this on lets FreeSnitch load a pf firewall anchor and run a DNS proxy, which changes how this Mac resolves names and filters packets. With it off, blocklists and pf rules do nothing, though decisions you make in Alert mode still apply to new connections." : {
+    "Off by default. Turning this on lets FreeFirewall load a pf firewall anchor and run a DNS proxy, which changes how this Mac resolves names and filters packets. With it off, blocklists and pf rules do nothing, though decisions you make in Alert mode still apply to new connections." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "По умолчанию выключено. При включении FreeSnitch загружает якорь брандмауэра pf и запускает DNS-прокси, что меняет то, как этот Mac разрешает имена и фильтрует пакеты. Когда выключено, списки блокировки и правила pf не действуют, но решения, принятые в режиме запросов, по-прежнему применяются к новым соединениям."
+            "value" : "По умолчанию выключено. При включении FreeFirewall загружает якорь брандмауэра pf и запускает DNS-прокси, что меняет то, как этот Mac разрешает имена и фильтрует пакеты. Когда выключено, списки блокировки и правила pf не действуют, но решения, принятые в режиме запросов, по-прежнему применяются к новым соединениям."
           }
         }
       }
@@ -9254,12 +9254,12 @@
         }
       }
     },
-    "Off: FreeSnitch is only watching." : {
+    "Off: FreeFirewall is only watching." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выключено: FreeSnitch только наблюдает."
+            "value" : "Выключено: FreeFirewall только наблюдает."
           }
         }
       }
@@ -9274,12 +9274,12 @@
         }
       }
     },
-    "One name per line. FreeSnitch keeps these itself; nothing is downloaded." : {
+    "One name per line. FreeFirewall keeps these itself; nothing is downloaded." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "По одному имени в строке. FreeSnitch хранит их сам, ничего не загружается."
+            "value" : "По одному имени в строке. FreeFirewall хранит их сам, ничего не загружается."
           }
         }
       }
@@ -9426,12 +9426,12 @@
         }
       }
     },
-    "Open System Settings under General > Login Items & Extensions and switch FreeSnitch on under \"Allow in the Background\". Until then no connections, rules or traffic can be shown." : {
+    "Open System Settings under General > Login Items & Extensions and switch FreeFirewall on under \"Allow in the Background\". Until then no connections, rules or traffic can be shown." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Откройте Системные настройки > Основные > Объекты входа и расширения и включите FreeSnitch в разделе «Разрешить в фоновом режиме». До этого соединения, правила и трафик показать нельзя."
+            "value" : "Откройте Системные настройки > Основные > Объекты входа и расширения и включите FreeFirewall в разделе «Разрешить в фоновом режиме». До этого соединения, правила и трафик показать нельзя."
           }
         }
       }
@@ -9467,12 +9467,12 @@
         }
       }
     },
-    "Paste it into Terminal and press Return, then open FreeSnitch again." : {
+    "Paste it into Terminal and press Return, then open FreeFirewall again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вставьте ее в Терминал и нажмите Return, затем снова откройте FreeSnitch."
+            "value" : "Вставьте ее в Терминал и нажмите Return, затем снова откройте FreeFirewall."
           }
         }
       }
@@ -9517,12 +9517,12 @@
         }
       }
     },
-    "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules." : {
+    "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. FreeFirewall removes the saved policy, so after a restart the filter allows everything until this app sends the current rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сохранённая политика запуска: операция «%@» не удалась: %@ Текущая фильтрация не меняется. FreeSnitch удаляет сохранённую политику, поэтому после перезапуска фильтр разрешает всё, пока приложение не отправит текущие правила."
+            "value" : "Сохранённая политика запуска: операция «%@» не удалась: %@ Текущая фильтрация не меняется. FreeFirewall удаляет сохранённую политику, поэтому после перезапуска фильтр разрешает всё, пока приложение не отправит текущие правила."
           }
         }
       }
@@ -9568,12 +9568,12 @@
         }
       }
     },
-    "Places an app started connecting to after it was updated. New versions often add new servers, so this is a pointer, not an alarm. When FreeSnitch can't tell an app's version, it says so instead of guessing." : {
+    "Places an app started connecting to after it was updated. New versions often add new servers, so this is a pointer, not an alarm. When FreeFirewall can't tell an app's version, it says so instead of guessing." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Места, к которым приложение начало подключаться после обновления. Новые версии часто добавляют новые серверы, так что это подсказка, а не тревога. Если FreeSnitch не может определить версию приложения, он так и сообщает, а не гадает."
+            "value" : "Места, к которым приложение начало подключаться после обновления. Новые версии часто добавляют новые серверы, так что это подсказка, а не тревога. Если FreeFirewall не может определить версию приложения, он так и сообщает, а не гадает."
           }
         }
       }
@@ -9733,12 +9733,12 @@
         }
       }
     },
-    "PureSnitch is still installed on this Mac. Its network filter and FreeSnitch's must not run together. %@ Your PureSnitch data is kept." : {
+    "PureSnitch is still installed on this Mac. Its network filter and FreeFirewall's must not run together. %@ Your PureSnitch data is kept." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PureSnitch все ещё установлен на этом Mac. Его сетевой фильтр и фильтр FreeSnitch не должны работать одновременно. %@ Ваши данные PureSnitch сохраняются."
+            "value" : "PureSnitch все ещё установлен на этом Mac. Его сетевой фильтр и фильтр FreeFirewall не должны работать одновременно. %@ Ваши данные PureSnitch сохраняются."
           }
         }
       }
@@ -9753,22 +9753,22 @@
         }
       }
     },
-    "PureSnitch's app is gone, but macOS is still running its network extension, and its filter and FreeSnitch's must not run together. If you just removed PureSnitch, restart your Mac first. If it is still there after that, open System Settings > General > Login Items & Extensions, find PureSnitch under Extensions, click its info button and delete its network extension there." : {
+    "PureSnitch's app is gone, but macOS is still running its network extension, and its filter and FreeFirewall's must not run together. If you just removed PureSnitch, restart your Mac first. If it is still there after that, open System Settings > General > Login Items & Extensions, find PureSnitch under Extensions, click its info button and delete its network extension there." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приложения PureSnitch больше нет, но macOS все ещё запускает его сетевое расширение, а его фильтр и фильтр FreeSnitch не должны работать одновременно. Если вы только что удалили PureSnitch, сначала перезагрузите Mac. Если расширение останется и после этого, откройте Системные настройки > Основные > Объекты входа и расширения, найдите PureSnitch в разделе «Расширения», нажмите кнопку информации и удалите там его сетевое расширение."
+            "value" : "Приложения PureSnitch больше нет, но macOS все ещё запускает его сетевое расширение, а его фильтр и фильтр FreeFirewall не должны работать одновременно. Если вы только что удалили PureSnitch, сначала перезагрузите Mac. Если расширение останется и после этого, откройте Системные настройки > Основные > Объекты входа и расширения, найдите PureSnitch в разделе «Расширения», нажмите кнопку информации и удалите там его сетевое расширение."
           }
         }
       }
     },
-    "PureSnitch's helper is still installed. FreeSnitch can stop and remove that helper; macOS asks for your password once." : {
+    "PureSnitch's helper is still installed. FreeFirewall can stop and remove that helper; macOS asks for your password once." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба PureSnitch все ещё установлена. FreeSnitch может остановить и удалить ее, macOS один раз запросит ваш пароль."
+            "value" : "Служба PureSnitch все ещё установлена. FreeFirewall может остановить и удалить ее, macOS один раз запросит ваш пароль."
           }
         }
       }
@@ -9793,32 +9793,32 @@
         }
       }
     },
-    "Put FreeSnitch into Applications again" : {
+    "Put FreeFirewall into Applications again" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Снова поместите FreeSnitch в «Программы»"
+            "value" : "Снова поместите FreeFirewall в «Программы»"
           }
         }
       }
     },
-    "Quit FreeSnitch" : {
+    "Quit FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завершить FreeSnitch"
+            "value" : "Завершить FreeFirewall"
           }
         }
       }
     },
-    "Quit FreeSnitch, then drag this copy onto it in Finder and choose Replace." : {
+    "Quit FreeFirewall, then drag this copy onto it in Finder and choose Replace." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завершите FreeSnitch, затем перетащите эту копию на него в Finder и выберите «Заменить»."
+            "value" : "Завершите FreeFirewall, затем перетащите эту копию на него в Finder и выберите «Заменить»."
           }
         }
       }
@@ -10333,12 +10333,12 @@
         }
       }
     },
-    "Registered the helper again from %@ after copying FreeSnitch out of ~/Applications." : {
+    "Registered the helper again from %@, where FreeFirewall is now." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба снова зарегистрирована из %@ после копирования FreeSnitch из ~/Applications."
+            "value" : "Служба снова зарегистрирована из %@, где теперь находится FreeFirewall."
           }
         }
       }
@@ -10353,12 +10353,12 @@
         }
       }
     },
-    "Reinstall FreeSnitch with Homebrew" : {
+    "Reinstall FreeFirewall with Homebrew" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переустановить FreeSnitch через Homebrew"
+            "value" : "Переустановить FreeFirewall через Homebrew"
           }
         }
       }
@@ -10553,22 +10553,22 @@
         }
       }
     },
-    "Removed the saved rules for the next start. %@ After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules." : {
+    "Removed the saved rules for the next start. %@ After a restart the per-process filter lets every connection through until FreeFirewall sends the current rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сохранённые правила для следующего запуска удалены. %@ После перезапуска фильтр процессов пропускает все соединения, пока FreeSnitch не отправит текущие правила."
+            "value" : "Сохранённые правила для следующего запуска удалены. %@ После перезапуска фильтр процессов пропускает все соединения, пока FreeFirewall не отправит текущие правила."
           }
         }
       }
     },
-    "Removes FreeSnitch and everything it installed from this Mac." : {
+    "Removes FreeFirewall and everything it installed from this Mac." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Удаляет FreeSnitch и всё, что он установил на этот Mac."
+            "value" : "Удаляет FreeFirewall и всё, что он установил на этот Mac."
           }
         }
       }
@@ -10703,12 +10703,12 @@
         }
       }
     },
-    "Restart your Mac when it suits you; that finishes removing PureSnitch's network extension. If macOS keeps it, FreeSnitch tells you where to delete it in System Settings." : {
+    "Restart your Mac when it suits you; that finishes removing PureSnitch's network extension. If macOS keeps it, FreeFirewall tells you where to delete it in System Settings." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Перезагрузите Mac, когда вам будет удобно: это завершит удаление сетевого расширения PureSnitch. Если macOS его сохранит, FreeSnitch подскажет, где удалить его в Системных настройках."
+            "value" : "Перезагрузите Mac, когда вам будет удобно: это завершит удаление сетевого расширения PureSnitch. Если macOS его сохранит, FreeFirewall подскажет, где удалить его в Системных настройках."
           }
         }
       }
@@ -10803,12 +10803,12 @@
         }
       }
     },
-    "Rules FreeSnitch suggests from what it recorded, each for one app and one destination. Nothing changes until you accept a suggestion, one at a time." : {
+    "Rules FreeFirewall suggests from what it recorded, each for one app and one destination. Nothing changes until you accept a suggestion, one at a time." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правила, которые FreeSnitch предлагает на основе записанных данных, каждое для одного приложения и одного адреса назначения. Ничего не изменится, пока вы не примете предложение, по одному за раз."
+            "value" : "Правила, которые FreeFirewall предлагает на основе записанных данных, каждое для одного приложения и одного адреса назначения. Ничего не изменится, пока вы не примете предложение, по одному за раз."
           }
         }
       }
@@ -11023,12 +11023,12 @@
         }
       }
     },
-    "Select a rule to see its details. See the FreeSnitch Help, chapter [Anatomy of a rule](https://github.com/isaaclins/freesnitch#anatomy-of-a-rule) for more information." : {
+    "Select a rule to see its details. See the FreeFirewall Help, chapter [Anatomy of a rule](https://github.com/isaaclins/freefirewall#anatomy-of-a-rule) for more information." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выберите правило, чтобы увидеть подробности. Дополнительные сведения см. в Справке FreeSnitch, глава [Anatomy of a rule](https://github.com/isaaclins/freesnitch#anatomy-of-a-rule)."
+            "value" : "Выберите правило, чтобы увидеть подробности. Дополнительные сведения см. в Справке FreeFirewall, глава [Anatomy of a rule](https://github.com/isaaclins/freefirewall#anatomy-of-a-rule)."
           }
         }
       }
@@ -11154,12 +11154,12 @@
         }
       }
     },
-    "Show FreeSnitch in the Dock" : {
+    "Show FreeFirewall in the Dock" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Показывать FreeSnitch в Dock"
+            "value" : "Показывать FreeFirewall в Dock"
           }
         }
       }
@@ -11224,12 +11224,12 @@
         }
       }
     },
-    "Show what FreeSnitch is doing" : {
+    "Show what FreeFirewall is doing" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Показать, что делает FreeSnitch"
+            "value" : "Показать, что делает FreeFirewall"
           }
         }
       }
@@ -11294,12 +11294,12 @@
         }
       }
     },
-    "Starting the FreeSnitch firewall" : {
+    "Starting the FreeFirewall firewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запуск брандмауэра FreeSnitch"
+            "value" : "Запуск брандмауэра FreeFirewall"
           }
         }
       }
@@ -11475,42 +11475,42 @@
         }
       }
     },
-    "The FreeSnitch helper is not connected." : {
+    "The FreeFirewall helper is not connected." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба FreeSnitch не подключена."
+            "value" : "Служба FreeFirewall не подключена."
           }
         }
       }
     },
-    "The FreeSnitch helper is not connected. %@" : {
+    "The FreeFirewall helper is not connected. %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба FreeSnitch не подключена. %@"
+            "value" : "Служба FreeFirewall не подключена. %@"
           }
         }
       }
     },
-    "The FreeSnitch helper isn't registered yet" : {
+    "The FreeFirewall helper isn't registered yet" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба FreeSnitch ещё не зарегистрирована"
+            "value" : "Служба FreeFirewall ещё не зарегистрирована"
           }
         }
       }
     },
-    "The FreeSnitch helper state is unknown" : {
+    "The FreeFirewall helper state is unknown" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Состояние службы FreeSnitch неизвестно"
+            "value" : "Состояние службы FreeFirewall неизвестно"
           }
         }
       }
@@ -11667,12 +11667,12 @@
         }
       }
     },
-    "The copy in Applications is the build with the network filter. This copy is the monitor-only build, so replacing it turns per-app filtering off. To keep filtering, open FreeSnitch from Applications instead. To replace it anyway: %@" : {
+    "The copy in Applications is the build with the network filter. This copy is the monitor-only build, so replacing it turns per-app filtering off. To keep filtering, open FreeFirewall from Applications instead. To replace it anyway: %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Копия в папке «Программы» — это сборка с сетевым фильтром. Эта копия — сборка только для мониторинга, поэтому замена отключит фильтрацию по приложениям. Чтобы сохранить фильтрацию, откройте FreeSnitch из папки «Программы». Чтобы всё равно заменить: %@"
+            "value" : "Копия в папке «Программы» — это сборка с сетевым фильтром. Эта копия — сборка только для мониторинга, поэтому замена отключит фильтрацию по приложениям. Чтобы сохранить фильтрацию, откройте FreeFirewall из папки «Программы». Чтобы всё равно заменить: %@"
           }
         }
       }
@@ -11687,17 +11687,17 @@
         }
       }
     },
-    "The copy in Applications still carries the download flag and FreeSnitch isn't allowed to clear it" : {
+    "The copy in Applications still carries the download flag and FreeFirewall isn't allowed to clear it" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "У копии в папке «Программы» всё ещё есть отметка о загрузке, и FreeSnitch не может её снять"
+            "value" : "У копии в папке «Программы» всё ещё есть отметка о загрузке, и FreeFirewall не может её снять"
           }
         }
       }
     },
-    "The current rules are still not saved for the next start after %lld retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts." : {
+    "The current rules are still not saved for the next start after %lld retries. FreeFirewall saves them again with the next rule change, with Send Rules Again, or when the app restarts." : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -11705,25 +11705,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попытки. FreeSnitch сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
+                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попытки. FreeFirewall сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попыток. FreeSnitch сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
+                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попыток. FreeFirewall сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попыток. FreeSnitch сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
+                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попыток. FreeFirewall сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попытки. FreeSnitch сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
+                  "value" : "Текущие правила всё ещё не сохранены для следующего запуска после %lld попытки. FreeFirewall сохранит их снова при следующем изменении правил, по кнопке «Отправить правила снова» или при перезапуске приложения."
                 }
               }
             }
@@ -11735,13 +11735,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The current rules are still not saved for the next start after %lld retry. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
+                  "value" : "The current rules are still not saved for the next start after %lld retry. FreeFirewall saves them again with the next rule change, with Send Rules Again, or when the app restarts."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The current rules are still not saved for the next start after %lld retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
+                  "value" : "The current rules are still not saved for the next start after %lld retries. FreeFirewall saves them again with the next rule change, with Send Rules Again, or when the app restarts."
                 }
               }
             }
@@ -11891,22 +11891,22 @@
         }
       }
     },
-    "The file is not a FreeSnitch rule export: it is neither a %@ document nor a JSON array of rules." : {
+    "The file is not a FreeFirewall rule export: it is neither a %@ document nor a JSON array of rules." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Файл не является экспортом правил FreeSnitch: это не документ %@ и не JSON-массив правил."
+            "value" : "Файл не является экспортом правил FreeFirewall: это не документ %@ и не JSON-массив правил."
           }
         }
       }
     },
-    "The filter is using them now, but after a restart it may not have them until FreeSnitch sends them again." : {
+    "The filter is using them now, but after a restart it may not have them until FreeFirewall sends them again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сейчас фильтр их использует, но после перезагрузки они могут отсутствовать, пока FreeSnitch не отправит их снова."
+            "value" : "Сейчас фильтр их использует, но после перезагрузки они могут отсутствовать, пока FreeFirewall не отправит их снова."
           }
         }
       }
@@ -11931,12 +11931,12 @@
         }
       }
     },
-    "The filtering behavior of FreeSnitch is defined by the rules listed here." : {
+    "The filtering behavior of FreeFirewall is defined by the rules listed here." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Поведение фильтрации FreeSnitch определяется перечисленными здесь правилами."
+            "value" : "Поведение фильтрации FreeFirewall определяется перечисленными здесь правилами."
           }
         }
       }
@@ -11946,7 +11946,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Режим фильтрации. В режиме запросов FreeSnitch спрашивает о новых соединениях."
+            "value" : "Режим фильтрации. В режиме запросов FreeFirewall спрашивает о новых соединениях."
           }
         }
       }
@@ -12203,12 +12203,12 @@
         }
       }
     },
-    "The helper process is running v%@, but the installed app is v%@. Waiting for you to authorize the restart. FreeSnitch only restarts the existing service; it never unregisters it." : {
+    "The helper process is running v%@, but the installed app is v%@. Waiting for you to authorize the restart. FreeFirewall only restarts the existing service; it never unregisters it." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Процесс службы работает в версии %1$@, но установленное приложение имеет версию %2$@. Ожидается ваше подтверждение перезапуска. FreeSnitch только перезапускает существующую службу и никогда не отменяет её регистрацию."
+            "value" : "Процесс службы работает в версии %1$@, но установленное приложение имеет версию %2$@. Ожидается ваше подтверждение перезапуска. FreeFirewall только перезапускает существующую службу и никогда не отменяет её регистрацию."
           }
         }
       }
@@ -12515,12 +12515,12 @@
         }
       }
     },
-    "The helper runs from another copy of FreeSnitch" : {
+    "The helper runs from another copy of FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба запускается из другой копии FreeSnitch"
+            "value" : "Служба запускается из другой копии FreeFirewall"
           }
         }
       }
@@ -12545,12 +12545,12 @@
         }
       }
     },
-    "The helper's declaration inside this copy of FreeSnitch is missing or unreadable. Download the signed release again and replace this copy." : {
+    "The helper's declaration inside this copy of FreeFirewall is missing or unreadable. Download the signed release again and replace this copy." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Описание службы в этой копии FreeSnitch отсутствует или не читается. Загрузите подписанный выпуск заново и замените эту копию."
+            "value" : "Описание службы в этой копии FreeFirewall отсутствует или не читается. Загрузите подписанный выпуск заново и замените эту копию."
           }
         }
       }
@@ -12605,32 +12605,32 @@
         }
       }
     },
-    "The network extension is active, but it has not received a rule snapshot. FreeSnitch is monitoring traffic only until the rules are delivered." : {
+    "The network extension is active, but it has not received a rule snapshot. FreeFirewall is monitoring traffic only until the rules are delivered." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сетевое расширение активно, но не получило снимок правил. Пока правила не доставлены, FreeSnitch только отслеживает трафик."
+            "value" : "Сетевое расширение активно, но не получило снимок правил. Пока правила не доставлены, FreeFirewall только отслеживает трафик."
           }
         }
       }
     },
-    "The network extension is active, but its rule snapshot is invalid: %@. FreeSnitch is not filtering traffic." : {
+    "The network extension is active, but its rule snapshot is invalid: %@. FreeFirewall is not filtering traffic." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сетевое расширение активно, но его снимок правил недействителен: %@. FreeSnitch не фильтрует трафик."
+            "value" : "Сетевое расширение активно, но его снимок правил недействителен: %@. FreeFirewall не фильтрует трафик."
           }
         }
       }
     },
-    "The network extension is staged but not approved. Until you approve it under General > Login Items & Extensions > Network Extensions, FreeSnitch can monitor traffic but cannot filter connections or show alerts." : {
+    "The network extension is staged but not approved. Until you approve it under General > Login Items & Extensions > Network Extensions, FreeFirewall can monitor traffic but cannot filter connections or show alerts." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сетевое расширение подготовлено, но не одобрено. Пока вы не одобрите его в разделе Основные > Объекты входа и расширения > Сетевые расширения, FreeSnitch может отслеживать трафик, но не может фильтровать соединения и показывать запросы."
+            "value" : "Сетевое расширение подготовлено, но не одобрено. Пока вы не одобрите его в разделе Основные > Объекты входа и расширения > Сетевые расширения, FreeFirewall может отслеживать трафик, но не может фильтровать соединения и показывать запросы."
           }
         }
       }
@@ -12675,7 +12675,7 @@
         }
       }
     },
-    "The older saved rules could still not be removed after %lld retries. FreeSnitch tries again with the next rule change or when the app restarts." : {
+    "The older saved rules could still not be removed after %lld retries. FreeFirewall tries again with the next rule change or when the app restarts." : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -12683,25 +12683,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попытки. FreeSnitch попробует снова при следующем изменении правил или перезапуске приложения."
+                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попытки. FreeFirewall попробует снова при следующем изменении правил или перезапуске приложения."
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попыток. FreeSnitch попробует снова при следующем изменении правил или перезапуске приложения."
+                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попыток. FreeFirewall попробует снова при следующем изменении правил или перезапуске приложения."
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попыток. FreeSnitch попробует снова при следующем изменении правил или перезапуске приложения."
+                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попыток. FreeFirewall попробует снова при следующем изменении правил или перезапуске приложения."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попытки. FreeSnitch попробует снова при следующем изменении правил или перезапуске приложения."
+                  "value" : "Старые сохранённые правила всё ещё не удалось удалить после %lld попытки. FreeFirewall попробует снова при следующем изменении правил или перезапуске приложения."
                 }
               }
             }
@@ -12713,13 +12713,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The older saved rules could still not be removed after %lld retry. FreeSnitch tries again with the next rule change or when the app restarts."
+                  "value" : "The older saved rules could still not be removed after %lld retry. FreeFirewall tries again with the next rule change or when the app restarts."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The older saved rules could still not be removed after %lld retries. FreeSnitch tries again with the next rule change or when the app restarts."
+                  "value" : "The older saved rules could still not be removed after %lld retries. FreeFirewall tries again with the next rule change or when the app restarts."
                 }
               }
             }
@@ -12999,22 +12999,22 @@
         }
       }
     },
-    "The rule is deleted from FreeSnitch. The connection it covered follows the current mode again." : {
+    "The rule is deleted from FreeFirewall. The connection it covered follows the current mode again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правило будет удалено из FreeSnitch. Соединение, к которому оно относилось, снова будет подчиняться текущему режиму."
+            "value" : "Правило будет удалено из FreeFirewall. Соединение, к которому оно относилось, снова будет подчиняться текущему режиму."
           }
         }
       }
     },
-    "The rule is deleted from FreeSnitch. This row goes back to no decision, and the next connection follows the current mode." : {
+    "The rule is deleted from FreeFirewall. This row goes back to no decision, and the next connection follows the current mode." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правило будет удалено из FreeSnitch. Для этой строки решения больше не будет, а следующее соединение будет подчиняться текущему режиму."
+            "value" : "Правило будет удалено из FreeFirewall. Для этой строки решения больше не будет, а следующее соединение будет подчиняться текущему режиму."
           }
         }
       }
@@ -13104,7 +13104,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось подготовить удаление FreeSnitch."
+            "value" : "Не удалось подготовить удаление FreeFirewall."
           }
         }
       }
@@ -13317,12 +13317,12 @@
         }
       }
     },
-    "They are kept, so they come back if you install FreeSnitch again. So is the record of every connection FreeSnitch has seen, unless you delete history in Insights first." : {
+    "They are kept, so they come back if you install FreeFirewall again. So is the record of every connection FreeFirewall has seen, unless you delete history in Insights first." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Они сохраняются и вернутся, если вы снова установите FreeSnitch. Запись всех соединений, которые видел FreeSnitch, тоже сохраняется, если сначала не удалить историю в Insights."
+            "value" : "Они сохраняются и вернутся, если вы снова установите FreeFirewall. Запись всех соединений, которые видел FreeFirewall, тоже сохраняется, если сначала не удалить историю в Insights."
           }
         }
       }
@@ -13347,42 +13347,42 @@
         }
       }
     },
-    "This Mac sends its lookups to %@ directly. FreeSnitch does not change your network settings. To send them through FreeSnitch, set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS. A DNS profile, VPN or DNS app takes priority over that. Set it back before you turn enforcement off or remove FreeSnitch, or this Mac cannot look up names." : {
+    "This Mac sends its lookups to %@ directly. FreeFirewall does not change your network settings. To send them through FreeFirewall, set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS. A DNS profile, VPN or DNS app takes priority over that. Set it back before you turn enforcement off or remove FreeFirewall, or this Mac cannot look up names." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот Mac отправляет DNS-запросы напрямую на %@. FreeSnitch не меняет ваши сетевые настройки. Чтобы запросы шли через FreeSnitch, укажите DNS-сервер 127.0.0.1 в меню «Системные настройки» > «Сеть» > ваша сеть > «Подробнее» > «DNS». DNS-профиль, VPN или DNS-приложение имеют приоритет над этой настройкой. Верните прежнее значение, прежде чем выключить фильтрацию или удалить FreeSnitch, иначе этот Mac не сможет разрешать имена."
+            "value" : "Этот Mac отправляет DNS-запросы напрямую на %@. FreeFirewall не меняет ваши сетевые настройки. Чтобы запросы шли через FreeFirewall, укажите DNS-сервер 127.0.0.1 в меню «Системные настройки» > «Сеть» > ваша сеть > «Подробнее» > «DNS». DNS-профиль, VPN или DNS-приложение имеют приоритет над этой настройкой. Верните прежнее значение, прежде чем выключить фильтрацию или удалить FreeFirewall, иначе этот Mac не сможет разрешать имена."
           }
         }
       }
     },
-    "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. %@" : {
+    "This Mac's DNS server is FreeFirewall, which filters lookups and forwards the rest over HTTPS. %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS-сервер этого Mac — FreeSnitch: он фильтрует DNS-запросы, а остальные пересылает по HTTPS. %@"
+            "value" : "DNS-сервер этого Mac — FreeFirewall: он фильтрует DNS-запросы, а остальные пересылает по HTTPS. %@"
           }
         }
       }
     },
-    "This Mac's DNS servers include %@, an address of this Mac itself. The FreeSnitch DNS proxy only answers on 127.0.0.1, so lookups sent there get no answer unless another DNS app answers. To use FreeSnitch, turn enforcement on and set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS." : {
+    "This Mac's DNS servers include %@, an address of this Mac itself. The FreeFirewall DNS proxy only answers on 127.0.0.1, so lookups sent there get no answer unless another DNS app answers. To use FreeFirewall, turn enforcement on and set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Среди DNS-серверов этого Mac есть %@ — адрес самого этого Mac. DNS-прокси FreeSnitch отвечает только на 127.0.0.1, поэтому запросы туда остаются без ответа, если там не отвечает другое DNS-приложение. Чтобы использовать FreeSnitch, включите фильтрацию и укажите DNS-сервер 127.0.0.1 в меню «Системные настройки» > «Сеть» > ваша сеть > «Подробнее» > «DNS»."
+            "value" : "Среди DNS-серверов этого Mac есть %@ — адрес самого этого Mac. DNS-прокси FreeFirewall отвечает только на 127.0.0.1, поэтому запросы туда остаются без ответа, если там не отвечает другое DNS-приложение. Чтобы использовать FreeFirewall, включите фильтрацию и укажите DNS-сервер 127.0.0.1 в меню «Системные настройки» > «Сеть» > ваша сеть > «Подробнее» > «DNS»."
           }
         }
       }
     },
-    "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement on, or set the DNS server back in System Settings > Network." : {
+    "This Mac's DNS server is set to this Mac, but the FreeFirewall DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement on, or set the DNS server back in System Settings > Network." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В качестве DNS-сервера указан сам этот Mac, но DNS-прокси FreeSnitch не запущен. Если там не отвечает другое DNS-приложение, имена не разрешаются. Включите фильтрацию или верните прежний DNS-сервер в меню «Системные настройки» > «Сеть»."
+            "value" : "В качестве DNS-сервера указан сам этот Mac, но DNS-прокси FreeFirewall не запущен. Если там не отвечает другое DNS-приложение, имена не разрешаются. Включите фильтрацию или верните прежний DNS-сервер в меню «Системные настройки» > «Сеть»."
           }
         }
       }
@@ -13407,12 +13407,12 @@
         }
       }
     },
-    "This app copy does not contain both the helper declaration and executable, so registration cannot be attempted. Install the signed FreeSnitch release again." : {
+    "This app copy does not contain both the helper declaration and executable, so registration cannot be attempted. Install the signed FreeFirewall release again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В этой копии приложения нет описания службы или её исполняемого файла, поэтому регистрация невозможна. Установите подписанный выпуск FreeSnitch заново."
+            "value" : "В этой копии приложения нет описания службы или её исполняемого файла, поэтому регистрация невозможна. Установите подписанный выпуск FreeFirewall заново."
           }
         }
       }
@@ -13479,22 +13479,22 @@
         }
       }
     },
-    "This copy of FreeSnitch does not include a supported Network Extension. Traffic monitoring can continue, but the firewall is not filtering connections." : {
+    "This copy of FreeFirewall does not include a supported Network Extension. Traffic monitoring can continue, but the firewall is not filtering connections." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эта копия FreeSnitch не содержит поддерживаемого сетевого расширения. Мониторинг трафика может продолжаться, но брандмауэр не фильтрует соединения."
+            "value" : "Эта копия FreeFirewall не содержит поддерживаемого сетевого расширения. Мониторинг трафика может продолжаться, но брандмауэр не фильтрует соединения."
           }
         }
       }
     },
-    "This copy of FreeSnitch isn't signed the way macOS requires for a helper. Download the signed release again and replace this copy." : {
+    "This copy of FreeFirewall isn't signed the way macOS requires for a helper. Download the signed release again and replace this copy." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эта копия FreeSnitch подписана не так, как macOS требует для службы. Загрузите подписанный выпуск заново и замените эту копию."
+            "value" : "Эта копия FreeFirewall подписана не так, как macOS требует для службы. Загрузите подписанный выпуск заново и замените эту копию."
           }
         }
       }
@@ -13519,7 +13519,7 @@
         }
       }
     },
-    "This permanently removes %lld rules from FreeSnitch." : {
+    "This permanently removes %lld rules from FreeFirewall." : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -13527,25 +13527,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld правило будет безвозвратно удалено из FreeSnitch."
+                  "value" : "%lld правило будет безвозвратно удалено из FreeFirewall."
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld правила будут безвозвратно удалены из FreeSnitch."
+                  "value" : "%lld правила будут безвозвратно удалены из FreeFirewall."
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld правил будут безвозвратно удалены из FreeSnitch."
+                  "value" : "%lld правил будут безвозвратно удалены из FreeFirewall."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld правил будут безвозвратно удалены из FreeSnitch."
+                  "value" : "%lld правил будут безвозвратно удалены из FreeFirewall."
                 }
               }
             }
@@ -13613,22 +13613,22 @@
         }
       }
     },
-    "This signed app still contains the helper declaration and executable, but SMAppService lost or cannot find its registration record. Background App Activity may still show FreeSnitch as on while launchd has no service. Register it again; toggling that switch alone is not sufficient." : {
+    "This signed app still contains the helper declaration and executable, but SMAppService lost or cannot find its registration record. Background App Activity may still show FreeFirewall as on while launchd has no service. Register it again; toggling that switch alone is not sufficient." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это подписанное приложение по-прежнему содержит описание службы и её исполняемый файл, но SMAppService потерял или не может найти запись о её регистрации. В разделе «Фоновая активность приложений» FreeSnitch может отображаться включённым, хотя в launchd службы нет. Зарегистрируйте её заново: одного переключения этого параметра недостаточно."
+            "value" : "Это подписанное приложение по-прежнему содержит описание службы и её исполняемый файл, но SMAppService потерял или не может найти запись о её регистрации. В разделе «Фоновая активность приложений» FreeFirewall может отображаться включённым, хотя в launchd службы нет. Зарегистрируйте её заново: одного переключения этого параметра недостаточно."
           }
         }
       }
     },
-    "This turns off FreeSnitch and removes everything it installed: its network filter, its background helper and its firewall rules. Then FreeSnitch moves itself to the Trash and quits." : {
+    "This turns off FreeFirewall and removes everything it installed: its network filter, its background helper and its firewall rules. Then FreeFirewall moves itself to the Trash and quits." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch будет выключен, и всё, что он установил, будет удалено: сетевой фильтр, фоновая служба и правила брандмауэра. Затем FreeSnitch переместит себя в Корзину и завершит работу."
+            "value" : "FreeFirewall будет выключен, и всё, что он установил, будет удалено: сетевой фильтр, фоновая служба и правила брандмауэра. Затем FreeFirewall переместит себя в Корзину и завершит работу."
           }
         }
       }
@@ -13653,32 +13653,32 @@
         }
       }
     },
-    "To use FreeSnitch's DNS while it is connected, turn off Use Tailscale DNS Settings in the Tailscale menu, then set this Mac's DNS server to 127.0.0.1 if it isn't already." : {
+    "To use FreeFirewall's DNS while it is connected, turn off Use Tailscale DNS Settings in the Tailscale menu, then set this Mac's DNS server to 127.0.0.1 if it isn't already." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы использовать DNS FreeSnitch, пока Tailscale подключён, выключите Use Tailscale DNS Settings в меню Tailscale, а затем укажите для этого Mac DNS-сервер 127.0.0.1, если он ещё не указан."
+            "value" : "Чтобы использовать DNS FreeFirewall, пока Tailscale подключён, выключите Use Tailscale DNS Settings в меню Tailscale, а затем укажите для этого Mac DNS-сервер 127.0.0.1, если он ещё не указан."
           }
         }
       }
     },
-    "To use FreeSnitch's DNS while it is connected, turn off the VPN's own DNS in its settings, if it has that option, then set this Mac's DNS server to 127.0.0.1 if it isn't already." : {
+    "To use FreeFirewall's DNS while it is connected, turn off the VPN's own DNS in its settings, if it has that option, then set this Mac's DNS server to 127.0.0.1 if it isn't already." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы использовать DNS FreeSnitch, пока VPN подключена, выключите собственный DNS VPN в её настройках, если такой параметр есть, а затем укажите для этого Mac DNS-сервер 127.0.0.1, если он ещё не указан."
+            "value" : "Чтобы использовать DNS FreeFirewall, пока VPN подключена, выключите собственный DNS VPN в её настройках, если такой параметр есть, а затем укажите для этого Mac DNS-сервер 127.0.0.1, если он ещё не указан."
           }
         }
       }
     },
-    "Today FreeSnitch has asked about %lld new connections and silently allowed %lld it already knew." : {
+    "Today FreeFirewall has asked about %lld new connections and silently allowed %lld it already knew." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сегодня FreeSnitch запросил решение для %#@asked@ и тихо разрешил %#@allowed@."
+            "value" : "Сегодня FreeFirewall запросил решение для %#@asked@ и тихо разрешил %#@allowed@."
           },
           "substitutions" : {
             "asked" : {
@@ -13750,7 +13750,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Today FreeSnitch has asked about %#@asked@ and silently allowed %#@allowed@ it already knew."
+            "value" : "Today FreeFirewall has asked about %#@asked@ and silently allowed %#@allowed@ it already knew."
           },
           "substitutions" : {
             "asked" : {
@@ -13797,7 +13797,7 @@
         }
       }
     },
-    "Today FreeSnitch has asked about %lld new connections." : {
+    "Today FreeFirewall has asked about %lld new connections." : {
       "localizations" : {
         "ru" : {
           "variations" : {
@@ -13805,25 +13805,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Сегодня FreeSnitch запросил решение для %lld нового соединения."
+                  "value" : "Сегодня FreeFirewall запросил решение для %lld нового соединения."
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Сегодня FreeSnitch запросил решение для %lld новых соединений."
+                  "value" : "Сегодня FreeFirewall запросил решение для %lld новых соединений."
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Сегодня FreeSnitch запросил решение для %lld новых соединений."
+                  "value" : "Сегодня FreeFirewall запросил решение для %lld новых соединений."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Сегодня FreeSnitch запросил решение для %lld нового соединения."
+                  "value" : "Сегодня FreeFirewall запросил решение для %lld нового соединения."
                 }
               }
             }
@@ -13835,13 +13835,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Today FreeSnitch has asked about %lld new connection."
+                  "value" : "Today FreeFirewall has asked about %lld new connection."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Today FreeSnitch has asked about %lld new connections."
+                  "value" : "Today FreeFirewall has asked about %lld new connections."
                 }
               }
             }
@@ -13950,22 +13950,22 @@
         }
       }
     },
-    "Type `freesnitch` in any Terminal window. FreeSnitch did not make this link, so it leaves it as it is." : {
+    "Type `freefirewall` in any Terminal window. FreeFirewall did not make this link, so it leaves it as it is." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введите `freesnitch` в любом окне Терминала. Эту ссылку создал не FreeSnitch, поэтому он её не трогает."
+            "value" : "Введите `freefirewall` в любом окне Терминала. Эту ссылку создал не FreeFirewall, поэтому он её не трогает."
           }
         }
       }
     },
-    "Type `freesnitch` in any Terminal window. `%@` is a link to the tool inside FreeSnitch.app, so it updates with the app. Uninstalling FreeSnitch removes it too." : {
+    "Type `freefirewall` in any Terminal window. `%@` is a link to the tool inside FreeFirewall.app, so it updates with the app. Uninstalling FreeFirewall removes it too." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введите `freesnitch` в любом окне Терминала. `%@` — это ссылка на инструмент внутри FreeSnitch.app, поэтому он обновляется вместе с приложением. При удалении FreeSnitch она тоже удаляется."
+            "value" : "Введите `freefirewall` в любом окне Терминала. `%@` — это ссылка на инструмент внутри FreeFirewall.app, поэтому он обновляется вместе с приложением. При удалении FreeFirewall она тоже удаляется."
           }
         }
       }
@@ -14030,32 +14030,32 @@
         }
       }
     },
-    "Uninstall FreeSnitch" : {
+    "Uninstall FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Удалить FreeSnitch"
+            "value" : "Удалить FreeFirewall"
           }
         }
       }
     },
-    "Uninstall FreeSnitch?" : {
+    "Uninstall FreeFirewall?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Удалить FreeSnitch?"
+            "value" : "Удалить FreeFirewall?"
           }
         }
       }
     },
-    "Uninstall FreeSnitch…" : {
+    "Uninstall FreeFirewall…" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Удалить FreeSnitch…"
+            "value" : "Удалить FreeFirewall…"
           }
         }
       }
@@ -14100,12 +14100,12 @@
         }
       }
     },
-    "Uninstalling FreeSnitch" : {
+    "Uninstalling FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Удаление FreeSnitch"
+            "value" : "Удаление FreeFirewall"
           }
         }
       }
@@ -14341,22 +14341,22 @@
         }
       }
     },
-    "Waiting for the FreeSnitch helper" : {
+    "Waiting for the FreeFirewall helper" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ожидание службы FreeSnitch"
+            "value" : "Ожидание службы FreeFirewall"
           }
         }
       }
     },
-    "Waiting for the FreeSnitch helper." : {
+    "Waiting for the FreeFirewall helper." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ожидание службы FreeSnitch."
+            "value" : "Ожидание службы FreeFirewall."
           }
         }
       }
@@ -14640,12 +14640,12 @@
         }
       }
     },
-    "github.com/isaaclins/freesnitch" : {
+    "github.com/isaaclins/freefirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "github.com/isaaclins/freesnitch"
+            "value" : "github.com/isaaclins/freefirewall"
           }
         }
       }
@@ -14731,12 +14731,12 @@
         }
       }
     },
-    "macOS cannot find the FreeSnitch helper registration" : {
+    "macOS cannot find the FreeFirewall helper registration" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS не находит регистрацию службы FreeSnitch"
+            "value" : "macOS не находит регистрацию службы FreeFirewall"
           }
         }
       }
@@ -14771,12 +14771,12 @@
         }
       }
     },
-    "macOS did not let FreeSnitch remove its network filter settings." : {
+    "macOS did not let FreeFirewall remove its network filter settings." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS не разрешила FreeSnitch удалить настройки сетевого фильтра."
+            "value" : "macOS не разрешила FreeFirewall удалить настройки сетевого фильтра."
           }
         }
       }
@@ -14791,22 +14791,22 @@
         }
       }
     },
-    "macOS didn’t answer FreeSnitch’s request to remove its network filter" : {
+    "macOS didn’t answer FreeFirewall’s request to remove its network filter" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS не ответила на запрос FreeSnitch об удалении сетевого фильтра"
+            "value" : "macOS не ответила на запрос FreeFirewall об удалении сетевого фильтра"
           }
         }
       }
     },
-    "macOS didn’t let FreeSnitch remove its network filter" : {
+    "macOS didn’t let FreeFirewall remove its network filter" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS не разрешила FreeSnitch удалить сетевой фильтр"
+            "value" : "macOS не разрешила FreeFirewall удалить сетевой фильтр"
           }
         }
       }
@@ -14821,72 +14821,72 @@
         }
       }
     },
-    "macOS is asking you to approve removing the FreeSnitch network extension. Approve it in System Settings > General > Login Items & Extensions > Network Extensions." : {
+    "macOS is asking you to approve removing the FreeFirewall network extension. Approve it in System Settings > General > Login Items & Extensions > Network Extensions." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS просит одобрить удаление сетевого расширения FreeSnitch. Одобрите его в Системных настройках > Основные > Объекты входа и расширения > Сетевые расширения."
+            "value" : "macOS просит одобрить удаление сетевого расширения FreeFirewall. Одобрите его в Системных настройках > Основные > Объекты входа и расширения > Сетевые расширения."
           }
         }
       }
     },
-    "macOS is running FreeSnitch from a temporary copy" : {
+    "macOS is running FreeFirewall from a temporary copy" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS запускает FreeSnitch из временной копии"
+            "value" : "macOS запускает FreeFirewall из временной копии"
           }
         }
       }
     },
-    "macOS is running FreeSnitch's helper from %@, not from this copy at %@, so updates to this copy don't reach the helper. %@" : {
+    "macOS is running FreeFirewall's helper from %@, not from this copy at %@, so updates to this copy don't reach the helper. %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS запускает службу FreeSnitch из %1$@, а не из этой копии в %2$@, поэтому обновления этой копии не доходят до службы. %3$@"
+            "value" : "macOS запускает службу FreeFirewall из %1$@, а не из этой копии в %2$@, поэтому обновления этой копии не доходят до службы. %3$@"
           }
         }
       }
     },
-    "macOS only lets FreeSnitch install its helper and network filter when it runs from the Applications folder. FreeSnitch can move itself there and reopen." : {
+    "macOS only lets FreeFirewall install its helper and network filter when it runs from the Applications folder. FreeFirewall can move itself there and reopen." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS разрешает FreeSnitch установить службу и сетевой фильтр, только если приложение запущено из папки «Программы». FreeSnitch может переместить себя туда и открыться снова."
+            "value" : "macOS разрешает FreeFirewall установить службу и сетевой фильтр, только если приложение запущено из папки «Программы». FreeFirewall может переместить себя туда и открыться снова."
           }
         }
       }
     },
-    "macOS only turns on FreeSnitch's network filter when it runs from the main Applications folder, not the one in your home folder." : {
+    "macOS only turns on FreeFirewall's network filter when it runs from the main Applications folder, not the one in your home folder." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS включает сетевой фильтр FreeSnitch, только если приложение запущено из основной папки «Программы», а не из папки «Программы» в вашей личной папке."
+            "value" : "macOS включает сетевой фильтр FreeFirewall, только если приложение запущено из основной папки «Программы», а не из папки «Программы» в вашей личной папке."
           }
         }
       }
     },
-    "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there." : {
+    "macOS only turns on the network filter when FreeFirewall runs from the main Applications folder (/Applications). Put FreeFirewall there and open it from there." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS включает сетевой фильтр, только если FreeSnitch запущен из основной папки «Программы» (/Applications). Переместите FreeSnitch туда и откройте его оттуда."
+            "value" : "macOS включает сетевой фильтр, только если FreeFirewall запущен из основной папки «Программы» (/Applications). Переместите FreeFirewall туда и откройте его оттуда."
           }
         }
       }
     },
-    "macOS refuses to install background helpers for apps launched from a disk image or the Downloads folder. FreeSnitch can move itself into Applications and reopen from there." : {
+    "macOS refuses to install background helpers for apps launched from a disk image or the Downloads folder. FreeFirewall can move itself into Applications and reopen from there." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS не устанавливает фоновые службы для приложений, запущенных с образа диска или из папки «Загрузки». FreeSnitch может переместить себя в папку «Программы» и открыться оттуда."
+            "value" : "macOS не устанавливает фоновые службы для приложений, запущенных с образа диска или из папки «Загрузки». FreeFirewall может переместить себя в папку «Программы» и открыться оттуда."
           }
         }
       }
@@ -14911,22 +14911,22 @@
         }
       }
     },
-    "macOS runs FreeSnitch from a temporary copy. %@ Then register the helper." : {
+    "macOS runs FreeFirewall from a temporary copy. %@ Then register the helper." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS запускает FreeSnitch из временной копии. %@ Затем зарегистрируйте службу."
+            "value" : "macOS запускает FreeFirewall из временной копии. %@ Затем зарегистрируйте службу."
           }
         }
       }
     },
-    "macOS runs a temporary copy, so reinstall FreeSnitch" : {
+    "macOS runs a temporary copy, so reinstall FreeFirewall" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS запускает временную копию — переустановите FreeSnitch"
+            "value" : "macOS запускает временную копию — переустановите FreeFirewall"
           }
         }
       }
@@ -15226,12 +15226,12 @@
         }
       }
     },
-    "the rule for “%@” names the app only by its name. FreeSnitch matches apps by path or bundle id, so this rule would apply to every app. Add the rule again for the app, or keep this one turned off" : {
+    "the rule for “%@” names the app only by its name. FreeFirewall matches apps by path or bundle id, so this rule would apply to every app. Add the rule again for the app, or keep this one turned off" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "в правиле для «%@» приложение указано только по имени. FreeSnitch определяет приложения по пути или bundle ID, поэтому это правило действовало бы для всех приложений. Добавьте правило заново для нужного приложения или оставьте это правило выключенным"
+            "value" : "в правиле для «%@» приложение указано только по имени. FreeFirewall определяет приложения по пути или bundle ID, поэтому это правило действовало бы для всех приложений. Добавьте правило заново для нужного приложения или оставьте это правило выключенным"
           }
         }
       }
@@ -15378,12 +15378,12 @@
         }
       }
     },
-    "Could not reach the FreeSnitch helper: %@" : {
+    "Could not reach the FreeFirewall helper: %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось связаться со службой FreeSnitch: %@"
+            "value" : "Не удалось связаться со службой FreeFirewall: %@"
           }
         }
       }
@@ -15490,62 +15490,62 @@
         }
       }
     },
-    "FreeSnitch couldn’t empty the firewall rules file macOS loads at startup." : {
+    "FreeFirewall couldn’t empty the firewall rules file macOS loads at startup." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось очистить файл правил брандмауэра, который macOS загружает при запуске."
+            "value" : "FreeFirewall не удалось очистить файл правил брандмауэра, который macOS загружает при запуске."
           }
         }
       }
     },
-    "FreeSnitch couldn’t clear its firewall rules from the packet filter." : {
+    "FreeFirewall couldn’t clear its firewall rules from the packet filter." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось убрать свои правила брандмауэра из пакетного фильтра."
+            "value" : "FreeFirewall не удалось убрать свои правила брандмауэра из пакетного фильтра."
           }
         }
       }
     },
-    "FreeSnitch couldn’t remove the freesnitch command from /usr/local/bin." : {
+    "FreeFirewall couldn’t remove the freefirewall command from /usr/local/bin." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить команду freesnitch из /usr/local/bin."
+            "value" : "FreeFirewall не удалось удалить команду freefirewall из /usr/local/bin."
           }
         }
       }
     },
-    "FreeSnitch couldn’t delete its connection history." : {
+    "FreeFirewall couldn’t delete its connection history." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить историю соединений."
+            "value" : "FreeFirewall не удалось удалить историю соединений."
           }
         }
       }
     },
-    "FreeSnitch couldn’t delete its rules database." : {
+    "FreeFirewall couldn’t delete its rules database." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch не удалось удалить базу данных правил."
+            "value" : "FreeFirewall не удалось удалить базу данных правил."
           }
         }
       }
     },
-    "Earlier FreeSnitch firewall rules may still be blocking, and your current rules aren't in force. Turn this off to clear them." : {
+    "Earlier FreeFirewall firewall rules may still be blocking, and your current rules aren't in force. Turn this off to clear them." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Прежние правила брандмауэра FreeSnitch, возможно, всё ещё блокируют трафик, а ваши текущие правила не действуют. Выключите этот переключатель, чтобы удалить их."
+            "value" : "Прежние правила брандмауэра FreeFirewall, возможно, всё ещё блокируют трафик, а ваши текущие правила не действуют. Выключите этот переключатель, чтобы удалить их."
           }
         }
       }
@@ -15702,12 +15702,12 @@
         }
       }
     },
-    "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it." : {
+    "This Mac's DNS server is FreeFirewall, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS-сервер этого Mac — FreeSnitch, но DNS-прокси работает не полностью, поэтому часть запросов может не выполняться или не фильтроваться. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
+            "value" : "DNS-сервер этого Mac — FreeFirewall, но DNS-прокси работает не полностью, поэтому часть запросов может не выполняться или не фильтроваться. Чтобы перезапустить его, выключите и снова включите применение правил в разделе «Основные»."
           }
         }
       }
@@ -15742,12 +15742,12 @@
         }
       }
     },
-    "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network." : {
+    "This Mac's DNS server is set to this Mac, but the FreeFirewall DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В качестве DNS-сервера этого Mac указан сам Mac, но DNS-прокси FreeSnitch не работает. Если там не отвечает другое DNS-приложение, имена не будут разрешаться. Чтобы перезапустить прокси, выключите и снова включите применение правил в разделе «Основные» или верните прежний DNS-сервер в Системных настройках > Сеть."
+            "value" : "В качестве DNS-сервера этого Mac указан сам Mac, но DNS-прокси FreeFirewall не работает. Если там не отвечает другое DNS-приложение, имена не будут разрешаться. Чтобы перезапустить прокси, выключите и снова включите применение правил в разделе «Основные» или верните прежний DNS-сервер в Системных настройках > Сеть."
           }
         }
       }
@@ -15773,22 +15773,22 @@
         }
       }
     },
-    "%@ is handling DNS right now (%@). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch. Lookups are reaching FreeSnitch, so that looks to be working, though FreeSnitch can't tell who sent them. Insights shows which names arrive." : {
+    "%@ is handling DNS right now (%@). It answers names in your tailnet itself and should pass every other lookup on to FreeFirewall. Lookups are reaching FreeFirewall, so that looks to be working, though FreeFirewall can't tell who sent them. Insights shows which names arrive." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ сейчас обрабатывает DNS (%@). Он сам отвечает на имена в вашем tailnet и должен передавать все остальные запросы FreeSnitch. Запросы доходят до FreeSnitch, так что, похоже, это работает, хотя FreeSnitch не может определить, кто их отправил. В разделе «Аналитика» видно, какие имена приходят."
+            "value" : "%@ сейчас обрабатывает DNS (%@). Он сам отвечает на имена в вашем tailnet и должен передавать все остальные запросы FreeFirewall. Запросы доходят до FreeFirewall, так что, похоже, это работает, хотя FreeFirewall не может определить, кто их отправил. В разделе «Аналитика» видно, какие имена приходят."
           }
         }
       }
     },
-    "%@ is handling DNS right now (%@). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console." : {
+    "%@ is handling DNS right now (%@). This Mac's DNS server is FreeFirewall, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeFirewall's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ сейчас обрабатывает DNS (%@). DNS-сервер этого Mac — FreeSnitch, но за последние две минуты до него не дошло ни одного запроса, поэтому настройки DNS вашего tailnet или выходной узел, вероятно, отправляют их в другое место, и блокировка DNS FreeSnitch не действует. Проверьте выходной узел в меню Tailscale и параметр Override DNS servers в консоли администратора Tailscale."
+            "value" : "%@ сейчас обрабатывает DNS (%@). DNS-сервер этого Mac — FreeFirewall, но за последние две минуты до него не дошло ни одного запроса, поэтому настройки DNS вашего tailnet или выходной узел, вероятно, отправляют их в другое место, и блокировка DNS FreeFirewall не действует. Проверьте выходной узел в меню Tailscale и параметр Override DNS servers в консоли администратора Tailscale."
           }
         }
       }
@@ -15879,7 +15879,7 @@
       }
     },
     "Checking" : {
-      "comment" : "Whether this Mac uses the DNS proxy, before FreeSnitch has watched lookups arrive",
+      "comment" : "Whether this Mac uses the DNS proxy, before FreeFirewall has watched lookups arrive",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -15889,12 +15889,12 @@
         }
       }
     },
-    "%@ is handling DNS right now (%@). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch, this Mac's DNS server. FreeSnitch is still checking whether lookups reach it. That takes a few seconds when they do and two minutes when they don't." : {
+    "%@ is handling DNS right now (%@). It answers names in your tailnet itself and should pass every other lookup on to FreeFirewall, this Mac's DNS server. FreeFirewall is still checking whether lookups reach it. That takes a few seconds when they do and two minutes when they don't." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ сейчас обрабатывает DNS (%@). Он сам отвечает на имена в вашем tailnet и должен передавать все остальные запросы FreeSnitch, DNS-серверу этого Mac. FreeSnitch ещё проверяет, доходят ли до него запросы. Если доходят, это займёт несколько секунд, если нет, то две минуты."
+            "value" : "%@ сейчас обрабатывает DNS (%@). Он сам отвечает на имена в вашем tailnet и должен передавать все остальные запросы FreeFirewall, DNS-серверу этого Mac. FreeFirewall ещё проверяет, доходят ли до него запросы. Если доходят, это займёт несколько секунд, если нет, то две минуты."
           }
         }
       }
@@ -15930,12 +15930,12 @@
         }
       }
     },
-    "Create the file with “freesnitch rules export” or the GUI export button." : {
+    "Create the file with “freefirewall rules export” or the GUI export button." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Создайте файл командой «freesnitch rules export» или кнопкой экспорта в приложении."
+            "value" : "Создайте файл командой «freefirewall rules export» или кнопкой экспорта в приложении."
           }
         }
       }
@@ -16020,12 +16020,12 @@
         }
       }
     },
-    "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeSnitch only restarts it. Run “%@” in Terminal if this keeps happening." : {
+    "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeFirewall only restarts it. Run “%@” in Terminal if this keeps happening." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба включена, но не отвечает. Автоматическая замена отключена, так как отмена регистрации включённой службы может её удалить, поэтому FreeSnitch только перезапускает её. Если это повторяется, выполните «%@» в Терминале."
+            "value" : "Служба включена, но не отвечает. Автоматическая замена отключена, так как отмена регистрации включённой службы может её удалить, поэтому FreeFirewall только перезапускает её. Если это повторяется, выполните «%@» в Терминале."
           }
         }
       }
@@ -16040,12 +16040,12 @@
         }
       }
     },
-    "The helper process is running v%@ while the installed app is v%@. FreeSnitch asked it to restart with “%@”; the registration is left untouched. If this message stays, run that command in Terminal." : {
+    "The helper process is running v%@ while the installed app is v%@. FreeFirewall asked it to restart with “%@”; the registration is left untouched. If this message stays, run that command in Terminal." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Процесс службы работает в версии %1$@, а установленное приложение имеет версию %2$@. FreeSnitch запросил её перезапуск командой «%3$@»; регистрация не затронута. Если это сообщение не исчезает, выполните эту команду в Терминале."
+            "value" : "Процесс службы работает в версии %1$@, а установленное приложение имеет версию %2$@. FreeFirewall запросил её перезапуск командой «%3$@»; регистрация не затронута. Если это сообщение не исчезает, выполните эту команду в Терминале."
           }
         }
       }
@@ -16070,12 +16070,12 @@
         }
       }
     },
-    "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run “%@”, then retry." : {
+    "The helper returned no rules although FreeFirewall has some, so nothing was exported. Run “%@”, then retry." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Служба не вернула правил, хотя в FreeSnitch они есть, поэтому ничего не экспортировано. Выполните «%@», затем повторите попытку."
+            "value" : "Служба не вернула правил, хотя в FreeFirewall они есть, поэтому ничего не экспортировано. Выполните «%@», затем повторите попытку."
           }
         }
       }
@@ -16140,12 +16140,12 @@
         }
       }
     },
-    "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one." : {
+    "The running helper is too old to index pending alerts, so “freefirewall alerts” cannot see this one." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запущенная служба слишком старая, чтобы учитывать ожидающие запросы, поэтому «freesnitch alerts» не увидит этот запрос."
+            "value" : "Запущенная служба слишком старая, чтобы учитывать ожидающие запросы, поэтому «freefirewall alerts» не увидит этот запрос."
           }
         }
       }
@@ -16211,12 +16211,12 @@
         }
       }
     },
-    "Use FreeSnitch for this Mac's DNS" : {
+    "Use FreeFirewall for this Mac's DNS" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать FreeSnitch как DNS этого Mac"
+            "value" : "Использовать FreeFirewall как DNS этого Mac"
           }
         }
       }
@@ -16243,53 +16243,63 @@
         }
       }
     },
-    "Use FreeSnitch for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below." : {
+    "Use FreeFirewall for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Параметр «Использовать FreeSnitch как DNS этого Mac» включён, но DNS-серверы этого Mac не изменены. Причина указана ниже."
+            "value" : "Параметр «Использовать FreeFirewall как DNS этого Mac» включён, но DNS-серверы этого Mac не изменены. Причина указана ниже."
           }
         }
       }
     },
-    "To send them through FreeSnitch, turn on Use FreeSnitch for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that." : {
+    "To send them through FreeFirewall, turn on Use FreeFirewall for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы направить их через FreeSnitch, включите ниже «Использовать FreeSnitch как DNS этого Mac». DNS-профиль, VPN или DNS-приложение имеют приоритет."
+            "value" : "Чтобы направить их через FreeFirewall, включите ниже «Использовать FreeFirewall как DNS этого Mac». DNS-профиль, VPN или DNS-приложение имеют приоритет."
           }
         }
       }
     },
-    "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority." : {
+    "While enforcement is on, FreeFirewall sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пока защита включена, FreeSnitch назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. Если сервер DNS over HTTPS недоступен, запросы без шифрования уходят на DNS-серверы вашей сети, чтобы страницы входа в Wi-Fi отелей и кафе продолжали открываться. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
+            "value" : "Пока защита включена, FreeFirewall назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. Если сервер DNS over HTTPS недоступен, запросы без шифрования уходят на DNS-серверы вашей сети, чтобы страницы входа в Wi-Fi отелей и кафе продолжали открываться. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
           }
         }
       }
     },
-    "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. %@" : {
+    "FreeFirewall set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. %@" : {
       "comment" : "The value is a sentence about VPNs or DNS profiles.",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch назначил себя DNS-сервером этого Mac, фильтрует запросы и пересылает остальные по HTTPS, когда HTTPS-сервер доступен. %@"
+            "value" : "FreeFirewall назначил себя DNS-сервером этого Mac, фильтрует запросы и пересылает остальные по HTTPS, когда HTTPS-сервер доступен. %@"
           }
         }
       }
     },
-    "FreeSnitch set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first." : {
+    "FreeFirewall set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FreeSnitch назначил себя DNS-сервером этого Mac, но DNS-профиль, VPN или DNS-приложение перехватывают запросы раньше."
+            "value" : "FreeFirewall назначил себя DNS-сервером этого Mac, но DNS-профиль, VPN или DNS-приложение перехватывают запросы раньше."
+          }
+        }
+      }
+    },
+    "Could not turn Launch FreeFirewall at login on again after the rename from FreeSnitch: %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось снова включить «Открывать FreeFirewall при входе» после переименования из FreeSnitch: %@"
           }
         }
       }

@@ -90,7 +90,7 @@ for symbol in NSRegularExpression 'Regex<' range\(of: options:\ .regularExpressi
 done
 pass "no regex is used by any profile source"
 
-# 6. The helper's blocklist switch (`freesnitch blocklist ID on|off`) writes
+# 6. The helper's blocklist switch (`freefirewall blocklist ID on|off`) writes
 #    only the on/off state for the active profile and then refreshes domain
 #    lists and IP feeds together. Writing back the whole list as it was read
 #    overwrote a download's newer entry count and time (#528).

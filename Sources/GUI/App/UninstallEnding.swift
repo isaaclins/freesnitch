@@ -16,7 +16,7 @@ enum UninstallEnding: Equatable {
     struct Leftovers: Equatable {
         /// What macOS said when it kept the helper registered, or nil.
         var helper: String?
-        /// The person's own FreeSnitch files still on disk, as shown to them.
+        /// The person's own FreeFirewall files still on disk, as shown to them.
         var userData: [String]
 
         var isEmpty: Bool { helper == nil && userData.isEmpty }
@@ -49,7 +49,7 @@ enum UninstallEnding: Equatable {
     }
 }
 
-/// Deleting the person's own FreeSnitch files during an uninstall.
+/// Deleting the person's own FreeFirewall files during an uninstall.
 ///
 /// Kept here, without AppKit, so Scripts/test_uninstall_ending.sh can run it
 /// against real files that refuse to be deleted.

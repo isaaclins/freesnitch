@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Build, sign, notarize, publish, and release the FreeSnitch firewall flavor.
+# Build, sign, notarize, publish, and release the FreeFirewall firewall flavor.
 # This is the one authoritative maintainer release command.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-REPOSITORY="isaaclins/freesnitch"
+REPOSITORY="isaaclins/freefirewall"
 PROJECT_SPEC="$ROOT/project.yml"
 NETEXT_SPEC="$ROOT/project-netext.yml"
-PROJECT_FILE="$ROOT/FreeSnitch.xcodeproj"
+PROJECT_FILE="$ROOT/FreeFirewall.xcodeproj"
 TEAM_ID="BHAF4L4726"
 SIGN_ID="Developer ID Application: isaac lins (BHAF4L4726)"
 APP_BUNDLE_ID="io.isaaclins.freesnitch"
@@ -26,12 +26,19 @@ NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
 [[ -z "$NOTARY_KEYCHAIN" ]] || NOTARY_ARGS+=(--keychain "$NOTARY_KEYCHAIN")
 SPARKLE_VERSION="2.10.1"
 SPARKLE_ACCOUNT="puresnitch"
+# Installed copies ask this address for updates, from before the rename to
+# FreeFirewall (#812) as well as after, so it never changes. The repository's
+# own site moved to /freefirewall/ with the rename; the website repository
+# serves this path and gets a copy of docs/appcast.xml with every release, see
+# update_feed_copy.
 FEED_URL="https://isaaclins.com/freesnitch/appcast.xml"
-DOWNLOAD_PAGE_URL="https://github.com/isaaclins/freesnitch/releases/latest"
-# `brew install --cask isaaclins/tap/freesnitch` reads this cask. Every release
+FEED_COPY_REPOSITORY="isaaclins/isaaclins.github.io"
+FEED_COPY_PATH="static/freesnitch/appcast.xml"
+DOWNLOAD_PAGE_URL="https://github.com/isaaclins/freefirewall/releases/latest"
+# `brew install --cask isaaclins/tap/freefirewall` reads this cask. Every release
 # bumps its version and checksum, see update_homebrew_tap.
 HOMEBREW_TAP_REPOSITORY="isaaclins/homebrew-tap"
-HOMEBREW_CASK_PATH="Casks/freesnitch.rb"
+HOMEBREW_CASK_PATH="Casks/freefirewall.rb"
 # Builds below this one (1.0.0 and older) trust an EdDSA key that was lost.
 # Sparkle could never verify an update signed with the current key for them,
 # so new feed items are informational there: they announce the update and
@@ -48,10 +55,12 @@ usage() {
   cat <<'EOF'
 Usage:
   Scripts/release.sh [--validate-only|--dry-run] VERSION [BUILD] [NOTES_FILE]
+  Scripts/release.sh --build-only VERSION [BUILD]
   Scripts/release.sh --update-tap VERSION
+  Scripts/release.sh --update-feed-copy
 
 Examples:
-  Scripts/release.sh 0.3.0 12 /tmp/freesnitch-v0.3.0.md
+  Scripts/release.sh 0.3.0 12 /tmp/freefirewall-v0.3.0.md
   Scripts/release.sh --validate-only 0.3.0 12
   Scripts/release.sh --dry-run 0.3.0 12
 
@@ -66,11 +75,20 @@ Release notes are optional in validation-only mode; a supplied notes file is
 still checked for existence and content.
 --dry-run validates arguments and the safety audit without requiring main or
 running any build, signing, notarization, tag, or GitHub operation.
+--build-only does everything a release does up to the Sparkle appcast (signed,
+notarized disk image and archive, an appcast entry signed with the update key)
+and stops there: the version files go back to main, nothing is committed,
+tagged, pushed or published, and the files land in build/release. It is for
+trying an update on a real Mac before it ships.
 
 After the GitHub Release exists, a real release also bumps the version and
-checksum of the FreeSnitch cask in isaaclins/homebrew-tap. If that step fails,
+checksum of the FreeFirewall cask in isaaclins/homebrew-tap. If that step fails,
 the release stays published and the script says so; --update-tap VERSION
 repeats only that step for an already published release.
+
+Then it copies docs/appcast.xml to static/freesnitch/appcast.xml in
+isaaclins/isaaclins.github.io, the update feed every installed copy reads.
+--update-feed-copy repeats only that step from the appcast on main.
 
 The environment variables SPARKLE_RELEASE_VALIDATE_ONLY=1 and
 SPARKLE_RELEASE_DRY_RUN=1 are equivalent to the corresponding options.
@@ -102,6 +120,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --update-tap)
       MODE="update-tap"
+      shift
+      ;;
+    --update-feed-copy)
+      MODE="update-feed-copy"
+      shift
+      ;;
+    --build-only)
+      MODE="build-only"
       shift
       ;;
     --notes|-n)
@@ -151,7 +177,7 @@ if [[ ${#POSITIONALS[@]} -gt 3 ]]; then
   usage >&2
   exit 1
 fi
-[[ -n "$VERSION" ]] || { usage >&2; exit 1; }
+[[ -n "$VERSION" || "$MODE" == "update-feed-copy" ]] || { usage >&2; exit 1; }
 
 read_unique_spec_value() {
   local key="$1"
@@ -178,7 +204,7 @@ if [[ ! "$CURRENT_BUILD" =~ ^[1-9][0-9]*$ ]]; then
   die "current project build is not a positive integer: $CURRENT_BUILD"
 fi
 
-if [[ -z "$BUILD_NUMBER" && "$MODE" != "update-tap" ]]; then
+if [[ -z "$BUILD_NUMBER" && "$MODE" != "update-tap" && "$MODE" != "update-feed-copy" ]]; then
   BUILD_NUMBER="$((CURRENT_BUILD + 1))"
   printf 'No build supplied, using current project build plus one: %s\n' "$BUILD_NUMBER"
 fi
@@ -204,7 +230,7 @@ validate_semver_and_build() {
     die "release version $VERSION is lower than project version $CURRENT_VERSION"
   fi
 
-  printf 'Validated FreeSnitch %s, build %s, against project version %s, build %s.\n' \
+  printf 'Validated FreeFirewall %s, build %s, against project version %s, build %s.\n' \
     "$VERSION" "$BUILD_NUMBER" "$CURRENT_VERSION" "$CURRENT_BUILD"
 }
 
@@ -257,7 +283,7 @@ require_clean_main_and_pushed() {
 
   local remote_url
   remote_url="$(git remote get-url origin 2>/dev/null || true)"
-  [[ "$remote_url" == *github.com*isaaclins/freesnitch* ]] || \
+  [[ "$remote_url" == *github.com*isaaclins/freefirewall* ]] || \
     die "origin is not the canonical repository: $remote_url"
 
   local tag="v${VERSION}"
@@ -384,7 +410,7 @@ update_homebrew_tap() {
     printf 'Could not read the current version from %s.\n' "$HOMEBREW_CASK_PATH" >&2
     status=1
   elif version_is_older "$VERSION" "$current"; then
-    printf 'The Homebrew cask already points at FreeSnitch %s, which is newer than %s; refusing to move it back.\n' "$current" "$VERSION" >&2
+    printf 'The Homebrew cask already points at FreeFirewall %s, which is newer than %s; refusing to move it back.\n' "$current" "$VERSION" >&2
     status=1
   else
     sed -E \
@@ -398,10 +424,10 @@ update_homebrew_tap() {
     else
       mv "$cask.new" "$cask"
       if git -C "$work/tap" diff --quiet; then
-        printf 'The Homebrew cask already points at FreeSnitch %s.\n' "$VERSION"
-      elif git -C "$work/tap" commit --quiet -m "freesnitch ${VERSION}" -- "$HOMEBREW_CASK_PATH" && \
+        printf 'The Homebrew cask already points at FreeFirewall %s.\n' "$VERSION"
+      elif git -C "$work/tap" commit --quiet -m "freefirewall ${VERSION}" -- "$HOMEBREW_CASK_PATH" && \
            git -C "$work/tap" push --quiet origin HEAD; then
-        printf 'Bumped the Homebrew cask to FreeSnitch %s.\n' "$VERSION"
+        printf 'Bumped the Homebrew cask to FreeFirewall %s.\n' "$VERSION"
       else
         printf 'Could not push the cask bump to %s.\n' "$HOMEBREW_TAP_REPOSITORY" >&2
         status=1
@@ -412,22 +438,62 @@ update_homebrew_tap() {
   return "$status"
 }
 
+# Copies docs/appcast.xml to the address installed copies read (FEED_URL).
+# The copy is only replaced by a feed that still lists every release the
+# published one lists, so a stale or half-written appcast cannot take
+# updates away from anyone. Returns non-zero without touching the website
+# repository when anything does not add up.
+update_feed_copy() {
+  local source="$ROOT/docs/appcast.xml" work copy status=0 version
+  [[ -f "$source" ]] || { printf 'There is no %s to copy.\n' "$source" >&2; return 1; }
+  work="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-feed.XXXXXX")"
+  copy="$work/site/$FEED_COPY_PATH"
+  if ! gh repo clone "$FEED_COPY_REPOSITORY" "$work/site" -- --quiet --depth 1; then
+    printf 'Could not clone %s.\n' "$FEED_COPY_REPOSITORY" >&2
+    status=1
+  else
+    mkdir -p "$(dirname "$copy")"
+    if [[ -f "$copy" ]]; then
+      while IFS= read -r version; do
+        grep -Fq "<sparkle:shortVersionString>${version}</sparkle:shortVersionString>" "$source" && continue
+        printf 'docs/appcast.xml no longer lists %s, which %s does; not copying it.\n' "$version" "$FEED_COPY_PATH" >&2
+        status=1
+      done < <(sed -n 's#.*<sparkle:shortVersionString>\([^<]*\)</sparkle:shortVersionString>.*#\1#p' "$copy")
+    fi
+    if (( status == 0 )); then
+      cp "$source" "$copy"
+      if [[ -z "$(git -C "$work/site" status --porcelain -- "$FEED_COPY_PATH")" ]]; then
+        printf 'The feed at %s is already up to date.\n' "$FEED_URL"
+      elif git -C "$work/site" add -- "$FEED_COPY_PATH" && \
+           git -C "$work/site" commit --quiet -m "FreeFirewall update feed${VERSION:+ for ${VERSION}}" -- "$FEED_COPY_PATH" && \
+           git -C "$work/site" push --quiet origin HEAD; then
+        printf 'Updated the feed at %s.\n' "$FEED_URL"
+      else
+        printf 'Could not push the feed copy to %s.\n' "$FEED_COPY_REPOSITORY" >&2
+        status=1
+      fi
+    fi
+  fi
+  rm -rf -- "$work"
+  return "$status"
+}
+
 BUILD_ROOT="$ROOT/build/release"
 DERIVED_DATA="$BUILD_ROOT/DerivedData"
-APP_BUNDLE="$DERIVED_DATA/Build/Products/Release/FreeSnitch.app"
+APP_BUNDLE="$DERIVED_DATA/Build/Products/Release/FreeFirewall.app"
 NETEXT_BUNDLE="$APP_BUNDLE/Contents/Library/SystemExtensions/$NETEXT_BUNDLE_NAME"
-APP_BINARY="$APP_BUNDLE/Contents/MacOS/FreeSnitch"
+APP_BINARY="$APP_BUNDLE/Contents/MacOS/FreeFirewall"
 HELPER_BINARY="$APP_BUNDLE/Contents/MacOS/FreeSnitchHelper"
-CLI_BINARY="$APP_BUNDLE/Contents/Helpers/freesnitch"
+CLI_BINARY="$APP_BUNDLE/Contents/Helpers/freefirewall"
 NETEXT_BINARY="$NETEXT_BUNDLE/Contents/MacOS/$NETEXT_BUNDLE_ID"
 APPCAST_ARCHIVES="$ROOT/docs/sparkle-archives"
-ZIP_NAME="FreeSnitch-${VERSION}.zip"
-DMG_NAME="FreeSnitch-${VERSION}.dmg"
+ZIP_NAME="FreeFirewall-${VERSION}.zip"
+DMG_NAME="FreeFirewall-${VERSION}.dmg"
 DOWNLOAD_PREFIX="https://github.com/${REPOSITORY}/releases/download/v${VERSION}/"
 ZIP_PATH="$APPCAST_ARCHIVES/$ZIP_NAME"
 DMG_PATH="$BUILD_ROOT/$DMG_NAME"
 SUMS_PATH="$BUILD_ROOT/SHA256SUMS.txt"
-NOTARIZE_APP_ZIP="$BUILD_ROOT/FreeSnitch-${VERSION}-app-notary.zip"
+NOTARIZE_APP_ZIP="$BUILD_ROOT/FreeFirewall-${VERSION}-app-notary.zip"
 
 assert_file() {
   [[ -e "$1" ]] || die "release bundle is missing: $1"
@@ -658,9 +724,9 @@ make_and_notarize_dmg() {
   local stage="$BUILD_ROOT/dmg-stage"
   rm -rf "$stage" "$DMG_PATH"
   mkdir -p "$stage"
-  ditto "$APP_BUNDLE" "$stage/FreeSnitch.app"
+  ditto "$APP_BUNDLE" "$stage/FreeFirewall.app"
   ln -s /Applications "$stage/Applications"
-  hdiutil create -volname "FreeSnitch $VERSION" -srcfolder "$stage" -ov -format UDZO "$DMG_PATH"
+  hdiutil create -volname "FreeFirewall $VERSION" -srcfolder "$stage" -ov -format UDZO "$DMG_PATH"
   codesign --force --timestamp --sign "$SIGN_ID" "$DMG_PATH"
   xcrun notarytool submit "$DMG_PATH" "${NOTARY_ARGS[@]}" --wait
   xcrun stapler staple "$DMG_PATH"
@@ -711,15 +777,15 @@ sparkle_tool() {
 rewrite_appcast_download_urls() {
   local appcast="$1"
   local tmp="$appcast.tmp"
-  local full_pattern='<enclosure url="[^"]*/download/[^"/]+/FreeSnitch-[0-9]+\.[0-9]+\.[0-9]+\.zip"'
-  local delta_pattern='<enclosure url="[^"]*/download/[^"/]+/FreeSnitch[0-9]+\.[0-9]+\.[0-9]+-[^"/]+\.delta"'
+  local full_pattern='<enclosure url="[^"]*/download/[^"/]+/Free(Snitch|Firewall)-[0-9]+\.[0-9]+\.[0-9]+\.zip"'
+  local delta_pattern='<enclosure url="[^"]*/download/[^"/]+/Free(Snitch|Firewall)[0-9]+\.[0-9]+\.[0-9]+-[^"/]+\.delta"'
   local full_count delta_count
   full_count="$(grep -Eoc "$full_pattern" "$appcast" || true)"
-  [[ "$full_count" != "0" ]] || die "Sparkle appcast has no FreeSnitch full-zip enclosure"
+  [[ "$full_count" != "0" ]] || die "Sparkle appcast has no FreeFirewall full-zip enclosure"
 
   sed -E \
-    -e 's#(<enclosure url="[^"]*/download/)[^"/]+(/FreeSnitch-([0-9]+\.[0-9]+\.[0-9]+)\.zip")#\1v\3\2#g' \
-    -e 's#(<enclosure url="[^"]*/download/)[^"/]+(/FreeSnitch([0-9]+\.[0-9]+\.[0-9]+)-[^"/]+\.delta")#\1v\3\2#g' \
+    -e 's#(<enclosure url="[^"]*/download/)[^"/]+(/Free(Snitch|Firewall)-([0-9]+\.[0-9]+\.[0-9]+)\.zip")#\1v\4\2#g' \
+    -e 's#(<enclosure url="[^"]*/download/)[^"/]+(/Free(Snitch|Firewall)([0-9]+\.[0-9]+\.[0-9]+)-[^"/]+\.delta")#\1v\4\2#g' \
     "$appcast" > "$tmp"
   mv "$tmp" "$appcast"
 
@@ -728,7 +794,7 @@ rewrite_appcast_download_urls() {
   # prefixing "v", so prefixing it in sed as well compared v0.3.0 against
   # vv0.3.0 and reported every correct URL as a mismatch.
   mismatch="$(grep -Eo "$full_pattern" "$appcast" | \
-    sed -E 's#.*download/([^"/]+)/FreeSnitch-([0-9]+\.[0-9]+\.[0-9]+)\.zip.*#\1 \2#' | \
+    sed -E 's#.*download/([^"/]+)/Free(Snitch|Firewall)-([0-9]+\.[0-9]+\.[0-9]+)\.zip.*#\1 \3#' | \
     awk '$1 != "v" $2 { print }' || true)"
   [[ -z "$mismatch" ]] || die "full-zip appcast URLs do not point to their matching release tags: $mismatch"
 
@@ -740,7 +806,7 @@ generate_appcast() {
   local generator="$1"
   local appcast_tmp_dir="$BUILD_ROOT/appcast-tmp"
   local appcast_tmp="$appcast_tmp_dir/appcast.xml"
-  local notes_txt="$APPCAST_ARCHIVES/FreeSnitch-${VERSION}.txt"
+  local notes_txt="$APPCAST_ARCHIVES/FreeFirewall-${VERSION}.txt"
   local key_args=(--account "$SPARKLE_ACCOUNT")
   rm -rf "$appcast_tmp_dir"
   mkdir -p "$appcast_tmp_dir" "$APPCAST_ARCHIVES"
@@ -968,12 +1034,12 @@ commit_and_publish() {
   local tag="v${VERSION}"
 
   # Sparkle names deltas by BUILD number, not marketing version:
-  # FreeSnitch32-31.delta patches build 31 up to build 32. Globbing these
+  # FreeFirewall40-39.delta patches build 39 up to build 40. Globbing these
   # with "$VERSION" silently matched nothing, so every release published
   # signed delta enclosures whose files were never uploaded and 404'd.
   local assets=("$DMG_PATH" "$ZIP_PATH")
   local delta
-  for delta in "$APPCAST_ARCHIVES"/FreeSnitch"${BUILD_NUMBER}"-*.delta; do
+  for delta in "$APPCAST_ARCHIVES"/FreeFirewall"${BUILD_NUMBER}"-*.delta; do
     [[ -f "$delta" ]] || continue
     assets+=("$delta")
   done
@@ -1009,20 +1075,20 @@ commit_and_publish() {
   [[ -z "$unexpected" ]] || die "release staged unexpected files:\n$unexpected"
   git diff --cached --quiet && die "release has no staged version, appcast, or notes changes"
 
-  git commit -m "chore(release): FreeSnitch ${VERSION}"
+  git commit -m "chore(release): FreeFirewall ${VERSION}"
   RELEASE_COMMITTED=1
-  git tag -a "$tag" -m "FreeSnitch $VERSION"
+  git tag -a "$tag" -m "FreeFirewall $VERSION"
   git push origin main
   git push origin "$tag"
 
   gh release create "$tag" "${assets[@]}" \
     --repo "$REPOSITORY" \
     --verify-tag \
-    --title "FreeSnitch $VERSION" \
+    --title "FreeFirewall $VERSION" \
     --notes-file "$notes_destination"
   RELEASE_PUBLISHED=1
 
-  printf 'Published FreeSnitch %s.\n' "$VERSION"
+  printf 'Published FreeFirewall %s.\n' "$VERSION"
   printf '  GitHub Release: https://github.com/%s/releases/tag/%s\n' "$REPOSITORY" "$tag"
   printf '  Sparkle feed: %s\n' "$FEED_URL"
 }
@@ -1035,6 +1101,14 @@ if [[ "$MODE" == "update-tap" ]]; then
   require_command gh
   require_homebrew_tap_access
   update_homebrew_tap || die "the Homebrew cask was not bumped to $VERSION"
+  exit 0
+fi
+
+if [[ "$MODE" == "update-feed-copy" ]]; then
+  (( ${#POSITIONALS[@]} == 0 )) && [[ -z "$BUILD_NUMBER" && -z "$NOTES_INPUT" ]] || \
+    die "--update-feed-copy takes no arguments"
+  require_command gh
+  update_feed_copy || die "the feed at $FEED_URL was not updated"
   exit 0
 fi
 
@@ -1053,6 +1127,11 @@ if [[ "$MODE" == "dry-run" ]]; then
   exit 0
 fi
 
+if [[ "$MODE" == "build-only" && -z "$NOTES_INPUT" ]]; then
+  # The appcast entry needs notes; a tried build gets a line saying what it is.
+  NOTES_INPUT="$(mktemp "${TMPDIR:-/tmp}/freefirewall-build-only-notes.XXXXXX")"
+  printf 'Test build %s (%s), not a release.\n' "$VERSION" "$BUILD_NUMBER" > "$NOTES_INPUT"
+fi
 validate_notes_file
 require_clean_main_and_pushed
 require_release_tooling
@@ -1075,10 +1154,10 @@ xcodegen generate --spec "$NETEXT_SPEC"
 assert_only_version_files_changed
 
 XCODEBUILD_LOG="$BUILD_ROOT/xcodebuild.log"
-printf 'Building universal Release FreeSnitch with Developer ID and both profiles...\n'
+printf 'Building universal Release FreeFirewall with Developer ID and both profiles...\n'
 if ! xcodebuild \
   -project "$PROJECT_FILE" \
-  -scheme FreeSnitch \
+  -scheme FreeFirewall \
   -configuration Release \
   -destination 'generic/platform=macOS' \
   -derivedDataPath "$DERIVED_DATA" \
@@ -1108,12 +1187,37 @@ make_and_notarize_dmg
 
 generator="$(sparkle_tool)"
 generate_appcast "$generator"
+
+if [[ "$MODE" == "build-only" ]]; then
+  # The archive and its deltas leave the archive folder, so the real release
+  # builds its own and never reuses one from a build that was only tried.
+  for artifact in "$ZIP_PATH" "$APPCAST_ARCHIVES"/FreeFirewall"${BUILD_NUMBER}"-*.delta \
+                  "$APPCAST_ARCHIVES/FreeFirewall-${VERSION}.txt"; do
+    [[ -e "$artifact" ]] && mv -f -- "$artifact" "$BUILD_ROOT/"
+  done
+  for path in "${RELEASE_ROLLBACK_PATHS[@]}"; do
+    rollback_release_path "$path" || die "could not put $path back; restore it with git checkout $RELEASE_BASE_COMMIT -- $path"
+  done
+  printf 'Build only: nothing was committed, tagged, pushed or published.\n'
+  printf '  Disk image: %s\n  Sparkle archive and deltas: %s\n  Appcast for this build: %s\n' \
+    "$DMG_PATH" "$BUILD_ROOT" "$BUILD_ROOT/appcast.xml"
+  exit 0
+fi
+
 write_checksums
 commit_and_publish
 
 # The release is public at this point. A failed tap bump must not look like a
 # failed release, so it only warns and says how to finish it.
 if ! update_homebrew_tap; then
-  printf 'WARNING: FreeSnitch %s is released, but the Homebrew cask still points at the previous version.\n' "$VERSION" >&2
+  printf 'WARNING: FreeFirewall %s is released, but the Homebrew cask still points at the previous version.\n' "$VERSION" >&2
   printf '         Finish it with: Scripts/release.sh --update-tap %s\n' "$VERSION" >&2
+fi
+
+# Without this, installed copies don't see the release, so it is loud, but
+# like the tap it doesn't undo a release that is already public.
+if ! update_feed_copy; then
+  printf 'WARNING: FreeFirewall %s is released, but installed copies read %s and it does not list it yet.\n' "$VERSION" "$FEED_URL" >&2
+  printf '         Finish it with: Scripts/release.sh --update-feed-copy\n' >&2
+  exit 1
 fi

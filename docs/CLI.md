@@ -1,10 +1,10 @@
-# FreeSnitch CLI
+# FreeFirewall CLI
 
 The CLI is the terminal surface for the same helper and network extension used by
-FreeSnitch. The executable is shipped inside the application bundle:
+FreeFirewall. The executable is shipped inside the application bundle:
 
 ```text
-/Applications/FreeSnitch.app/Contents/Helpers/freesnitch
+/Applications/FreeFirewall.app/Contents/Helpers/freefirewall
 ```
 
 Do not copy the binary out of the app bundle. Its signature and identifier are
@@ -12,11 +12,11 @@ part of the XPC trust boundary.
 
 ### Run it from anywhere
 
-The easiest way: open **FreeSnitch > Settings > Command Line** (also under
-**Help > Command-Line Tool…**) and press **Install Command…**. FreeSnitch asks
+The easiest way: open **FreeFirewall > Settings > Command Line** (also under
+**Help > Command-Line Tool…**) and press **Install Command…**. FreeFirewall asks
 for your password once and creates the symlink below. The same page removes it
-again, and uninstalling FreeSnitch removes it too. It never replaces a
-`/usr/local/bin/freesnitch` it did not create.
+again, and uninstalling FreeFirewall removes it too. It never replaces a
+`/usr/local/bin/freefirewall` it did not create.
 
 To do it by hand, pick one of these. Both keep the executable inside the
 bundle, so the signature and identifier the helper checks stay intact.
@@ -25,19 +25,19 @@ Symlink into a directory that is already on your `PATH`:
 
 ```sh
 sudo mkdir -p /usr/local/bin
-sudo ln -sh /Applications/FreeSnitch.app/Contents/Helpers/freesnitch /usr/local/bin/freesnitch
+sudo ln -sh /Applications/FreeFirewall.app/Contents/Helpers/freefirewall /usr/local/bin/freefirewall
 ```
 
 The first line creates `/usr/local/bin` if it does not exist, as on a fresh
 Apple silicon Mac. The second has no `-f`, so like the Install Command button
-it refuses to replace a `freesnitch` that is already there and prints an error
+it refuses to replace a `freefirewall` that is already there and prints an error
 instead. Move or remove that file yourself if you want the link in its place.
 
 Or put the bundle's `Helpers` directory on your `PATH`, which needs no
 administrator rights. For zsh, the default shell on macOS:
 
 ```sh
-echo 'export PATH="/Applications/FreeSnitch.app/Contents/Helpers:$PATH"' >> ~/.zshrc && exec zsh
+echo 'export PATH="/Applications/FreeFirewall.app/Contents/Helpers:$PATH"' >> ~/.zshrc && exec zsh
 ```
 
 For bash, use `~/.bash_profile` instead of `~/.zshrc`.
@@ -45,8 +45,8 @@ For bash, use `~/.bash_profile` instead of `~/.zshrc`.
 Verify either approach with:
 
 ```sh
-freesnitch --version
-freesnitch settings helper status
+freefirewall --version
+freefirewall settings helper status
 ```
 
 The symlink is resolved back to the real path inside the bundle before the CLI
@@ -60,10 +60,10 @@ Every command accepts `--json`.
 ## Help
 
 ```sh
-freesnitch --help
-freesnitch rules --help
-freesnitch rules add --help
-freesnitch settings --help
+freefirewall --help
+freefirewall rules --help
+freefirewall rules add --help
+freefirewall settings --help
 ```
 
 Help output includes examples and is part of the command surface.
@@ -97,7 +97,7 @@ its report in `data` while also setting `ok: false` and including `error`:
   "error": {
     "code": "helper_unreachable",
     "message": "The helper could not be reached.",
-    "remediation": "Approve FreeSnitch in Login Items.",
+    "remediation": "Approve FreeFirewall in Login Items.",
     "exitCode": 66
   }
 }
@@ -170,8 +170,8 @@ and count, or the mode that was set. The snapshot failure itself is in
 `data.snapshotError` (`code`, `message`, `remediation`, `exitCode`),
 `extensionSync` is `not-checked`, and `generation` (and `ruleCount` for
 `mode`) is omitted. The change is
-already saved, so do not repeat the command; run `freesnitch rules list` or
-`freesnitch status` to confirm it.
+already saved, so do not repeat the command; run `freefirewall rules list` or
+`freefirewall status` to confirm it.
 
 If the helper stops answering partway through a multi-rule `enable`, `disable`,
 or `rm`, that is `rule_mutation_interrupted` instead, as described in the data
@@ -180,10 +180,10 @@ table above; no snapshot is read then.
 ## Status and diagnosis
 
 ```sh
-freesnitch status
-freesnitch status --json | jq .data
-freesnitch doctor
-freesnitch doctor --json | jq '.data.findings'
+freefirewall status
+freefirewall status --json | jq .data
+freefirewall doctor
+freefirewall doctor --json | jq '.data.findings'
 ```
 
 `doctor` checks:
@@ -203,25 +203,25 @@ next action. Doctor does not install, unload, or rewrite pf rules.
 The mode names match the menu bar and Settings picker:
 
 ```sh
-freesnitch mode alert
-freesnitch mode silent-allow
-freesnitch mode silent-deny
+freefirewall mode alert
+freefirewall mode silent-allow
+freefirewall mode silent-deny
 ```
 
 Settings controls are grouped under `settings`, with the original issue surface
 also available as short aliases where useful:
 
 ```sh
-freesnitch settings helper status
-freesnitch settings helper recheck
-freesnitch settings helper open-login-items
-freesnitch settings speeds on
-freesnitch settings launch-at-login off
-freesnitch settings alerts-all-spaces on
-freesnitch settings enforcement on
-freesnitch settings enforcement off --yes
-freesnitch settings doh https://cloudflare-dns.com/dns-query
-freesnitch settings dns status
+freefirewall settings helper status
+freefirewall settings helper recheck
+freefirewall settings helper open-login-items
+freefirewall settings speeds on
+freefirewall settings launch-at-login off
+freefirewall settings alerts-all-spaces on
+freefirewall settings enforcement on
+freefirewall settings enforcement off --yes
+freefirewall settings doh https://cloudflare-dns.com/dns-query
+freefirewall settings dns status
 ```
 
 The helper status reports enforcement, pf, and DNS proxy state. It reports two
@@ -239,17 +239,17 @@ System Settings pane used by the GUI.
 List filters correspond to the Rules Manager sidebar:
 
 ```sh
-freesnitch rules list
-freesnitch rules list --category active
-freesnitch rules list --category deny
-freesnitch rules list --category recent-changes
-freesnitch rules list --category recently-used
-freesnitch rules list --category temporary
-freesnitch rules list --category unapproved
-freesnitch rules list --group "Third Party Apps"
-freesnitch rules list --blocklist "1Hosts (Lite)"
-freesnitch rules list --search Safari --profile default
-freesnitch rules show RULE_UUID
+freefirewall rules list
+freefirewall rules list --category active
+freefirewall rules list --category deny
+freefirewall rules list --category recent-changes
+freefirewall rules list --category recently-used
+freefirewall rules list --category temporary
+freefirewall rules list --category unapproved
+freefirewall rules list --group "Third Party Apps"
+freefirewall rules list --blocklist "1Hosts (Lite)"
+freefirewall rules list --search Safari --profile default
+freefirewall rules show RULE_UUID
 ```
 
 `active` means enabled allow rules, exactly as in the GUI. Blocklists are domain
@@ -259,14 +259,14 @@ view and entry count, just as the GUI does.
 Add and mutate rules through the helper:
 
 ```sh
-freesnitch rules add \
+freefirewall rules add \
   --process-path /Applications/Firefox.app/ \
   --host api.example.com \
   --action allow \
   --scope domain
-freesnitch rules enable RULE_UUID OTHER_RULE_UUID
-freesnitch rules disable RULE_UUID
-freesnitch rules rm RULE_UUID OTHER_RULE_UUID
+freefirewall rules enable RULE_UUID OTHER_RULE_UUID
+freefirewall rules disable RULE_UUID
+freefirewall rules rm RULE_UUID OTHER_RULE_UUID
 ```
 
 Import and export are versioned JSON. Import is an upsert/merge because that is
@@ -274,10 +274,10 @@ the behavior exposed by the existing helper protocol; it does not silently
 delete rules.
 
 ```sh
-freesnitch rules export --output /tmp/freesnitch-rules.json
-freesnitch rules export > /tmp/freesnitch-rules.json
-freesnitch rules import /tmp/freesnitch-rules.json
-cat /tmp/freesnitch-rules.json | freesnitch rules import -
+freefirewall rules export --output /tmp/freefirewall-rules.json
+freefirewall rules export > /tmp/freefirewall-rules.json
+freefirewall rules import /tmp/freefirewall-rules.json
+cat /tmp/freefirewall-rules.json | freefirewall rules import -
 ```
 
 After mode and rule changes, the CLI attempts to deliver the complete snapshot
@@ -290,12 +290,12 @@ delivered.
 The monitor window is represented by separate terminal views:
 
 ```sh
-freesnitch connections --limit 50
-freesnitch traffic --limit 20
-freesnitch processes --limit 20
-freesnitch monitor summary --limit 5
-freesnitch blocked --limit 50
-freesnitch denied --limit 50
+freefirewall connections --limit 50
+freefirewall traffic --limit 20
+freefirewall processes --limit 20
+freefirewall monitor summary --limit 5
+freefirewall blocked --limit 50
+freefirewall denied --limit 50
 ```
 
 The summary uses the same connection and process-usage aggregation as the GUI.
@@ -305,10 +305,10 @@ metadata is present, the JSON array is empty and the response explains why.
 Blocklists are also available as:
 
 ```sh
-freesnitch blocklists
-freesnitch blocklists refresh
-freesnitch blocklist BLOCKLIST_ID off
-freesnitch blocklist BLOCKLIST_ID on
+freefirewall blocklists
+freefirewall blocklists refresh
+freefirewall blocklist BLOCKLIST_ID off
+freefirewall blocklist BLOCKLIST_ID on
 ```
 
 `blocklists refresh` downloads every enabled blocklist and IP feed. The helper also downloads them again a day after the last clean download, and after an hour when one failed.
@@ -318,9 +318,9 @@ Blocklists are DNS-name filters enforced by the helper's local DNS proxy only wh
 IP and CIDR feeds are a separate kind of list, also in Settings > General:
 
 ```sh
-freesnitch ip-feeds
-freesnitch ip-feed "Spamhaus DROP" on
-freesnitch ip-feed FEED_ID off
+freefirewall ip-feeds
+freefirewall ip-feed "Spamhaus DROP" on
+freefirewall ip-feed FEED_ID off
 ```
 
 A feed is named by its ID or its name. Every feed ships off. Turning one on or off makes the helper download the enabled feeds again before it answers, so the answer carries the new entry counts. Feeds are enforced in the pf anchor, for every app, only while Enforcement is enabled; a feed that can't be downloaded blocks nothing, and loopback, DHCP, private and shared ranges and the DNS servers are never blocked.
@@ -332,32 +332,32 @@ firewall logic. The helper remains responsible for pf generation, DNS behavior,
 and filtering decisions.
 
 ```sh
-freesnitch enforcement on
-freesnitch enforcement off --yes
-freesnitch pf install
-freesnitch pf uninstall --yes
-freesnitch flush --yes
+freefirewall enforcement on
+freefirewall enforcement off --yes
+freefirewall pf install
+freefirewall pf uninstall --yes
+freefirewall flush --yes
 ```
 
 The helper logs enforcement changes, pf install and uninstall, and flushes as
-audit events. `pkill -x FreeSnitch` remains the emergency fail-open escape
+audit events. `pkill -x FreeFirewall` remains the emergency fail-open escape
 hatch.
 
-`freesnitch pf uninstall` removes the pf anchor content only. It is a recovery
-operation, not an uninstall of FreeSnitch, and it never removes the helper.
+`freefirewall pf uninstall` removes the pf anchor content only. It is a recovery
+operation, not an uninstall of FreeFirewall, and it never removes the helper.
 
-## Removing FreeSnitch
+## Removing FreeFirewall
 
 The CLI has no uninstall command, and that is deliberate: under System Integrity
 Protection only the app can deactivate the system extension, because
 `systemextensionsctl uninstall` refuses to run at all. Settings > Uninstall in
 the app removes everything by itself, and from 1.2.0 on `brew uninstall --cask
-freesnitch` asks the app to remove the extension. From a source checkout, after removing
+freefirewall` asks the app to remove the extension. From a source checkout, after removing
 the extension in the app, the script does the rest:
 
 ```sh
-sudo bash Scripts/uninstall_freesnitch.sh --yes
-sudo bash Scripts/uninstall_freesnitch.sh --yes --remove-database
+sudo bash Scripts/uninstall_freefirewall.sh --yes
+sudo bash Scripts/uninstall_freefirewall.sh --yes --remove-database
 ```
 
 The script refuses to remove the app while `io.isaaclins.freesnitch.netext` is
@@ -377,18 +377,18 @@ with stubbed privileged tools, so it never touches the real system.
 ## Interactive alerts
 
 ```sh
-freesnitch alerts list
-freesnitch alerts list --json | jq '.data.alerts'
-freesnitch alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny
-freesnitch alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --remember forever
-freesnitch alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny --scope ip --temporary
+freefirewall alerts list
+freefirewall alerts list --json | jq '.data.alerts'
+freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny
+freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --remember forever
+freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny --scope ip --temporary
 ```
 
 `alerts list` shows every alert waiting for an answer with a stable ID, the
 process, the destination name, the address, the port, and the seconds left
 before the alert expires.
 
-### The FreeSnitch app must be running
+### The FreeFirewall app must be running
 
 This is a property of the design, not a limitation of the CLI, and the command
 says so rather than looking broken.
@@ -412,7 +412,7 @@ the reason stated in `reason`:
   "appAttached": false,
   "capacity": 12,
   "alerts": [],
-  "reason": "No FreeSnitch app is connected to the helper. Connection alerts are raised by the network extension against the running app, so none can exist and none can be answered while the app is not running. Flows still resume with the fail-open default when their ask timeout expires."
+  "reason": "No FreeFirewall app is connected to the helper. Connection alerts are raised by the network extension against the running app, so none can exist and none can be answered while the app is not running. Flows still resume with the fail-open default when their ask timeout expires."
 }
 ```
 
@@ -421,7 +421,7 @@ That is not an error, so the exit code stays `0`.
 ### Answering
 
 ```text
-freesnitch alerts answer <ID> --allow|--deny [--scope process|domain|ip|port]
+freefirewall alerts answer <ID> --allow|--deny [--scope process|domain|ip|port]
                               [--remember <duration>|--temporary] [--json]
 ```
 
@@ -436,7 +436,7 @@ freesnitch alerts answer <ID> --allow|--deny [--scope process|domain|ip|port]
   is stored, which is the alert panel with "Remember this decision" unchecked.
 
 Rules created this way go through the same helper-owned validation and the same
-policy generation as `rules add`, and appear in `freesnitch rules list`.
+policy generation as `rules add`, and appear in `freefirewall rules list`.
 
 ### Timeouts, fail-open, and answering exactly once
 

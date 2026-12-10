@@ -1,6 +1,6 @@
 import Foundation
 
-/// The `freesnitch` command: where it lives, whether Terminal can find it, and
+/// The `freefirewall` command: where it lives, whether Terminal can find it, and
 /// the one privileged step that makes it findable (#423).
 ///
 /// The executable stays inside the bundle. The helper checks its signature and
@@ -9,25 +9,30 @@ import Foundation
 /// the bundle before it identifies itself.
 ///
 /// Both privileged commands are compile-time constants with fixed paths, like
-/// `PrivilegedRepair`. The link is only offered when FreeSnitch runs from
+/// `PrivilegedRepair`. The link is only offered when FreeFirewall runs from
 /// `/Applications`, so the target never has to be assembled from the running
 /// bundle's path.
 enum CommandLineTool {
     /// Where the installed link goes. `/usr/local/bin` is on every Mac's
     /// default `PATH` through `/etc/paths`, also on Apple silicon.
-    static let linkPath = "/usr/local/bin/freesnitch"
+    static let linkPath = "/usr/local/bin/freefirewall"
     /// The tool inside the installed app, the link's only accepted target.
-    static let installedToolPath = "/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
+    static let installedToolPath = "/Applications/FreeFirewall.app/Contents/Helpers/freefirewall"
     /// Where Homebrew's own `bin` links would be, so a link made there (by a
     /// cask `binary` stanza, or by hand) counts as set up too.
-    static let otherLinkPaths = ["/opt/homebrew/bin/freesnitch"]
-    static let guideURL = URL(string: "https://github.com/isaaclins/freesnitch/blob/main/docs/CLI.md")!
+    static let otherLinkPaths = ["/opt/homebrew/bin/freefirewall"]
+    /// The link Install Command made before the rename (#812). The rename
+    /// moved its target, so it points at nothing now. Installing or removing
+    /// the command takes it away too, but only while it still points there.
+    static let legacyLinkPath = "/usr/local/bin/freesnitch"
+    static let legacyToolPath = "/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
+    static let guideURL = URL(string: "https://github.com/isaaclins/freefirewall/blob/main/docs/CLI.md")!
 
     /// Commands worth trying first, each with what it answers.
     static let examples: [(title: String, command: String)] = [
-        (String(localized: "Show what FreeSnitch is doing"), "freesnitch status"),
-        (String(localized: "List your rules"), "freesnitch rules list"),
-        (String(localized: "All commands"), "freesnitch --help")
+        (String(localized: "Show what FreeFirewall is doing"), "freefirewall status"),
+        (String(localized: "List your rules"), "freefirewall rules list"),
+        (String(localized: "All commands"), "freefirewall --help")
     ]
 
     enum LinkState: Equatable {
@@ -35,9 +40,14 @@ enum CommandLineTool {
         case installed(path: String)
         /// Nothing at `linkPath`, and no other link to the tool.
         case notInstalled
-        /// Something FreeSnitch did not make sits at `linkPath`. Never
+        /// Something FreeFirewall did not make sits at `linkPath`. Never
         /// replaced: it may be the user's own script or another tool.
         case occupied(detail: String)
+    }
+
+    /// Whether the link from before the rename is still there.
+    static func hasLegacyLink(fileManager: FileManager = .default) -> Bool {
+        (try? fileManager.destinationOfSymbolicLink(atPath: legacyLinkPath)) == legacyToolPath
     }
 
     /// Reads what is at each path without following anything but the link
@@ -60,14 +70,14 @@ enum CommandLineTool {
         if let destination = try? fileManager.destinationOfSymbolicLink(atPath: linkPath) {
             return .occupied(detail: String(localized: "\(linkPath) already links to \(destination)."))
         }
-        return .occupied(detail: String(localized: "\(linkPath) already exists and is not FreeSnitch's."))
+        return .occupied(detail: String(localized: "\(linkPath) already exists and is not FreeFirewall's."))
     }
 
-    /// The link can only point at `/Applications/FreeSnitch.app`, so it is
+    /// The link can only point at `/Applications/FreeFirewall.app`, so it is
     /// offered only when that is the copy running and the tool is inside it.
     static func canInstall(running: URL = InstallLocation.runningOriginal,
                            fileManager: FileManager = .default) -> Bool {
-        running.resolvingSymlinksInPath().path == "/Applications/FreeSnitch.app"
+        running.resolvingSymlinksInPath().path == "/Applications/FreeFirewall.app"
             && fileManager.isExecutableFile(atPath: installedToolPath)
     }
 
@@ -76,7 +86,7 @@ enum CommandLineTool {
     static var runningToolPath: String {
         DemoMode.isOn
             ? installedToolPath
-            : Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/freesnitch").path
+            : Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/freefirewall").path
     }
 
     enum Failure: Error, Equatable {
@@ -85,15 +95,17 @@ enum CommandLineTool {
         case failed(String)
     }
 
+    /// The link from before the rename goes first, only while it still points
+    /// at the old tool (#812).
     /// `ln` without `-f`: if anything appeared at the path since the state was
     /// read, the command fails instead of replacing it. `-h` keeps it from
     /// following a link to a folder planted there and linking inside that.
     private static let installScript =
-        "do shell script \"/bin/mkdir -p /usr/local/bin && /bin/ln -sh /Applications/FreeSnitch.app/Contents/Helpers/freesnitch /usr/local/bin/freesnitch\" with administrator privileges"
+        "do shell script \"if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch; fi; /bin/mkdir -p /usr/local/bin && /bin/ln -sh /Applications/FreeFirewall.app/Contents/Helpers/freefirewall /usr/local/bin/freefirewall\" with administrator privileges"
 
     /// Removes the link only while it still points at the installed tool.
     private static let removeScript =
-        "do shell script \"if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch; fi\" with administrator privileges"
+        "do shell script \"if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch; fi; if /usr/bin/readlink /usr/local/bin/freefirewall | /usr/bin/grep -qxF /Applications/FreeFirewall.app/Contents/Helpers/freefirewall; then /bin/rm -f /usr/local/bin/freefirewall; fi\" with administrator privileges"
 
     /// Blocks on the password prompt; call it off the main thread.
     static func install() -> Result<Void, Failure> {

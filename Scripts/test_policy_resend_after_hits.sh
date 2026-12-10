@@ -13,7 +13,7 @@
 # from the real rules database, against the real snapshot gate and the shared
 # policy-content definition the extension uses:
 #   - Send Rules Again
-#   - quitting and reopening FreeSnitch, including the extension restarting from
+#   - quitting and reopening FreeFirewall, including the extension restarting from
 #     its saved boot policy, which carries older counters
 #   - the app reconnecting to the same helper, and the helper restarting
 # A real policy change under the same generation must still be refused.
@@ -97,7 +97,7 @@ struct Verify {
               "Send Rules Again: the extension does not call the resend split-brain")
         check(gate.apply(afterHits) == .idempotent, "Send Rules Again: the resend is accepted as the same policy")
 
-        // 2. Quit and reopen FreeSnitch: the app resends after more matches.
+        // 2. Quit and reopen FreeFirewall: the app resends after more matches.
         try store!.recordRuleHits([hit(deny, 3)])
         let relaunch = helperSnapshot(store!)
         check(!extensionCallsItSplitBrain(relaunch, holding: gate.current!),

@@ -7,7 +7,7 @@ import Foundation
 /// all four failed does it read as not running.
 enum DNSProxyLostMessage {
     /// Every listener the proxy opens (UDP and TCP on 127.0.0.1 and ::1)
-    /// failed, so nothing of FreeSnitch answers lookups.
+    /// failed, so nothing of FreeFirewall answers lookups.
     static func isComplete(_ failures: [DNSListenerFailure]) -> Bool {
         let down = Set(failures.map { "\($0.transport.lowercased()) \($0.address)" })
         return ["127.0.0.1", "::1"].allSatisfy { address in
@@ -43,11 +43,11 @@ enum DNSProxyLostMessage {
     static func usage(routesThroughProxy: Bool, failures: [DNSListenerFailure]) -> (status: String, detail: String) {
         if routesThroughProxy, !isComplete(failures) {
             return (String(localized: "Partly", comment: "Whether this Mac uses the DNS proxy, while one of its listeners failed"),
-                    String(localized: "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it."))
+                    String(localized: "This Mac's DNS server is FreeFirewall, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it."))
         }
         if routesThroughProxy {
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
-                    String(localized: "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network."))
+                    String(localized: "This Mac's DNS server is set to this Mac, but the FreeFirewall DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network."))
         }
         return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
                 isComplete(failures)

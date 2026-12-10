@@ -4,7 +4,7 @@ import Foundation
 /// since it started (#277).
 ///
 /// The app gets new connections live, but the command line only reads what was
-/// saved. Without this a failing database left `freesnitch monitor
+/// saved. Without this a failing database left `freefirewall monitor
 /// connections` printing old rows, or none, as if they were current.
 public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
     /// The most recent save failed, so nothing observed since `lastFailedAt`
@@ -59,7 +59,7 @@ public struct ConnectionHistoryWriteFailure: Codable, Sendable, Equatable {
         return lastFailedAt >= oldest ? warning : nil
     }
 
-    /// The `freesnitch status` line.
+    /// The `freefirewall status` line.
     public var statusLine: String {
         let noun = unsavedCount == 1 ? "connection record" : "connection records"
         if failingNow {

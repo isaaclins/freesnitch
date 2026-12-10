@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Why this exists: the Uninstall screen used to print a list of `sudo`
 /// commands and tell the user to run them in Terminal, including
-/// `sudo bash Scripts/uninstall_freesnitch.sh`, a script that only exists in a
+/// `sudo bash Scripts/uninstall_freefirewall.sh`, a script that only exists in a
 /// source checkout. Anyone who installed from the DMG was handed instructions
 /// that could not be followed at all. An uninstaller that cannot uninstall is
 /// not an uninstaller.
@@ -35,15 +35,15 @@ enum PrivilegedUninstall {
         var failureDescription: String {
             switch self {
             case .emptyAnchorFile:
-                return String(localized: "FreeSnitch couldn’t empty the firewall rules file macOS loads at startup.")
+                return String(localized: "FreeFirewall couldn’t empty the firewall rules file macOS loads at startup.")
             case .flushAnchor, .loadEmptyAnchor:
-                return String(localized: "FreeSnitch couldn’t clear its firewall rules from the packet filter.")
+                return String(localized: "FreeFirewall couldn’t clear its firewall rules from the packet filter.")
             case .commandLink:
-                return String(localized: "FreeSnitch couldn’t remove the freesnitch command from /usr/local/bin.")
+                return String(localized: "FreeFirewall couldn’t remove the freefirewall command from /usr/local/bin.")
             case .insights:
-                return String(localized: "FreeSnitch couldn’t delete its connection history.")
+                return String(localized: "FreeFirewall couldn’t delete its connection history.")
             case .database:
-                return String(localized: "FreeSnitch couldn’t delete its rules database.")
+                return String(localized: "FreeFirewall couldn’t delete its rules database.")
             }
         }
     }
@@ -58,10 +58,10 @@ enum PrivilegedUninstall {
     /// anchor, and removing the file while pf.conf points at it would strand
     /// the user's firewall configuration. Emptying the file matters as much as
     /// the flush: pf.conf loads it at boot, and so does any VPN or tool that
-    /// reloads pf.conf, so rules left in it came back after FreeSnitch was
+    /// reloads pf.conf, so rules left in it came back after FreeFirewall was
     /// gone (issue #192).
     ///
-    /// The `freesnitch` command link from Settings > Command Line goes too, but
+    /// The `freefirewall` command link from Settings > Command Line goes too, but
     /// only while it still points into the app: a file the user put there
     /// themselves is left alone (#423).
     ///
@@ -71,14 +71,15 @@ enum PrivilegedUninstall {
     /// only: a pf flush that failed was hidden by a removal that worked, and
     /// the app moved itself to the Trash and said it was gone (#271). The
     /// codes are the cases of `Step`.
-    /// pfctl's output is dropped, as `Scripts/uninstall_freesnitch.sh` does:
+    /// pfctl's output is dropped, as `Scripts/uninstall_freefirewall.sh` does:
     /// it writes "rules cleared" and ALTQ notes to stderr even when it works,
     /// and `do shell script` would show all of that as the error message of a
     /// later step that failed. The step sentence says what went wrong.
     private static let keepDatabase = """
-    do shell script "if [ -f /etc/pf.anchors/puresnitch ]; then /bin/echo '# FreeSnitch pf anchor - FreeSnitch was uninstalled, so it holds no rules.' > /etc/pf.anchors/puresnitch || exit 81; fi; \
+    do shell script "if [ -f /etc/pf.anchors/puresnitch ]; then /bin/echo '# FreeFirewall pf anchor - FreeFirewall was uninstalled, so it holds no rules.' > /etc/pf.anchors/puresnitch || exit 81; fi; \
     /sbin/pfctl -a puresnitch -F all >/dev/null 2>&1 || exit 82; \
     /sbin/pfctl -a puresnitch -f /dev/null >/dev/null 2>&1 || exit 83; \
+    if /usr/bin/readlink /usr/local/bin/freefirewall | /usr/bin/grep -qxF /Applications/FreeFirewall.app/Contents/Helpers/freefirewall; then /bin/rm -f /usr/local/bin/freefirewall || exit 84; fi; \
     if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch || exit 84; fi; \
     /bin/rm -rf '/Library/Application Support/FreeSnitch/Insights' || exit 85" with administrator privileges
     """
@@ -89,9 +90,10 @@ enum PrivilegedUninstall {
     /// writes live in `-wal` beside it until a checkpoint, so deleting only
     /// the main file left policy records behind (#237).
     private static let removeDatabase = """
-    do shell script "if [ -f /etc/pf.anchors/puresnitch ]; then /bin/echo '# FreeSnitch pf anchor - FreeSnitch was uninstalled, so it holds no rules.' > /etc/pf.anchors/puresnitch || exit 81; fi; \
+    do shell script "if [ -f /etc/pf.anchors/puresnitch ]; then /bin/echo '# FreeFirewall pf anchor - FreeFirewall was uninstalled, so it holds no rules.' > /etc/pf.anchors/puresnitch || exit 81; fi; \
     /sbin/pfctl -a puresnitch -F all >/dev/null 2>&1 || exit 82; \
     /sbin/pfctl -a puresnitch -f /dev/null >/dev/null 2>&1 || exit 83; \
+    if /usr/bin/readlink /usr/local/bin/freefirewall | /usr/bin/grep -qxF /Applications/FreeFirewall.app/Contents/Helpers/freefirewall; then /bin/rm -f /usr/local/bin/freefirewall || exit 84; fi; \
     if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch || exit 84; fi; \
     /bin/rm -rf '/Library/Application Support/FreeSnitch/Insights' || exit 85; \
     /bin/rm -f '/Library/Application Support/FreeSnitch/freesnitch.sqlite' '/Library/Application Support/FreeSnitch/freesnitch.sqlite-wal' '/Library/Application Support/FreeSnitch/freesnitch.sqlite-shm' '/Library/Application Support/FreeSnitch/freesnitch.sqlite-journal' || exit 86" with administrator privileges

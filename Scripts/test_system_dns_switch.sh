@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# "Use FreeSnitch for this Mac's DNS" (#160).
+# "Use FreeFirewall for this Mac's DNS" (#160).
 #
 # The harness compiles the shipping helper sources. The Mac's network
 # settings are a fake, the proxy runs on a free high port and its plain DNS
@@ -32,7 +32,7 @@
 #      saved and pointed by the next watchdog check and put back with the
 #      others; one the user changed is not pointed again, a failed change is
 #      tried again, and a service turned off is not named as left alone.
-#   9. Scripts/uninstall_freesnitch.sh puts the saved servers back with
+#   9. Scripts/uninstall_freefirewall.sh puts the saved servers back with
 #      networksetup for services still pointing at 127.0.0.1, and leaves
 #      the others alone.
 set -euo pipefail
@@ -522,7 +522,7 @@ esac
 SH
 chmod +x "$TMP/networksetup"
 FREESNITCH_UNINSTALL_TEST_ROOT="$root" FREESNITCH_NETWORKSETUP="$TMP/networksetup" NETWORKSETUP_LOG="$TMP/calls" \
-  bash -c 'source "$1"; restore_system_dns' _ "$ROOT/Scripts/uninstall_freesnitch.sh" >/dev/null
+  bash -c 'source "$1"; restore_system_dns' _ "$ROOT/Scripts/uninstall_freefirewall.sh" >/dev/null
 expected=$'Wi-Fi Empty\nUSB LAN 9.9.9.9 8.8.8.8'
 if [[ "$(cat "$TMP/calls")" != "$expected" ]]; then
   printf '  FAIL networksetup calls were:\n%s\n' "$(cat "$TMP/calls")"

@@ -46,8 +46,8 @@ python3 - "$ROOT/Resources/Localizable.xcstrings" <<'PY'
 import json, sys
 strings = json.load(open(sys.argv[1]))["strings"]
 markdown_keys = {k for k in strings if k.startswith((
-    "Most of what FreeSnitch does can also be done from Terminal",
-    "Type `freesnitch` in any Terminal window.", "Install Command adds `"))}
+    "Most of what FreeFirewall does can also be done from Terminal",
+    "Type `freefirewall` in any Terminal window.", "Install Command adds `"))}
 assert len(markdown_keys) == 4, f"expected 4 Markdown keys, found {len(markdown_keys)}"
 bad = []
 for key, entry in strings.items():
@@ -69,8 +69,8 @@ assert strings["“%@”"]["localizations"]["ru"]["stringUnit"]["value"] == "«%
 quoted_arg_keys = [
     "Changing the mode here changes it for the %@ profile, which is active.",
     "Could not switch to %@. %@",
-    "FreeSnitch could not switch to %@ on this network: %@. It keeps trying, and %@ stays active until it works.",
-    "FreeSnitch could not switch to this network's profile: %@. It keeps trying, and %@ stays active until it works.",
+    "FreeFirewall could not switch to %@ on this network: %@. It keeps trying, and %@ stays active until it works.",
+    "FreeFirewall could not switch to this network's profile: %@. It keeps trying, and %@ stays active until it works.",
     "Applies only while %@ is the active profile, which it is now.",
     "Applies only while %@ is the active profile. %@ is active, so this rule stays dormant for now.",
     "Adds this rule to %@.",

@@ -57,7 +57,7 @@ struct InsightsView: View {
         .fileExporter(isPresented: $model.showingExporter,
                       document: model.exportFile,
                       contentType: model.exportFile?.contentType ?? .json,
-                      defaultFilename: model.exportFile?.defaultFilename ?? "freesnitch-domains") { result in
+                      defaultFilename: model.exportFile?.defaultFilename ?? "freefirewall-domains") { result in
             model.finishExport(result)
         }
         .alert("Delete all Insights history?", isPresented: $model.confirmingPurge) {
@@ -112,7 +112,7 @@ struct InsightsView: View {
             // works (#267).
             .disabled(model.recordingEnabled == nil || model.recordingChangePending)
             .help(model.recordingUnreadable
-                  ? Text("FreeSnitch could not read whether history is being recorded.")
+                  ? Text("FreeFirewall could not read whether history is being recorded.")
                   : Text("Record connection history. Rules and blocking are unaffected."))
     }
 
@@ -252,11 +252,11 @@ struct InsightsView: View {
 
     private var notBlockingMessage: String? {
         if !state.enforcementEnabled {
-            return String(localized: "FreeSnitch is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force.")
+            return String(localized: "FreeFirewall is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force.")
         }
         switch state.mode {
         case .silentAllow:
-            return String(localized: "FreeSnitch is in Silent Allow: every connection no rule covers is permitted, and your deny and ask rules still apply. Insights still records, and nothing on this screen is in force.")
+            return String(localized: "FreeFirewall is in Silent Allow: every connection no rule covers is permitted, and your deny and ask rules still apply. Insights still records, and nothing on this screen is in force.")
         case .alert, .silentDeny:
             return nil
         }
@@ -395,7 +395,7 @@ struct InsightsView: View {
                     Label("\(PSFormat.compactCount(app.blockedCount)) blocked", systemImage: "xmark.octagon.fill")
                         .labelStyle(.titleAndIcon)
                         .font(.caption).foregroundStyle(.red).lineLimit(1)
-                        .help("FreeSnitch blocked \(app.blockedCount) connections from this app in this range.")
+                        .help("FreeFirewall blocked \(app.blockedCount) connections from this app in this range.")
                 }
             }
             Spacer()
@@ -434,7 +434,7 @@ struct InsightsView: View {
         .padding(.vertical, 4)
     }
 
-    /// What FreeSnitch did with the connections in this row (#447). Rows with
+    /// What FreeFirewall did with the connections in this row (#447). Rows with
     /// no recorded decision (from before decisions were kept) show nothing,
     /// rather than a guess.
     @ViewBuilder
@@ -472,7 +472,7 @@ struct InsightsView: View {
         }
         let unknown = total - counts.allowed - counts.blocked - counts.unfiltered
         if unknown > 0 {
-            parts.append(String(localized: "\(unknown) connections recorded before FreeSnitch kept decisions"))
+            parts.append(String(localized: "\(unknown) connections recorded before FreeFirewall kept decisions"))
         }
         return parts.joined(separator: "\n")
     }
@@ -595,7 +595,7 @@ struct InsightsView: View {
     /// recorded. Nothing is added until the person presses Add (#446).
     private func newRule(app: InsightsAppSummary?, domain: String?, ip: String?) {
         guard state.helperConnected else {
-            model.errorMessage = String(localized: "Approve the FreeSnitch helper before adding rules.")
+            model.errorMessage = String(localized: "Approve the FreeFirewall helper before adding rules.")
             return
         }
         model.ruleAddedMessage = nil
@@ -825,11 +825,11 @@ struct InsightsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionTitle(String(localized: "New since an app update"),
                          subtitle: String(localized: "a change, not proof of anything"),
-                         note: String(localized: "Places an app started connecting to after it was updated. New versions often add new servers, so this is a pointer, not an alarm. When FreeSnitch can't tell an app's version, it says so instead of guessing."))
+                         note: String(localized: "Places an app started connecting to after it was updated. New versions often add new servers, so this is a pointer, not an alarm. When FreeFirewall can't tell an app's version, it says so instead of guessing."))
             if model.findingsIncomplete {
                 // The helper stopped reading before the end of the range, so
                 // say so instead of passing a partial list off as all (#574).
-                incompleteNotice(String(localized: "This range has more apps and destinations than FreeSnitch reads for this list, so some changes may be missing. Choose a shorter range to see them all."))
+                incompleteNotice(String(localized: "This range has more apps and destinations than FreeFirewall reads for this list, so some changes may be missing. Choose a shorter range to see them all."))
             }
             if model.findings.isEmpty && !model.isLoading {
                 if !model.findingsIncomplete {
@@ -888,7 +888,7 @@ struct InsightsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionTitle(String(localized: "Suggested rules"),
                          subtitle: String(localized: "none are active"),
-                         note: String(localized: "Rules FreeSnitch suggests from what it recorded, each for one app and one destination. Nothing changes until you accept a suggestion, one at a time."))
+                         note: String(localized: "Rules FreeFirewall suggests from what it recorded, each for one app and one destination. Nothing changes until you accept a suggestion, one at a time."))
             if let message = model.acceptMessage {
                 Label(message, systemImage: "checkmark.circle")
                     .font(.callout)
@@ -960,7 +960,7 @@ struct InsightsView: View {
                     .disabled(!state.helperConnected)
                     .help(state.helperConnected
                           ? "Adds this rule to \(Profile.quoted(state.activeProfile))."
-                          : "Approve the FreeSnitch helper to add rules.")
+                          : "Approve the FreeFirewall helper to add rules.")
 
                     if proposal.isDomainScoped {
                         Button("Block for every app") { model.accept(proposal, widened: true) }
@@ -968,7 +968,7 @@ struct InsightsView: View {
                             .disabled(!state.helperConnected)
                             .help(state.helperConnected
                                   ? "Adds this rule for every app."
-                                  : "Approve the FreeSnitch helper to add rules.")
+                                  : "Approve the FreeFirewall helper to add rules.")
                     }
                 }
                 Spacer()
@@ -1314,7 +1314,7 @@ final class InsightsViewModel: ObservableObject {
             // every app and never echoes the key; listing those under this
             // address would be wrong.
             guard report.destinationKey == key else {
-                self.reachingError = String(localized: "FreeSnitch's background helper hasn't been updated yet. Quit and reopen FreeSnitch to see which apps reached this address.")
+                self.reachingError = String(localized: "FreeFirewall's background helper hasn't been updated yet. Quit and reopen FreeFirewall to see which apps reached this address.")
                 return
             }
             self.source = report.source
@@ -1800,7 +1800,7 @@ struct InsightsExportFile: FileDocument {
     let complete: Bool
 
     var contentType: UTType { format == .csv ? .commaSeparatedText : .json }
-    var defaultFilename: String { "freesnitch-domains" }
+    var defaultFilename: String { "freefirewall-domains" }
 
     init(data: Data, format: InsightsExportFormat, complete: Bool) {
         self.data = data

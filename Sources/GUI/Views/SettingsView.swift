@@ -138,9 +138,9 @@ struct SettingsView: View {
                 Section("Menu bar") {
                     Toggle("Show download and upload speeds in the menu bar",
                            isOn: $state.showSpeedsInMenuBar)
-                    Toggle("Show FreeSnitch in the Dock", isOn: $state.showDockIcon)
+                    Toggle("Show FreeFirewall in the Dock", isOn: $state.showDockIcon)
                     if !state.showDockIcon {
-                        Text("FreeSnitch keeps running in the menu bar. Open its windows from the menu bar icon.")
+                        Text("FreeFirewall keeps running in the menu bar. Open its windows from the menu bar icon.")
                             .font(.caption).foregroundColor(.secondary)
                     }
                 }
@@ -171,7 +171,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("General") {
-                    Toggle("Launch FreeSnitch at login", isOn: $launchAtLogin)
+                    Toggle("Launch FreeFirewall at login", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { newValue in setLaunchAtLogin(newValue) }
                     Toggle("Show alerts on all Spaces", isOn: $state.showAlertsOnAllSpaces)
                 }
@@ -182,7 +182,7 @@ struct SettingsView: View {
                     Toggle("Use Location Services to place this Mac", isOn: Binding(
                         get: { mapHome.usesLocationServices },
                         set: { mapHome.setUsesLocationServices($0) }))
-                    Text("Off by default. FreeSnitch estimates where this Mac is from its time zone, which needs no permission and never leaves the Mac. Turning this on asks macOS for your location once, only to place the marker the connection arcs start from.")
+                    Text("Off by default. FreeFirewall estimates where this Mac is from its time zone, which needs no permission and never leaves the Mac. Turning this on asks macOS for your location once, only to place the marker the connection arcs start from.")
                         .font(.caption).foregroundColor(.secondary)
                     Text(mapHome.source.summary)
                         .font(.caption).foregroundColor(.secondary)
@@ -196,7 +196,7 @@ struct SettingsView: View {
                         .disabled(!state.helperConnected || state.enforcementChangePending)
                         .help(state.helperConnected
                               ? EnforcementControl.help
-                              : String(localized: "Approve the FreeSnitch helper to change this."))
+                              : String(localized: "Approve the FreeFirewall helper to change this."))
                     if state.enforcementChangePending {
                         Label("Applying…", systemImage: "clock")
                             .font(.caption).foregroundStyle(.secondary)
@@ -271,7 +271,7 @@ struct SettingsView: View {
         return state.enforcementEnabled ? String(localized: "Not running") : String(localized: "Off, because enforcement is off")
     }
 
-    /// A running proxy is not the same as a proxy in use. FreeSnitch does not
+    /// A running proxy is not the same as a proxy in use. FreeFirewall does not
     /// change the Mac's DNS servers, so lookups only reach the proxy, and the
     /// upstream above, when the network's DNS server is this Mac. Without
     /// saying so, a saved upstream read as broken: the Mac kept asking the
@@ -291,7 +291,7 @@ struct SettingsView: View {
     /// Lookups have reached the proxy lately: a sign the setting above
     /// works, which no setting can give (an exit node or the tailnet's own
     /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
-    /// nil while FreeSnitch hasn't watched the count across a status yet,
+    /// nil while FreeFirewall hasn't watched the count across a status yet,
     /// so the tab says it is checking instead of "no lookups" (#729).
     private var lookupsArrive: Bool? {
         // Reading dnsTick only makes SwiftUI redraw on every refresh, so the
@@ -343,12 +343,12 @@ struct SettingsView: View {
         // is the one state here that breaks the network, so it comes first.
         if !state.dnsProxyEnabled, routesThroughProxy || reachesProxyThroughVPN {
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
-                    String(localized: "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement on, or set the DNS server back in System Settings > Network."))
+                    String(localized: "This Mac's DNS server is set to this Mac, but the FreeFirewall DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement on, or set the DNS server back in System Settings > Network."))
         }
         if !routesThroughProxy, !ownNetworkResolvers.isEmpty {
             let servers = ownNetworkResolvers.joined(separator: ", ")
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
-                    String(localized: "This Mac's DNS servers include \(servers), an address of this Mac itself. The FreeSnitch DNS proxy only answers on 127.0.0.1, so lookups sent there get no answer unless another DNS app answers. To use FreeSnitch, turn enforcement on and set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS."))
+                    String(localized: "This Mac's DNS servers include \(servers), an address of this Mac itself. The FreeFirewall DNS proxy only answers on 127.0.0.1, so lookups sent there get no answer unless another DNS app answers. To use FreeFirewall, turn enforcement on and set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS."))
         }
         guard state.enforcementEnabled else {
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
@@ -371,21 +371,21 @@ struct SettingsView: View {
                                           lookupsArrive: lookupsArrive)
         if routesThroughProxy, state.systemDNS?.pointed == true {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
-                    String(localized: "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+                    String(localized: "FreeFirewall set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
         if routesThroughProxy {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
-                    String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+                    String(localized: "This Mac's DNS server is FreeFirewall, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
         }
         if let vpnDNS, reachesProxyThroughVPN, lookupsArrive != false {
             if lookupsArrive == nil {
-                return (String(localized: "Checking", comment: "Whether this Mac uses the DNS proxy, before FreeSnitch has watched lookups arrive"), vpnDNS)
+                return (String(localized: "Checking", comment: "Whether this Mac uses the DNS proxy, before FreeFirewall has watched lookups arrive"), vpnDNS)
             }
             return (String(localized: "Probably, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A
         // split-DNS one takes just its domains, so the rest still bypass
-        // FreeSnitch the ordinary way and the advice stands.
+        // FreeFirewall the ordinary way and the advice stands.
         if let vpnDNS, VPNStatus.dnsOwner(network.vpns) != nil {
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
@@ -394,24 +394,24 @@ struct SettingsView: View {
             : systemResolvers.joined(separator: ", ")
         if let systemDNS = state.systemDNS {
             let advice = systemDNS.pointed
-                ? String(localized: "FreeSnitch set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first.")
+                ? String(localized: "FreeFirewall set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first.")
                 : systemDNS.enabled
-                ? String(localized: "Use FreeSnitch for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below.")
-                : String(localized: "To send them through FreeSnitch, turn on Use FreeSnitch for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that.")
+                ? String(localized: "Use FreeFirewall for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below.")
+                : String(localized: "To send them through FreeFirewall, turn on Use FreeFirewall for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that.")
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac sends its lookups to \(servers) directly.") + " " + advice
                     + (vpnDNS.map { " " + $0 } ?? ""))
         }
         return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
-                String(localized: "This Mac sends its lookups to \(servers) directly. FreeSnitch does not change your network settings. To send them through FreeSnitch, set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS. A DNS profile, VPN or DNS app takes priority over that. Set it back before you turn enforcement off or remove FreeSnitch, or this Mac cannot look up names.")
+                String(localized: "This Mac sends its lookups to \(servers) directly. FreeFirewall does not change your network settings. To send them through FreeFirewall, set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS. A DNS profile, VPN or DNS app takes priority over that. Set it back before you turn enforcement off or remove FreeFirewall, or this Mac cannot look up names.")
                 + (vpnDNS.map { " " + $0 } ?? ""))
     }
 
-    /// "Use FreeSnitch for this Mac's DNS" (#160). Shown only with a helper
+    /// "Use FreeFirewall for this Mac's DNS" (#160). Shown only with a helper
     /// that has the switch.
     private func systemDNSSection(_ systemDNS: SystemDNSStatus) -> some View {
         Section {
-            Toggle("Use FreeSnitch for this Mac's DNS", isOn: Binding(
+            Toggle("Use FreeFirewall for this Mac's DNS", isOn: Binding(
                 get: { systemDNS.enabled },
                 set: { state.setSystemDNS($0) }))
                 .disabled(!state.helperConnected || state.systemDNSChangePending)
@@ -427,7 +427,7 @@ struct SettingsView: View {
     }
 
     private func systemDNSCaption(_ systemDNS: SystemDNSStatus) -> String {
-        var text = String(localized: "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority.")
+        var text = String(localized: "While enforcement is on, FreeFirewall sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority.")
         if systemDNS.enabled, systemDNS.pointed, !systemDNS.skipped.isEmpty {
             text += " " + String(localized: "Not changed: \(systemDNS.skipped.joined(separator: ", ")).")
         }
@@ -449,9 +449,9 @@ struct SettingsView: View {
         case .requiresApproval: return String(localized: "Waiting for your approval")
         case .notRegistered, .unknown: return String(localized: "Not installed")
         case .wrongLocation:
-            if InstallLocation.stuckInstalledCopy != nil { return String(localized: "macOS runs a temporary copy, so reinstall FreeSnitch") }
+            if InstallLocation.stuckInstalledCopy != nil { return String(localized: "macOS runs a temporary copy, so reinstall FreeFirewall") }
             return InstallLocation.isInUserApplications(InstallLocation.runningOriginal)
-                ? String(localized: "Copy FreeSnitch to /Applications") : String(localized: "Move FreeSnitch to /Applications")
+                ? String(localized: "Copy FreeFirewall to /Applications") : String(localized: "Move FreeFirewall to /Applications")
         case .notFound: return String(localized: "Registration record missing")
         case .failed(let m): return String(localized: "Failed: \(m)")
         }
@@ -637,19 +637,19 @@ struct SettingsView: View {
                 .resizable()
                 .frame(width: 96, height: 96)
                 .accessibilityHidden(true)
-            Text("FreeSnitch").font(.title.bold())
+            Text("FreeFirewall").font(.title.bold())
             Text("Version \(AppConstants.version)").font(.subheadline).foregroundColor(.secondary)
             UpdaterSettingsView()
             Text("Open-source application firewall for macOS.").font(.caption).foregroundColor(.secondary)
-            Link("github.com/isaaclins/freesnitch", destination: URL(string: "https://github.com/isaaclins/freesnitch")!)
+            Link("github.com/isaaclins/freefirewall", destination: URL(string: "https://github.com/isaaclins/freefirewall")!)
                 .font(.caption)
-            Text("MIT License · © 2026 FreeSnitch contributors")
+            Text("MIT License · © 2026 FreeFirewall contributors")
                 .font(.caption2).foregroundColor(.secondary)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { appIcon = Self.currentAppIcon() }
         .onChange(of: colorScheme) { _ in appIcon = Self.currentAppIcon() }
         // macOS sends no notice when only the icon style changes. Changing it
-        // means going to System Settings, so look again when FreeSnitch comes
+        // means going to System Settings, so look again when FreeFirewall comes
         // back to the front.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appIcon = Self.currentAppIcon()

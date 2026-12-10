@@ -43,10 +43,10 @@ enum CLIHelp {
     }
 
     private static let root = """
-    FreeSnitch command line interface
+    FreeFirewall command line interface
 
     Usage:
-      freesnitch <command> [options]
+      freefirewall <command> [options]
 
     Read and diagnose:
       status                         Show helper, enforcement, approval, filter, and XPC state.
@@ -67,7 +67,7 @@ enum CLIHelp {
                                      Inspect or safely recheck the helper lifecycle.
       settings speeds <on|off>       Set the menu-bar speed readout preference.
       settings launch-at-login <on|off>
-                                     Set whether FreeSnitch launches at login.
+                                     Set whether FreeFirewall launches at login.
       settings alerts-all-spaces <on|off>
                                      Set whether alerts appear on every Space.
       settings enforcement <on|off>  Set firewall enforcement. `off` needs --yes.
@@ -109,26 +109,26 @@ enum CLIHelp {
       --help                          Show this help or help for one command.
 
     Examples:
-      freesnitch status --json | jq .data
-      freesnitch doctor
-      freesnitch rules list --category deny --search telemetry
-      freesnitch rules add --process-path /Applications/Firefox.app/ --host example.com --action allow
-      freesnitch rules disable 01234567-89AB-CDEF-0123-456789ABCDEF
-      freesnitch rules export --output /tmp/freesnitch-rules.json
-      freesnitch enforcement off --yes
-      freesnitch alerts list --json
+      freefirewall status --json | jq .data
+      freefirewall doctor
+      freefirewall rules list --category deny --search telemetry
+      freefirewall rules add --process-path /Applications/Firefox.app/ --host example.com --action allow
+      freefirewall rules disable 01234567-89AB-CDEF-0123-456789ABCDEF
+      freefirewall rules export --output /tmp/freefirewall-rules.json
+      freefirewall enforcement off --yes
+      freefirewall alerts list --json
 
     Connection alerts are raised by the network extension against the running
-    FreeSnitch app, which owns the callback the extension waits on. `alerts`
+    FreeFirewall app, which owns the callback the extension waits on. `alerts`
     lists and answers what that app has registered with the helper, so it
     reports an empty list, with the reason, when the app is not running.
     """
 
     private static let alerts = """
-    Usage: freesnitch alerts <list|answer> [options] [--json]
+    Usage: freefirewall alerts <list|answer> [options] [--json]
 
     A connection alert is one paused flow waiting for a human. The network
-    extension pauses the flow and asks the running FreeSnitch app over its own
+    extension pauses the flow and asks the running FreeFirewall app over its own
     channel; the app registers that question with the helper, which is what
     these commands read and answer. The app must be running: without it no
     alert can exist, and `alerts list` says so instead of implying a failure.
@@ -141,24 +141,24 @@ enum CLIHelp {
       - an alert is answered exactly once; the loser of a race is told so
 
     See also:
-      freesnitch alerts list --help
-      freesnitch alerts answer --help
+      freefirewall alerts list --help
+      freefirewall alerts answer --help
     """
 
     private static let alertsList = """
-    Usage: freesnitch alerts list [--json]
+    Usage: freefirewall alerts list [--json]
 
     Lists the connection alerts waiting for an answer: stable ID, process,
     destination name, address, port, and how many seconds are left before the
     alert expires.
 
     An empty list always carries a reason: either no alert is waiting, or the
-    FreeSnitch app is not running and therefore no alert can exist. Neither is
+    FreeFirewall app is not running and therefore no alert can exist. Neither is
     an error, so the exit code stays 0.
     """
 
     private static let alertsAnswer = """
-    Usage: freesnitch alerts answer <ID> --allow|--deny [options] [--json]
+    Usage: freefirewall alerts answer <ID> --allow|--deny [options] [--json]
 
     Options:
       --allow                      Let this flow through.
@@ -185,13 +185,13 @@ enum CLIHelp {
       alert_rule_not_stored    The flow was answered, the rule was not stored.
 
     Examples:
-      freesnitch alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny
-      freesnitch alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --remember forever
-      freesnitch alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny --scope ip --temporary
+      freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny
+      freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --remember forever
+      freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny --scope ip --temporary
     """
 
     private static let status = """
-    Usage: freesnitch status [--json]
+    Usage: freefirewall status [--json]
 
     Shows the helper version and reachability, current mode, enforcement state,
     macOS system extension approval, GUI-published filter configuration, and
@@ -202,7 +202,7 @@ enum CLIHelp {
     """
 
     private static let doctor = """
-    Usage: freesnitch doctor [--json]
+    Usage: freefirewall doctor [--json]
 
     Runs independent checks for helper reachability and version, system
     extension approval, filter configuration, direct extension XPC state, and
@@ -213,7 +213,7 @@ enum CLIHelp {
     """
 
     private static let mode = """
-    Usage: freesnitch mode <alert|silent-allow|silent-deny> [--json]
+    Usage: freefirewall mode <alert|silent-allow|silent-deny> [--json]
 
     Changes the same mode selected by the menu bar and Settings picker. The
     canonical names are alert, silent-allow, and silent-deny. The CLI also
@@ -221,7 +221,7 @@ enum CLIHelp {
     """
 
     private static let monitor = """
-    Usage: freesnitch monitor <connections|traffic|processes|summary|blocked|denied> [--limit N] [--json]
+    Usage: freefirewall monitor <connections|traffic|processes|summary|blocked|denied> [--limit N] [--json]
 
     These are text and JSON views of the Network Monitor. The helper currently
     exposes one live traffic sample, so traffic returns at most one sample and
@@ -229,73 +229,73 @@ enum CLIHelp {
     """
 
     private static let settings = """
-    Usage: freesnitch settings <action> [value] [--json]
+    Usage: freefirewall settings <action> [value] [--json]
 
     Actions mirror every Settings control: helper status/recheck/login-items,
     speeds, launch-at-login, alerts-all-spaces, enforcement, mode, doh, dns
-    status, blocklists, and blocklist toggles. Run `freesnitch settings ACTION
+    status, blocklists, and blocklist toggles. Run `freefirewall settings ACTION
     --help` for the action-specific examples.
     """
 
     private static let helper = """
-    Usage: freesnitch settings helper <status|recheck|open-login-items> [--json]
+    Usage: freefirewall settings helper <status|recheck|open-login-items> [--json]
 
     status reports helper XPC reachability. The CLI cannot reliably inspect the
     app-owned SMAppService registration, so registration is reported as
-    unknown-from-cli. recheck activates the containing signed FreeSnitch.app
+    unknown-from-cli. recheck activates the containing signed FreeFirewall.app
     when registration appears absent, then polls XPC for a bounded interval.
     It never calls SMAppService.register() and does not claim success if the
     helper remains unavailable. Use the GUI's Register Helper action and approve
-    FreeSnitch in System Settings when prompted.
+    FreeFirewall in System Settings when prompted.
     """
 
     private static let speeds = """
-    Usage: freesnitch settings speeds <on|off> [--json]
+    Usage: freefirewall settings speeds <on|off> [--json]
 
     Sets the menu-bar speed readout preference. The setting is shared with a
-    running GUI through the FreeSnitch preferences notification.
+    running GUI through the FreeFirewall preferences notification.
 
     Examples:
-      freesnitch settings speeds on
-      freesnitch settings speeds off --json
+      freefirewall settings speeds on
+      freefirewall settings speeds off --json
     """
 
     private static let launchAtLogin = """
-    Usage: freesnitch settings launch-at-login <on|off> [--json]
+    Usage: freefirewall settings launch-at-login <on|off> [--json]
 
-    Registers or unregisters the FreeSnitch GUI as a login item without a
+    Registers or unregisters the FreeFirewall GUI as a login item without a
     prompt. The status form is useful for scripts: omit on/off.
     """
 
     private static let alertsAllSpaces = """
-    Usage: freesnitch settings alerts-all-spaces <on|off> [--json]
+    Usage: freefirewall settings alerts-all-spaces <on|off> [--json]
 
     Sets the same alert-window preference used by the GUI.
     """
 
     private static let enforcement = """
-    Usage: freesnitch enforcement <on|off> [--yes] [--json]
-          freesnitch settings enforcement <on|off> [--yes] [--json]
+    Usage: freefirewall enforcement <on|off> [--yes] [--json]
+          freefirewall settings enforcement <on|off> [--yes] [--json]
 
     Changes the helper's pf anchor and DNS proxy state. Turning enforcement
     off is a recovery path and requires --yes because the CLI has no dialog.
     The helper logs every request as an audit event.
 
     Examples:
-      freesnitch enforcement on
-      freesnitch enforcement off --yes
+      freefirewall enforcement on
+      freefirewall enforcement off --yes
     """
 
     private static let dns = """
-    Usage: freesnitch settings dns status [--json]
+    Usage: freefirewall settings dns status [--json]
 
     Reports the local DNS proxy state and port. The proxy lives in the
     privileged helper and is only active while enforcement is enabled.
     """
 
     private static let blocklists = """
-    Usage: freesnitch blocklists [refresh] [--json]
-          freesnitch settings blocklists [refresh] [--json]
+    Usage: freefirewall blocklists [refresh] [--json]
+          freefirewall settings blocklists [refresh] [--json]
 
     Lists every configured blocklist with ID, URL, enabled state, last update,
     and entry count. `refresh` downloads all enabled lists and IP feeds; the
@@ -309,14 +309,14 @@ enum CLIHelp {
     """
 
     private static let blocklist = """
-    Usage: freesnitch blocklist <id> <on|off> [--json]
+    Usage: freefirewall blocklist <id> <on|off> [--json]
 
-    Enables or disables one blocklist. Find IDs with `freesnitch blocklists`.
+    Enables or disables one blocklist. Find IDs with `freefirewall blocklists`.
     """
 
     private static let ipFeeds = """
-    Usage: freesnitch ip-feeds [--json]
-          freesnitch ip-feed <id|name> <on|off> [--json]
+    Usage: freefirewall ip-feeds [--json]
+          freefirewall ip-feed <id|name> <on|off> [--json]
 
     Lists the IP and CIDR feeds with ID, enabled state, entry count and last
     update, and says how many addresses they block right now. `ip-feed` turns
@@ -330,16 +330,16 @@ enum CLIHelp {
     """
 
     private static let doh = """
-    Usage: freesnitch doh <url> [--json]
+    Usage: freefirewall doh <url> [--json]
 
     Sets the helper's DNS over HTTPS upstream URL.
 
     Example:
-      freesnitch doh https://cloudflare-dns.com/dns-query
+      freefirewall doh https://cloudflare-dns.com/dns-query
     """
 
     private static let rules = """
-    Usage: freesnitch rules <list|show|add|enable|disable|rm|import|export> [options]
+    Usage: freefirewall rules <list|show|add|enable|disable|rm|import|export> [options]
 
     This command mirrors the Rules Manager. It supports the sidebar categories,
     group and blocklist filters, search, full details, multi-select enable,
@@ -347,7 +347,7 @@ enum CLIHelp {
     """
 
     private static let rulesList = """
-    Usage: freesnitch rules list [--profile NAME] [--category CATEGORY]
+    Usage: freefirewall rules list [--profile NAME] [--category CATEGORY]
            [--group NAME] [--blocklist ID_OR_NAME] [--search TEXT] [--limit N] [--json]
 
     Categories are all, active, deny, recent-changes, recently-used, temporary,
@@ -356,20 +356,20 @@ enum CLIHelp {
     not Rule records in the GUI.
 
     Examples:
-      freesnitch rules list --category active
-      freesnitch rules list --group "Third Party Apps" --search Safari
-      freesnitch rules list --category recently-used --json
+      freefirewall rules list --category active
+      freefirewall rules list --group "Third Party Apps" --search Safari
+      freefirewall rules list --category recently-used --json
     """
 
     private static let rulesShow = """
-    Usage: freesnitch rules show <RULE_ID> [--json]
+    Usage: freefirewall rules show <RULE_ID> [--json]
 
     Prints every field of one rule, including timestamps, profile, group,
     enabled and temporary state, expiration, hit count, and notes.
     """
 
     private static let rulesAdd = """
-    Usage: freesnitch rules add [options] [--json]
+    Usage: freefirewall rules add [options] [--json]
 
     Options:
       --process-bundle-id ID       Match an application bundle ID.
@@ -394,11 +394,11 @@ enum CLIHelp {
       --id UUID                    Preserve a known ID when importing manually.
 
     Example:
-      freesnitch rules add --process-path /Applications/Firefox.app/ --host api.example.com --action allow
+      freefirewall rules add --process-path /Applications/Firefox.app/ --host api.example.com --action allow
     """
 
     private static let rulesMutate = """
-    Usage: freesnitch rules <enable|disable|rm> RULE_ID [RULE_ID ...] [--json]
+    Usage: freefirewall rules <enable|disable|rm> RULE_ID [RULE_ID ...] [--json]
 
     Enable, disable, or remove one or more rules. These operations are sent to
     the helper and then synchronized to the running network extension when it
@@ -406,7 +406,7 @@ enum CLIHelp {
     """
 
     private static let rulesImport = """
-    Usage: freesnitch rules import <FILE|-> [--json]
+    Usage: freefirewall rules import <FILE|-> [--json]
 
     Imports a JSON export or a raw Rule array. Import is an upsert/merge, which
     matches the helper protocol and never silently deletes rules. Use - for
@@ -414,7 +414,7 @@ enum CLIHelp {
     """
 
     private static let rulesExport = """
-    Usage: freesnitch rules export [--output PATH] [--json]
+    Usage: freefirewall rules export [--output PATH] [--json]
 
     Writes a versioned JSON document containing all rules. Without --output the
     document is written to standard output. With --json, the command response
@@ -422,17 +422,17 @@ enum CLIHelp {
     """
 
     private static let pf = """
-    Usage: freesnitch pf <install|uninstall> [--yes] [--json]
+    Usage: freefirewall pf <install|uninstall> [--yes] [--json]
 
-    Installs or removes the existing FreeSnitch pf anchor through the helper.
+    Installs or removes the existing FreeFirewall pf anchor through the helper.
     pf uninstall is a recovery path and requires --yes. The CLI never writes
     pf rules itself.
     """
 
     private static let flush = """
-    Usage: freesnitch flush --yes [--json]
+    Usage: freefirewall flush --yes [--json]
 
-    Recovery path that asks the helper to flush the existing FreeSnitch pf
+    Recovery path that asks the helper to flush the existing FreeFirewall pf
     anchor. It never changes rule matching or fail-open behavior.
     """
 }

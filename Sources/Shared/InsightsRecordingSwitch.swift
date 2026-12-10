@@ -110,16 +110,16 @@ enum InsightsRecordingRequest {
             completion(result)
         }
         let sent = send({ reason in
-            finish(.unconfirmed(String(localized: "The connection to the FreeSnitch helper dropped before it answered: \(reason)")))
+            finish(.unconfirmed(String(localized: "The connection to the FreeFirewall helper dropped before it answered: \(reason)")))
         }, { ok, message in
             finish(ok ? .applied : .refused(message ?? String(localized: "The helper refused the recording change.")))
         })
         guard sent else {
-            finish(.refused(String(localized: "The FreeSnitch helper is not connected.")))
+            finish(.refused(String(localized: "The FreeFirewall helper is not connected.")))
             return
         }
         let cancel = schedule(deadlineSeconds) {
-            finish(.unconfirmed(String(localized: "The FreeSnitch helper did not answer within 10 seconds.")))
+            finish(.unconfirmed(String(localized: "The FreeFirewall helper did not answer within 10 seconds.")))
         }
         // The reply may already have come while this was being set up.
         lock.lock()

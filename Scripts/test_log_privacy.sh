@@ -95,7 +95,7 @@ struct LogPrivacyHarness {
               "the import record shown in the app still names the rule")
 
         // The watchdog's audit line keeps its counts but not the bundle path.
-        let evidence = BundleAbsenceEvidence(bundlePath: "/Users/someone/Applications/FreeSnitch.app",
+        let evidence = BundleAbsenceEvidence(bundlePath: "/Users/someone/Applications/FreeFirewall.app",
                                              observations: [Date(), Date()], decidedAt: Date())
         PSLog.error(PSLog.helper, "AUDIT: standing down. \(evidence.logSummary).")
 

@@ -55,7 +55,7 @@ struct Verify {
         let base = CommandLine.arguments[1]
 
         // A fresh install.
-        let fresh = base + "/fresh/FreeSnitch"
+        let fresh = base + "/fresh/FreeFirewall"
         let freshDB = fresh + "/freesnitch.sqlite"
         do {
             let store = try RuleStore(path: freshDB)
@@ -67,7 +67,7 @@ struct Verify {
         }
 
         // An older install, written before the store set any mode.
-        let old = base + "/old/FreeSnitch"
+        let old = base + "/old/FreeFirewall"
         let oldDB = old + "/freesnitch.sqlite"
         do {
             let store = try RuleStore(path: oldDB)
@@ -112,7 +112,7 @@ struct Verify {
 
         // An existing install owned by another account (the store expects
         // someone else): refused, and nothing in it is changed.
-        let other = base + "/other/FreeSnitch"
+        let other = base + "/other/FreeFirewall"
         try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
         chmod(other, 0o755)
         FileManager.default.createFile(atPath: other + "/freesnitch.sqlite", contents: nil)

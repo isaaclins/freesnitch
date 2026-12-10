@@ -1,20 +1,20 @@
-# Contributing to FreeSnitch
+# Contributing to FreeFirewall
 
 Thanks for considering a contribution. The bar is: ship working code, keep the diff small, leave the codebase clearer than you found it.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/isaaclins/freesnitch.git
-cd freesnitch
+git clone https://github.com/isaaclins/freefirewall.git
+cd freefirewall
 brew install xcodegen
 xcodegen generate --spec project.yml
-open FreeSnitch.xcodeproj
+open FreeFirewall.xcodeproj
 ```
 
 The default `xcodegen generate` command uses `project.yml`, the contributor build. It omits the Network System Extension so it builds without this team's Developer ID provisioning profiles, which is why it is the default here. Users receive the firewall build instead, generated from `project-netext.yml` by `Scripts/release.sh`.
 
-Build target: FreeSnitch. Hit ⌘R. A local contributor build may fail to install the helper daemon without Developer ID signing. That is expected for an unsigned development build. The GUI still launches against in-memory state, and per-process filtering is absent because the extension is not embedded.
+Build target: FreeFirewall. Hit ⌘R. A local contributor build may fail to install the helper daemon without Developer ID signing. That is expected for an unsigned development build. The GUI still launches against in-memory state, and per-process filtering is absent because the extension is not embedded.
 
 ## Conventions
 
@@ -36,7 +36,7 @@ Build target: FreeSnitch. Hit ⌘R. A local contributor build may fail to instal
 
 ## Pull request checklist
 
-- [ ] Monitor build is clean with `xcodegen generate --spec project.yml && xcodebuild -project FreeSnitch.xcodeproj -scheme FreeSnitch`
+- [ ] Monitor build is clean with `xcodegen generate --spec project.yml && xcodebuild -project FreeFirewall.xcodeproj -scheme FreeFirewall`
 - [ ] If you touched the firewall flavour, generate it with `xcodegen generate --spec project-netext.yml` and verify the signed build with the required profiles
 - [ ] No new warnings in your changed files
 - [ ] Manual test pass: app launches, menubar popover appears, Network Monitor opens, and Rules Manager opens
@@ -47,7 +47,7 @@ Build target: FreeSnitch. Hit ⌘R. A local contributor build may fail to instal
 
 Open an issue. Include:
 - macOS version
-- FreeSnitch version from Settings under About
+- FreeFirewall version from Settings under About
 - Reproduction steps
 - Console output from `log stream --predicate 'subsystem == "io.isaaclins.freesnitch"'` (host names and paths show as `<private>` there, which is expected)
 

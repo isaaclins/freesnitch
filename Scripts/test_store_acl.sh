@@ -94,7 +94,7 @@ struct Verify {
         let uid = getuid()
 
         // Rules, existing install.
-        let oldDir = base + "/rules-old/FreeSnitch"
+        let oldDir = base + "/rules-old/FreeFirewall"
         let oldDB = oldDir + "/freesnitch.sqlite"
         do {
             let store = try RuleStore(path: oldDB)
@@ -120,7 +120,7 @@ struct Verify {
         }
 
         // Rules, new install under a folder whose entries are inherited.
-        let newDir = base + "/rules-new-parent/FreeSnitch"
+        let newDir = base + "/rules-new-parent/FreeFirewall"
         let newDB = newDir + "/freesnitch.sqlite"
         do {
             let store = try RuleStore(path: newDB)
@@ -171,7 +171,7 @@ struct Verify {
         }
 
         // An entry that cannot be removed stops the open.
-        let lockedDir = base + "/locked-rules/FreeSnitch"
+        let lockedDir = base + "/locked-rules/FreeFirewall"
         let lockedDB = lockedDir + "/freesnitch.sqlite"
         _ = try RuleStore(path: lockedDB)
         addEntry(read, lockedDB)
@@ -211,7 +211,7 @@ xcrun swiftc -O -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos13.0 -p
 "$TMP/build/run" "$TMP"
 
 # What a user would look at on a tightened install.
-for dir in "$TMP/rules-old/FreeSnitch" "$TMP/rules-new-parent/FreeSnitch" \
+for dir in "$TMP/rules-old/FreeFirewall" "$TMP/rules-new-parent/FreeFirewall" \
            "$TMP/insights-old/Insights" "$TMP/insights-new/Insights"; do
   for path in "$dir" "$dir"/*; do
     if has_acl "$path"; then

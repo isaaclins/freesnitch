@@ -13,7 +13,7 @@ struct NetworkServiceDNS: Equatable {
     /// them, so the proxy can still fall back to them on a new network.
     let networkServers: [String]
     /// Only enabled Wi-Fi, Ethernet and similar services are changed. A VPN
-    /// service, or one FreeSnitch cannot classify, is left alone, so the
+    /// service, or one FreeFirewall cannot classify, is left alone, so the
     /// switch never fights a VPN over its resolvers.
     let eligible: Bool
     /// Whether the service is turned on in System Settings. A service that
@@ -33,13 +33,13 @@ protocol NetworkDNSSettings: AnyObject {
     func setManualServers(_ changes: [String: [String]?]) throws
 }
 
-/// What the Mac's DNS settings were before FreeSnitch pointed them at its
+/// What the Mac's DNS settings were before FreeFirewall pointed them at its
 /// proxy. Written to disk before anything is changed, so a crash, a killed
 /// helper or an uninstall can always put them back.
 struct SystemDNSBackup: Codable, Equatable {
     struct Service: Codable, Equatable {
         let id: String
-        /// For `Scripts/uninstall_freesnitch.sh`, which restores through
+        /// For `Scripts/uninstall_freefirewall.sh`, which restores through
         /// `networksetup` and that takes service names.
         let name: String
         /// nil means the network supplied the servers.
@@ -85,7 +85,7 @@ final class SystemDNSBackupFile: SystemDNSBackupStore {
     }
 }
 
-/// "Use FreeSnitch for this Mac's DNS" (#160).
+/// "Use FreeFirewall for this Mac's DNS" (#160).
 ///
 /// While the setting is on and enforcement is on, the DNS servers of every
 /// eligible network service point at the proxy. The design rule is that the
@@ -167,7 +167,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
         // settings from being overwritten by the proxy address.
         _ = restoreLocked(reason: "a backup from an earlier run was still there")
         guard (try? backups.load()) == nil else {
-            problem = "The DNS settings saved by an earlier run could not be put back, so FreeSnitch did not change them again."
+            problem = "The DNS settings saved by an earlier run could not be put back, so FreeFirewall did not change them again."
             return
         }
         let services: [NetworkServiceDNS]
@@ -179,7 +179,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
         let targets = services.filter(\.eligible)
         skipped = Self.leftAlone(services)
         guard !targets.isEmpty else {
-            problem = "This Mac has no Wi-Fi or Ethernet service whose DNS FreeSnitch can set."
+            problem = "This Mac has no Wi-Fi or Ethernet service whose DNS FreeFirewall can set."
             return
         }
         // The listeners bind a moment after the proxy starts, so one dropped
@@ -193,7 +193,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
             services: targets.map { .init(id: $0.id, name: $0.name, servers: $0.manualServers) },
             resolvers: settings.currentResolvers().filter { !Self.isLoopback($0) })
         do { try backups.save(backup) } catch {
-            problem = "The current DNS settings could not be saved, so FreeSnitch did not change them: \(error.localizedDescription)"
+            problem = "The current DNS settings could not be saved, so FreeFirewall did not change them: \(error.localizedDescription)"
             PSLog.error(PSLog.dns, "system dns: could not save the current settings: \(error: error)")
             return
         }
@@ -259,7 +259,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
             // network supplies instead, which always works, and the file goes.
             PSLog.error(PSLog.dns, "system dns: the saved settings are damaged, giving pointed services their network's servers: \(error: error)")
             guard let current = try? settings.services() else {
-                return failed("The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS.")
+                return failed("The DNS settings FreeFirewall saved could not be read. Check System Settings > Network > Details > DNS.")
             }
             backup = SystemDNSBackup(
                 services: current.filter { $0.eligible && $0.manualServers == Self.proxyServers }
@@ -267,7 +267,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
                 resolvers: [])
         } catch {
             PSLog.error(PSLog.dns, "system dns: the saved settings could not be read: \(error: error)")
-            return failed("The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS.")
+            return failed("The DNS settings FreeFirewall saved could not be read. Check System Settings > Network > Details > DNS.")
         }
         let live: [NetworkServiceDNS]
         do { live = try settings.services() } catch {
@@ -438,7 +438,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
         PSLog.error(PSLog.dns, "system dns: the proxy missed a watchdog query (\(public: misses) in a row)")
         guard misses >= Self.allowedMisses else { return }
         guard restoreLocked(reason: "the proxy stopped answering") else { return }
-        problem = "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeSnitch again."
+        problem = "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeFirewall again."
     }
 }
 
@@ -509,7 +509,7 @@ final class SystemNetworkDNSSettings: NetworkDNSSettings {
     }
 
     private func preferences() throws -> SCPreferences {
-        guard let prefs = SCPreferencesCreate(nil, "FreeSnitch" as CFString, nil) else {
+        guard let prefs = SCPreferencesCreate(nil, "FreeFirewall" as CFString, nil) else {
             throw Self.lastError("the network preferences could not be opened")
         }
         return prefs
@@ -518,7 +518,7 @@ final class SystemNetworkDNSSettings: NetworkDNSSettings {
     func services() throws -> [NetworkServiceDNS] {
         let prefs = try preferences()
         guard let all = SCNetworkServiceCopyAll(prefs) as? [SCNetworkService] else { return [] }
-        let store = SCDynamicStoreCreate(nil, "FreeSnitch" as CFString, nil, nil)
+        let store = SCDynamicStoreCreate(nil, "FreeFirewall" as CFString, nil, nil)
         return all.compactMap { service in
             guard let id = SCNetworkServiceGetServiceID(service) as String? else { return nil }
             let name = (SCNetworkServiceGetName(service) as String?) ?? id
@@ -535,7 +535,7 @@ final class SystemNetworkDNSSettings: NetworkDNSSettings {
     }
 
     func currentResolvers() -> [String] {
-        let store = SCDynamicStoreCreate(nil, "FreeSnitch" as CFString, nil, nil)
+        let store = SCDynamicStoreCreate(nil, "FreeFirewall" as CFString, nil, nil)
         let value = store.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Global/DNS" as CFString) as? [String: Any] }
         return value?[kSCPropNetDNSServerAddresses as String] as? [String] ?? []
     }

@@ -10,7 +10,7 @@ import Foundation
 /// - no completion and no XPC call ever runs while the lock is held
 /// - the table is bounded, so a missing or wedged GUI cannot grow it forever
 final class DNSAskCoordinator: @unchecked Sendable {
-    /// Fail open, exactly like the network extension's no-GUI path. FreeSnitch
+    /// Fail open, exactly like the network extension's no-GUI path. FreeFirewall
     /// must never turn a missing or silent decision UI into a name resolution
     /// outage, so an ask that nobody answers resolves to allow and the query is
     /// forwarded normally. Blocking is only ever the result of a rule or of a
@@ -180,7 +180,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private let profileCoordinator: ProfileCoordinator
     private let profileQueue = DispatchQueue(label: "io.isaaclins.freesnitch.profiles", qos: .userInitiated)
     private let dns: DNSProxy
-    /// "Use FreeSnitch for this Mac's DNS" (#160).
+    /// "Use FreeFirewall for this Mac's DNS" (#160).
     private let systemDNS: SystemDNSSwitch
     private let systemDNSSettingKey = "system_dns"
     private var systemDNSWanted: Bool { store.getSetting(systemDNSSettingKey) == "on" }
@@ -292,7 +292,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                     client.notifyLog(
                         level: "error",
                         message: "Could not switch to \(target) on this network: "
-                            + "\(pending.problem). FreeSnitch keeps trying.")
+                            + "\(pending.problem). FreeFirewall keeps trying.")
                 }
                 client.notifyLog(level: "info", message: AppConstants.profileNetworkSwitchStateChangedLogMessage)
             }
@@ -463,7 +463,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         guard published else {
             broadcast { client in
                 client.notifyLog(level: "error",
-                                 message: "The saved rules could not be read. FreeSnitch keeps enforcing the previous rules "
+                                 message: "The saved rules could not be read. FreeFirewall keeps enforcing the previous rules "
                                  + "until they can be read again.")
             }
             return
@@ -1561,7 +1561,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         // question, so letting it register one would only invent alerts that
         // nothing can answer.
         if let connection = NSXPCConnection.current(), XPCPeerValidator.isCLI(connection) {
-            reply(Data(), "only the FreeSnitch app can register a pending connection alert")
+            reply(Data(), "only the FreeFirewall app can register a pending connection alert")
             return
         }
         let alert: PendingAlertDescriptor
@@ -1668,7 +1668,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 id: decoded.id,
                 state: .ownerDisconnected,
                 resolvedAt: at,
-                message: "Alert \(decoded.id.uuidString) can no longer be answered: the FreeSnitch app that showed it disconnected from the helper. The network extension resumes the flow with the fail-open default when its own ask timeout runs out.")
+                message: "Alert \(decoded.id.uuidString) can no longer be answered: the FreeFirewall app that showed it disconnected from the helper. The network extension resumes the flow with the fail-open default when its own ask timeout runs out.")
         case .unknown:
             response = PendingAlertAnswerResponse(
                 id: decoded.id,
@@ -1928,7 +1928,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 extension HelperService: NSXPCListenerDelegate {
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection newConnection: NSXPCConnection) -> Bool {
         guard XPCPeerValidator.isTrustedGUI(newConnection) else {
-            PSLog.error(PSLog.helper, "SECURITY: rejected XPC peer failing the FreeSnitch GUI code requirement (pid \(public: newConnection.processIdentifier))")
+            PSLog.error(PSLog.helper, "SECURITY: rejected XPC peer failing the FreeFirewall GUI code requirement (pid \(public: newConnection.processIdentifier))")
             return false
         }
         newConnection.exportedInterface = HelperBridge.remoteInterface()

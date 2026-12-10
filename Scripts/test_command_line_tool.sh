@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays #423: Settings > Command Line installs and removes the `freesnitch`
+# Replays #423: Settings > Command Line installs and removes the `freefirewall`
 # command link. Compiles the shipping CommandLineTool.swift and reads link
 # states from a scratch directory, then runs the exact shell commands of the
 # two privileged AppleScript constants with every path moved under that
@@ -26,9 +26,9 @@ func check(_ ok: Bool, _ what: String) {
 }
 let fm = FileManager.default
 let work = CommandLine.arguments[1]
-let target = "/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
-let link = work + "/usr/local/bin/freesnitch"
-let brew = work + "/opt/homebrew/bin/freesnitch"
+let target = "/Applications/FreeFirewall.app/Contents/Helpers/freefirewall"
+let link = work + "/usr/local/bin/freefirewall"
+let brew = work + "/opt/homebrew/bin/freefirewall"
 try! fm.createDirectory(atPath: work + "/usr/local/bin", withIntermediateDirectories: true)
 try! fm.createDirectory(atPath: work + "/opt/homebrew/bin", withIntermediateDirectories: true)
 func state() -> CommandLineTool.LinkState {
@@ -56,7 +56,7 @@ try! fm.createSymbolicLink(atPath: brew, withDestinationPath: target)
 check(state() == .installed(path: brew), "a Homebrew link to the tool counts as set up")
 reset()
 
-check(!CommandLineTool.canInstall(running: URL(fileURLWithPath: work + "/Downloads/FreeSnitch.app")),
+check(!CommandLineTool.canInstall(running: URL(fileURLWithPath: work + "/Downloads/FreeFirewall.app")),
       "a copy outside /Applications is never offered the link")
 
 exit(failures == 0 ? 0 : 1)
@@ -77,29 +77,29 @@ shell_of() {
 }
 install_cmd="$(shell_of installScript)"
 remove_cmd="$(shell_of removeScript)"
-[[ "$install_cmd" == "/bin/mkdir -p /usr/local/bin && /bin/ln -sh /Applications/FreeSnitch.app/Contents/Helpers/freesnitch /usr/local/bin/freesnitch" ]] \
+[[ "$install_cmd" == "/bin/mkdir -p /usr/local/bin && /bin/ln -sh /Applications/FreeFirewall.app/Contents/Helpers/freefirewall /usr/local/bin/freefirewall" ]] \
   || fail "could not read the install command: $install_cmd"
-[[ "$remove_cmd" == *"/bin/rm -f /usr/local/bin/freesnitch"* ]] || fail "could not read the remove command: $remove_cmd"
+[[ "$remove_cmd" == *"/bin/rm -f /usr/local/bin/freefirewall"* ]] || fail "could not read the remove command: $remove_cmd"
 [[ "$install_cmd$remove_cmd" == *'\('* ]] \
   && fail "a privileged command interpolates a value; both must be constants"
 if [[ "$(grep -c 'guard !DemoMode.isOn else' "$TOOL")" != 2 ]]; then fail "install and remove must both refuse to run in a demo"; fi
 
 R="$TMP/root"
 moved() { sed -e "s#/usr/local/bin#$R/usr/local/bin#g" -e "s#/Applications/#$R/Applications/#g" <<<"$1"; }
-mkdir -p "$R/Applications/FreeSnitch.app/Contents/Helpers"
-printf '#!/bin/sh\necho freesnitch-cli "$@"\n' > "$R/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
-chmod +x "$R/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
-link="$R/usr/local/bin/freesnitch"
+mkdir -p "$R/Applications/FreeFirewall.app/Contents/Helpers"
+printf '#!/bin/sh\necho freesnitch-cli "$@"\n' > "$R/Applications/FreeFirewall.app/Contents/Helpers/freefirewall"
+chmod +x "$R/Applications/FreeFirewall.app/Contents/Helpers/freefirewall"
+link="$R/usr/local/bin/freefirewall"
 
 # A Mac without /usr/local/bin (fresh Apple silicon): install creates it.
 sh -c "$(moved "$install_cmd")" || fail "install failed on a Mac without /usr/local/bin"
-[[ -L "$link" && "$(readlink "$link")" == "$R/Applications/FreeSnitch.app/Contents/Helpers/freesnitch" ]] \
+[[ -L "$link" && "$(readlink "$link")" == "$R/Applications/FreeFirewall.app/Contents/Helpers/freefirewall" ]] \
   && pass "install makes a link to the tool inside the app" || fail "install did not make the link"
 [[ "$("$link" status)" == "freesnitch-cli status" ]] && pass "the link runs the tool" || fail "the link does not run the tool"
 
 # Removing ours.
 sh -c "$(moved "$remove_cmd")" || fail "remove failed"
-[[ ! -e "$link" && ! -L "$link" ]] && pass "remove deletes FreeSnitch's link" || fail "remove left the link"
+[[ ! -e "$link" && ! -L "$link" ]] && pass "remove deletes FreeFirewall's link" || fail "remove left the link"
 sh -c "$(moved "$remove_cmd")" && pass "remove with nothing there succeeds quietly" || fail "remove failed with nothing there"
 
 # Someone else's file: install refuses to replace it, remove leaves it.
@@ -123,8 +123,8 @@ if sh -c "$(moved "$install_cmd")" 2>/dev/null; then fail "install succeeded ove
 
 # The uninstall's copy of the removal is the same guarded command.
 uninstall_src="$ROOT/Sources/GUI/App/PrivilegedUninstall.swift"
-[[ "$(grep -c -F "if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch || exit 84; fi;" "$uninstall_src")" == 2 ]] \
-  && pass "both uninstall forms remove only FreeSnitch's link" || fail "an uninstall form does not remove the link, or removes it unguarded"
+[[ "$(grep -c -F "if /usr/bin/readlink /usr/local/bin/freefirewall | /usr/bin/grep -qxF /Applications/FreeFirewall.app/Contents/Helpers/freefirewall; then /bin/rm -f /usr/local/bin/freefirewall || exit 84; fi;" "$uninstall_src")" == 2 ]] \
+  && pass "both uninstall forms remove only FreeFirewall's link" || fail "an uninstall form does not remove the link, or removes it unguarded"
 
 if (( failures > 0 )); then echo "command line tool verification: FAIL ($failures)"; exit 1; fi
 echo "command line tool verification: PASS"

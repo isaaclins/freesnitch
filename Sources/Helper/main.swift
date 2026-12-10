@@ -37,14 +37,14 @@ do {
 }
 service.start()
 
-// #71: if FreeSnitch.app is dragged to the Trash, this daemon must stop holding
+// #71: if FreeFirewall.app is dragged to the Trash, this daemon must stop holding
 // a pf anchor and a DNS proxy for an app that no longer exists. It stands down;
 // it never unregisters itself and never deletes the policy database.
 HelperBundleWatchdog.shared.startWatching(service: service)
 
 // launchd stops the helper with SIGTERM (shutdown, logout of the daemon,
 // uninstall). The proxy dies with it, so the Mac's own DNS settings go back
-// first when FreeSnitch had pointed them at the proxy (#160).
+// first when FreeFirewall had pointed them at the proxy (#160).
 signal(SIGTERM, SIG_IGN)
 let terminationSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
 terminationSource.setEventHandler {

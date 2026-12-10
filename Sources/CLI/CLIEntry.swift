@@ -21,7 +21,7 @@ struct FreeSnitchCLI {
                     let envelope = CLIEnvelope<VersionReport>.success(command: "version", data: report)
                     CLIOutput.writeEnvelope(envelope)
                 } else {
-                    CLIOutput.writeStdout(Data("FreeSnitch CLI \(report.version) (\(report.cliBundleIdentifier))\n".utf8))
+                    CLIOutput.writeStdout(Data("FreeFirewall CLI \(report.version) (\(report.cliBundleIdentifier))\n".utf8))
                 }
                 return
             default:
@@ -38,7 +38,7 @@ struct FreeSnitchCLI {
         } catch {
             let cliError = CLIError(.internalFailure,
                                     message: "Unexpected CLI failure: \(error.localizedDescription).",
-                                    remediation: "Run `freesnitch doctor` and report the command plus stderr output.")
+                                    remediation: "Run `freefirewall doctor` and report the command plus stderr output.")
             let command = commandName(from: arguments)
             CLIOutput.failure(command: command, error: cliError, json: arguments.contains("--json"))
             exit(Int32(cliError.exitCode.rawValue))

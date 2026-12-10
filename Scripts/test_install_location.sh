@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays #370: FreeSnitch opened from a disk image or Downloads offers to move
+# Replays #370: FreeFirewall opened from a disk image or Downloads offers to move
 # itself into Applications. Compiles the shipping InstallLocation.swift and
 # LegacyPureSnitch.swift and runs the move against a fake bundle and a fake
 # Applications folder in a scratch directory. Nothing here touches the real
@@ -26,7 +26,7 @@ func makeBundle(at url: URL, build: String) {
     try! fm.createDirectory(at: url.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
     let info: NSDictionary = ["CFBundleVersion": build]
     info.write(to: url.appendingPathComponent("Contents/Info.plist"), atomically: true)
-    fm.createFile(atPath: url.appendingPathComponent("Contents/MacOS/FreeSnitch").path, contents: Data("bin".utf8))
+    fm.createFile(atPath: url.appendingPathComponent("Contents/MacOS/FreeFirewall").path, contents: Data("bin".utf8))
 }
 
 func ok(_ r: Result<Void, InstallLocation.MoveError>) -> Bool { if case .success = r { return true }; return false }
@@ -37,10 +37,10 @@ func quarantined(_ path: String) -> Bool {
 
 // A downloaded copy carries the quarantine flag on the bundle and inside it.
 let downloads = work.appendingPathComponent("Downloads", isDirectory: true)
-let source = downloads.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+let source = downloads.appendingPathComponent("FreeFirewall.app", isDirectory: true)
 makeBundle(at: source, build: "35")
 let flag = "0081;00000000;Safari;"
-for path in [source.path, source.appendingPathComponent("Contents/MacOS/FreeSnitch").path] {
+for path in [source.path, source.appendingPathComponent("Contents/MacOS/FreeFirewall").path] {
     _ = flag.withCString { setxattr(path, "com.apple.quarantine", $0, strlen($0), 0, XATTR_NOFOLLOW) }
 }
 check(quarantined(source.path), "the fixture is quarantined like a download")
@@ -49,13 +49,13 @@ check(quarantined(source.path), "the fixture is quarantined like a download")
 // not translocate it out of Applications again.
 let apps = work.appendingPathComponent("Applications", isDirectory: true)
 try! fm.createDirectory(at: apps, withIntermediateDirectories: true)
-let destination = apps.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+let destination = apps.appendingPathComponent("FreeFirewall.app", isDirectory: true)
 check(InstallLocation.plan(source: source, applications: apps) == .copy(to: destination),
       "with nothing installed, the plan is to copy into Applications")
 check(ok(InstallLocation.copyBundle(from: source, to: destination)), "the copy succeeds")
-check(fm.fileExists(atPath: destination.appendingPathComponent("Contents/MacOS/FreeSnitch").path),
+check(fm.fileExists(atPath: destination.appendingPathComponent("Contents/MacOS/FreeFirewall").path),
       "the copied bundle is complete")
-check(!quarantined(destination.path) && !quarantined(destination.appendingPathComponent("Contents/MacOS/FreeSnitch").path),
+check(!quarantined(destination.path) && !quarantined(destination.appendingPathComponent("Contents/MacOS/FreeFirewall").path),
       "the copy carries no quarantine flag, on the bundle or inside it")
 check(quarantined(source.path), "the original is left as it was until the app trashes it")
 
@@ -70,7 +70,7 @@ let writable = access(locked.path, W_OK) == 0  // root can still write
 try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
 check(writable || !lockedCleared, "clearing reports failure when the flag stays")
 check(InstallLocation.clearQuarantine(at: locked), "clearing reports success once the flag is gone")
-check(try! fm.contentsOfDirectory(atPath: apps.path) == ["FreeSnitch.app"], "no staging leftovers in Applications")
+check(try! fm.contentsOfDirectory(atPath: apps.path) == ["FreeFirewall.app"], "no staging leftovers in Applications")
 
 // Something already installed is never replaced or deleted.
 let marker = destination.appendingPathComponent("Contents/marker")
@@ -81,16 +81,16 @@ check(!ok(InstallLocation.copyBundle(from: source, to: destination)), "copying o
 check(fm.fileExists(atPath: marker.path), "the installed copy is untouched")
 
 let olderApps = work.appendingPathComponent("OlderApplications", isDirectory: true)
-makeBundle(at: olderApps.appendingPathComponent("FreeSnitch.app"), build: "34")
+makeBundle(at: olderApps.appendingPathComponent("FreeFirewall.app"), build: "34")
 check(InstallLocation.plan(source: source, applications: olderApps)
-        == .existing(olderApps.appendingPathComponent("FreeSnitch.app", isDirectory: true), isOlder: true),
+        == .existing(olderApps.appendingPathComponent("FreeFirewall.app", isDirectory: true), isOlder: true),
       "an older installed build is recognised, so the app doesn't reopen the downgrade")
 
 // A copy that fails halfway leaves nothing behind.
 let lockedApps = work.appendingPathComponent("LockedApplications", isDirectory: true)
 try! fm.createDirectory(at: lockedApps, withIntermediateDirectories: true)
 try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: lockedApps.path)
-let lockedResult = InstallLocation.copyBundle(from: source, to: lockedApps.appendingPathComponent("FreeSnitch.app"))
+let lockedResult = InstallLocation.copyBundle(from: source, to: lockedApps.appendingPathComponent("FreeFirewall.app"))
 try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lockedApps.path)
 check(!ok(lockedResult), "a folder the user can't write to reports a failure")
 check(try! fm.contentsOfDirectory(atPath: lockedApps.path).isEmpty, "a failed copy leaves no partial bundle")
@@ -98,13 +98,13 @@ check(try! fm.contentsOfDirectory(atPath: lockedApps.path).isEmpty, "a failed co
 // A bundle that arrives read-only keeps its flag on the copy. That copy must
 // not count as moved (it would run translocated again), and must not be left
 // behind half-made.
-let readOnly = work.appendingPathComponent("ReadOnly/FreeSnitch.app", isDirectory: true)
+let readOnly = work.appendingPathComponent("ReadOnly/FreeFirewall.app", isDirectory: true)
 makeBundle(at: readOnly, build: "35")
 _ = flag.withCString { setxattr(readOnly.path, "com.apple.quarantine", $0, strlen($0), 0, XATTR_NOFOLLOW) }
 try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readOnly.path)
 let roApps = work.appendingPathComponent("ROApplications", isDirectory: true)
 try! fm.createDirectory(at: roApps, withIntermediateDirectories: true)
-let roResult = InstallLocation.copyBundle(from: readOnly, to: roApps.appendingPathComponent("FreeSnitch.app"))
+let roResult = InstallLocation.copyBundle(from: readOnly, to: roApps.appendingPathComponent("FreeFirewall.app"))
 try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readOnly.path)
 check(!ok(roResult), "a copy that keeps the download flag is reported as a failure")
 check((try? fm.contentsOfDirectory(atPath: roApps.path))?.isEmpty == true, "nothing is left in Applications after that failure")
@@ -114,29 +114,29 @@ check((try? fm.contentsOfDirectory(atPath: roApps.path))?.isEmpty == true, "noth
 // and nothing else in the folder.
 let leftApps = work.appendingPathComponent("LeftoverApplications", isDirectory: true)
 try! fm.createDirectory(at: leftApps, withIntermediateDirectories: true)
-let leftover = leftApps.appendingPathComponent(".FreeSnitch.app.partial-\(UUID().uuidString)", isDirectory: true)
+let leftover = leftApps.appendingPathComponent(".FreeFirewall.app.partial-\(UUID().uuidString)", isDirectory: true)
 makeBundle(at: leftover, build: "35")
 try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: leftover.appendingPathComponent("Contents").path)
-let lookalikes = [".FreeSnitch.app.partial-notauuid", ".FreeSnitch.app.partial-\(UUID().uuidString.lowercased())",
-                  ".Other.app.partial-\(UUID().uuidString)", "FreeSnitch.app.partial-\(UUID().uuidString)", "Other.app"]
+let lookalikes = [".FreeFirewall.app.partial-notauuid", ".FreeFirewall.app.partial-\(UUID().uuidString.lowercased())",
+                  ".Other.app.partial-\(UUID().uuidString)", "FreeFirewall.app.partial-\(UUID().uuidString)", "Other.app"]
 for name in lookalikes { makeBundle(at: leftApps.appendingPathComponent(name), build: "1") }
 let outside = work.appendingPathComponent("Outside", isDirectory: true)
 makeBundle(at: outside, build: "1")
-let linked = ".FreeSnitch.app.partial-\(UUID().uuidString)"
+let linked = ".FreeFirewall.app.partial-\(UUID().uuidString)"
 try! fm.createSymbolicLink(atPath: leftApps.appendingPathComponent(linked).path, withDestinationPath: outside.path)
-let leftDestination = leftApps.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+let leftDestination = leftApps.appendingPathComponent("FreeFirewall.app", isDirectory: true)
 check(ok(InstallLocation.copyBundle(from: source, to: leftDestination)), "a move with a leftover staging folder present succeeds")
 check(!fm.fileExists(atPath: leftover.path), "the next move removes a leftover staging folder")
-check(Set(try! fm.contentsOfDirectory(atPath: leftApps.path)) == Set(lookalikes + [linked, "FreeSnitch.app"]),
+check(Set(try! fm.contentsOfDirectory(atPath: leftApps.path)) == Set(lookalikes + [linked, "FreeFirewall.app"]),
       "lookalike names, other apps and a symlinked staging name are all left alone")
-check(fm.fileExists(atPath: outside.appendingPathComponent("Contents/MacOS/FreeSnitch").path),
+check(fm.fileExists(atPath: outside.appendingPathComponent("Contents/MacOS/FreeFirewall").path),
       "the folder a symlinked staging name points to is untouched")
 let launchApps = work.appendingPathComponent("LaunchApplications", isDirectory: true)
-let launchLeftover = launchApps.appendingPathComponent(".FreeSnitch.app.partial-\(UUID().uuidString)", isDirectory: true)
+let launchLeftover = launchApps.appendingPathComponent(".FreeFirewall.app.partial-\(UUID().uuidString)", isDirectory: true)
 makeBundle(at: launchLeftover, build: "35")
-makeBundle(at: launchApps.appendingPathComponent("FreeSnitch.app"), build: "35")
+makeBundle(at: launchApps.appendingPathComponent("FreeFirewall.app"), build: "35")
 InstallLocation.removeLeftoverStaging(in: launchApps)
-check(try! fm.contentsOfDirectory(atPath: launchApps.path) == ["FreeSnitch.app"], "launch cleanup removes the leftover and keeps the installed app")
+check(try! fm.contentsOfDirectory(atPath: launchApps.path) == ["FreeFirewall.app"], "launch cleanup removes the leftover and keeps the installed app")
 InstallLocation.removeLeftoverStaging(in: work.appendingPathComponent("Missing", isDirectory: true))
 check(true, "a missing Applications folder is fine")
 
@@ -144,9 +144,9 @@ check(InstallLocation.translocatedOriginal(of: source) == nil, "a bundle that is
 
 // #400: only a downloaded copy is asked at launch. A build folder isn't.
 let homeDir = work.appendingPathComponent("home", isDirectory: true)
-let dlCopy = homeDir.appendingPathComponent("Downloads/FreeSnitch.app", isDirectory: true)
+let dlCopy = homeDir.appendingPathComponent("Downloads/FreeFirewall.app", isDirectory: true)
 makeBundle(at: dlCopy, build: "35")
-let devBuild = work.appendingPathComponent("DerivedData/Build/Products/Debug/FreeSnitch.app", isDirectory: true)
+let devBuild = work.appendingPathComponent("DerivedData/Build/Products/Debug/FreeFirewall.app", isDirectory: true)
 makeBundle(at: devBuild, build: "35")
 check(InstallLocation.cameFromDownload(dlCopy, home: homeDir.path), "a copy in Downloads is asked about at launch")
 check(InstallLocation.cameFromDownload(source, home: homeDir.path), "a copy with the download flag is asked about at launch")
@@ -156,24 +156,24 @@ check(!InstallLocation.shouldTrashOriginal(devBuild, home: homeDir.path), "after
 check(InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: true), "a downloaded copy of an installed build offers Open It")
 check(!InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: false), "a build from a folder never quietly opens the installed copy")
 check(!InstallLocation.offersOpenInstalled(isOlder: true, sourceFromDownload: true), "a newer download over an older install says to replace it")
-check(InstallLocation.isInApplications(URL(fileURLWithPath: "/Applications/FreeSnitch.app"), home: "/Users/x")
-      && InstallLocation.isInApplications(URL(fileURLWithPath: "/Users/x/Applications/FreeSnitch.app"), home: "/Users/x")
-      && !InstallLocation.isInApplications(URL(fileURLWithPath: "/Users/x/Downloads/FreeSnitch.app"), home: "/Users/x"),
+check(InstallLocation.isInApplications(URL(fileURLWithPath: "/Applications/FreeFirewall.app"), home: "/Users/x")
+      && InstallLocation.isInApplications(URL(fileURLWithPath: "/Users/x/Applications/FreeFirewall.app"), home: "/Users/x")
+      && !InstallLocation.isInApplications(URL(fileURLWithPath: "/Users/x/Downloads/FreeFirewall.app"), home: "/Users/x"),
       "Applications and ~/Applications count as installed, Downloads doesn't")
 
 // #375: an Applications copy that macOS still translocates reopens itself at
 // most once per launch chain, and is never offered as a "move".
 let again = InstallLocation.reopenedAfterClearingArgument
-check(InstallLocation.shouldReopenAfterClearing(cleared: true, arguments: ["/x/FreeSnitch"]),
+check(InstallLocation.shouldReopenAfterClearing(cleared: true, arguments: ["/x/FreeFirewall"]),
       "a cleared flag reopens the installed copy once")
-check(!InstallLocation.shouldReopenAfterClearing(cleared: true, arguments: ["/x/FreeSnitch", again]),
+check(!InstallLocation.shouldReopenAfterClearing(cleared: true, arguments: ["/x/FreeFirewall", again]),
       "the reopened copy, still translocated, explains instead of reopening again")
-check(!InstallLocation.shouldReopenAfterClearing(cleared: false, arguments: ["/x/FreeSnitch"]),
+check(!InstallLocation.shouldReopenAfterClearing(cleared: false, arguments: ["/x/FreeFirewall"]),
       "a flag that can't be cleared explains instead of reopening")
-check(InstallLocation.translocatedInstalledCopy(original: URL(fileURLWithPath: "/Applications/FreeSnitch.app"))
-        == URL(fileURLWithPath: "/Applications/FreeSnitch.app"),
+check(InstallLocation.translocatedInstalledCopy(original: URL(fileURLWithPath: "/Applications/FreeFirewall.app"))
+        == URL(fileURLWithPath: "/Applications/FreeFirewall.app"),
       "a translocated copy whose original is in Applications counts as stuck, so no move is offered")
-check(InstallLocation.translocatedInstalledCopy(original: URL(fileURLWithPath: NSHomeDirectory() + "/Downloads/FreeSnitch.app")) == nil
+check(InstallLocation.translocatedInstalledCopy(original: URL(fileURLWithPath: NSHomeDirectory() + "/Downloads/FreeFirewall.app")) == nil
       && InstallLocation.translocatedInstalledCopy(original: nil) == nil,
       "a copy translocated from Downloads, or not translocated, still gets the move")
 
@@ -200,11 +200,12 @@ check(runRelaunch([]) == ["/Applications/Free Snitch.app"], "a plain relaunch pa
 var looked: [String] = []
 check(!InstallLocation.installedWithHomebrew(exists: { looked.append($0); return false }),
       "no Caskroom folder, not a Homebrew install")
-check(looked == ["/opt/homebrew/Caskroom/freesnitch", "/usr/local/Caskroom/freesnitch"],
-      "the Homebrew check looks at both Caskroom folders")
+check(looked == ["/opt/homebrew/Caskroom/freefirewall", "/usr/local/Caskroom/freefirewall",
+                 "/opt/homebrew/Caskroom/freesnitch", "/usr/local/Caskroom/freesnitch"],
+      "the Homebrew check looks at both Caskroom folders, under the cask's new and old name")
 check(InstallLocation.installedWithHomebrew(exists: { $0.hasPrefix("/usr/local/") }),
       "an Intel Homebrew install is recognised")
-check(InstallLocation.reinstallSteps(homebrew: true).contains("brew reinstall --cask freesnitch")
+check(InstallLocation.reinstallSteps(homebrew: true).contains("brew reinstall --cask freefirewall")
       && !InstallLocation.reinstallSteps(homebrew: true).contains("disk image"),
       "a Homebrew install is told to reinstall with brew, not to use a disk image")
 check(InstallLocation.reinstallSteps(homebrew: false).contains("disk image"),
@@ -232,11 +233,11 @@ check(InstallLocation.reinstallSteps(homebrew: true).contains(InstallLocation.br
 // firewall build in ~/Applications is not installed. Real bundles, so the
 // rule reads the extension from the bundle itself, as the app does.
 let userApps = homeDir.appendingPathComponent("Applications", isDirectory: true)
-let firewallCopy = userApps.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+let firewallCopy = userApps.appendingPathComponent("FreeFirewall.app", isDirectory: true)
 makeBundle(at: firewallCopy, build: "35")
 try! fm.createDirectory(at: firewallCopy.appendingPathComponent("Contents/Library/SystemExtensions/io.isaaclins.freesnitch.netext.systemextension"),
                         withIntermediateDirectories: true)
-let monitorCopy = userApps.appendingPathComponent("Monitor/FreeSnitch.app", isDirectory: true)
+let monitorCopy = userApps.appendingPathComponent("Monitor/FreeFirewall.app", isDirectory: true)
 makeBundle(at: monitorCopy, build: "35")
 check(InstallLocation.embeddedExtension(firewallCopy) == .present && InstallLocation.embeddedExtension(monitorCopy) == .absent,
       "the firewall build is told apart from the monitor build by its embedded extension")
@@ -244,15 +245,15 @@ check(!InstallLocation.isInApplications(firewallCopy, home: homeDir.path),
       "a firewall build in ~/Applications doesn't count as installed")
 check(InstallLocation.isInApplications(monitorCopy, home: homeDir.path),
       "a monitor build in ~/Applications still counts as installed")
-check(InstallLocation.isInApplications(URL(fileURLWithPath: "/Applications/FreeSnitch.app"), home: homeDir.path, embedsSystemExtension: true),
+check(InstallLocation.isInApplications(URL(fileURLWithPath: "/Applications/FreeFirewall.app"), home: homeDir.path, embedsSystemExtension: true),
       "a firewall build in /Applications counts as installed")
 check(InstallLocation.asksAtLaunch(firewallCopy, home: homeDir.path),
       "a firewall build in ~/Applications is asked to move at launch")
 check(!InstallLocation.shouldTrashOriginal(firewallCopy, home: homeDir.path),
       "after a move, the ~/Applications copy stays, since its helper may still be registered")
-let oldMonitor = work.appendingPathComponent("home2/Applications/FreeSnitch.app", isDirectory: true)
+let oldMonitor = work.appendingPathComponent("home2/Applications/FreeFirewall.app", isDirectory: true)
 makeBundle(at: oldMonitor, build: "30")
-let downloadedMonitor = homeDir.appendingPathComponent("Downloads/Monitor/FreeSnitch.app", isDirectory: true)
+let downloadedMonitor = homeDir.appendingPathComponent("Downloads/Monitor/FreeFirewall.app", isDirectory: true)
 makeBundle(at: downloadedMonitor, build: "35")
 check(!InstallLocation.userCopyCountsAsInstalled(source: firewallCopy, userCopy: oldMonitor),
       "a firewall build never stops at a monitor copy in ~/Applications; it goes to /Applications")
@@ -262,10 +263,10 @@ check(InstallLocation.userCopyCountsAsInstalled(source: downloadedMonitor, userC
       "a monitor download stops at the monitor copy in ~/Applications, as before")
 // #418: the new /Applications copy registers the helper again, once, so
 // launchd stops running it from the ~/Applications copy.
-let newCopy = URL(fileURLWithPath: "/Applications/FreeSnitch.app")
-check(InstallLocation.shouldReregister(requestedPath: "/Applications/FreeSnitch.app", running: newCopy),
+let newCopy = URL(fileURLWithPath: "/Applications/FreeFirewall.app")
+check(InstallLocation.shouldReregister(requestedPath: "/Applications/FreeFirewall.app", running: newCopy),
       "the copy the move made registers the helper again")
-check(!InstallLocation.shouldReregister(requestedPath: "/Applications/FreeSnitch.app", running: firewallCopy),
+check(!InstallLocation.shouldReregister(requestedPath: "/Applications/FreeFirewall.app", running: firewallCopy),
       "the old ~/Applications copy never acts on the request")
 check(!InstallLocation.shouldReregister(requestedPath: nil, running: newCopy),
       "without a move, nothing is registered again")
@@ -283,9 +284,9 @@ check(InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: In
 // #417: the firewall and monitor-only builds share build numbers, so Open It
 // is only offered when the installed copy is the same flavour.
 let installedApps = work.appendingPathComponent("flavour/Applications", isDirectory: true)
-let installedMonitor = installedApps.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+let installedMonitor = installedApps.appendingPathComponent("FreeFirewall.app", isDirectory: true)
 makeBundle(at: installedMonitor, build: "35")
-let downloadedFirewall = homeDir.appendingPathComponent("Downloads/Firewall/FreeSnitch.app", isDirectory: true)
+let downloadedFirewall = homeDir.appendingPathComponent("Downloads/Firewall/FreeFirewall.app", isDirectory: true)
 makeBundle(at: downloadedFirewall, build: "35")
 try! fm.createDirectory(at: downloadedFirewall.appendingPathComponent("Contents/Library/SystemExtensions/io.isaaclins.freesnitch.netext.systemextension"),
                         withIntermediateDirectories: true)
@@ -302,7 +303,7 @@ check(InstallLocation.offersOpenInstalled(isOlder: false, sourceFromDownload: tr
 // #602: a firewall build whose extension folder exists but can't be listed
 // used to read as monitor-only. It must read as unreadable, with the error,
 // and no decision may take it for the monitor-only build.
-let lockedCopy = userApps.appendingPathComponent("Locked/FreeSnitch.app", isDirectory: true)
+let lockedCopy = userApps.appendingPathComponent("Locked/FreeFirewall.app", isDirectory: true)
 makeBundle(at: lockedCopy, build: "35")
 let lockedFolder = lockedCopy.appendingPathComponent("Contents/Library/SystemExtensions", isDirectory: true)
 try! fm.createDirectory(at: lockedFolder.appendingPathComponent("io.isaaclins.freesnitch.netext.systemextension"),
@@ -327,7 +328,7 @@ check(!lockedMonitorOnly, "an unreadable bundle is never treated as the monitor-
 check(!lockedInstalled, "an unreadable build in ~/Applications doesn't count as installed")
 check(!lockedStops && !lockedSourceStops,
       "a move never stops at a ~/Applications copy when either build can't be read")
-let missingFolderCopy = userApps.appendingPathComponent("NoFolder/FreeSnitch.app", isDirectory: true)
+let missingFolderCopy = userApps.appendingPathComponent("NoFolder/FreeFirewall.app", isDirectory: true)
 makeBundle(at: missingFolderCopy, build: "35")
 check(InstallLocation.embeddedExtension(missingFolderCopy) == .absent && InstallLocation.isMonitorOnly(missingFolderCopy),
       "a bundle without the extension folder is still the monitor-only build")
@@ -364,7 +365,7 @@ let freeSnitchOnly = activeListing.replacingOccurrences(of: "io.isaaclins.puresn
 check(LegacyPureSnitch.detect(listing: { activeListing }) { _ in false } == .init(app: false, daemon: false, extensionActive: true),
       "a PureSnitch extension still active without its app is found")
 check(!LegacyPureSnitch.detect(listing: { leavingListing }) { _ in false }.any, "one waiting to be removed at restart isn't")
-check(!LegacyPureSnitch.detect(listing: { freeSnitchOnly }) { _ in false }.any, "FreeSnitch's own extension is never taken for PureSnitch's")
+check(!LegacyPureSnitch.detect(listing: { freeSnitchOnly }) { _ in false }.any, "FreeFirewall's own extension is never taken for PureSnitch's")
 check(LegacyPureSnitch.extensionOnlyText.contains("Login Items & Extensions") && LegacyPureSnitch.extensionOnlyText.contains("delete"),
       "with only the extension left, the question says where to delete it")
 // A listing tool that hangs must not hold launch: it is given up after the
@@ -385,7 +386,7 @@ check(both.contains("password") && both.contains("Trash"), "app and helper: the 
 check(!appOnly.contains("password") && appOnly.contains("Trash"), "app only: no password is promised")
 check(helperOnly.contains("password") && !helperOnly.contains("Trash"), "helper only: the password is mentioned, the Trash isn't")
 
-// Choosing Remove: FreeSnitch's own filter may only start once the removal
+// Choosing Remove: FreeFirewall's own filter may only start once the removal
 // is done, and also when it failed, so the filter never stays off for good.
 @MainActor func runRemoval(helper: LegacyPureSnitch.Outcome, trash: LegacyPureSnitch.Outcome?, app: Bool) -> [String] {
     var events: [String] = []
@@ -415,6 +416,70 @@ MainActor.assumeIsolated {
           "a failed move to the Trash still lets the filter start, after saying so")
 }
 
+// #812: an update from FreeSnitch lands in FreeSnitch.app; the app renames
+// that bundle to FreeFirewall.app in place, and nothing else.
+let renameHome = work.appendingPathComponent("rename-home", isDirectory: true)
+let renameApps = renameHome.appendingPathComponent("Applications", isDirectory: true)
+let legacy = renameApps.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+let renamed = renameApps.appendingPathComponent("FreeFirewall.app", isDirectory: true)
+makeBundle(at: legacy, build: "40")
+let legacyInode = (try? fm.attributesOfItem(atPath: legacy.path)[.systemFileNumber] as? Int) ?? -1
+check(InstallLocation.legacyRenameDestination(for: legacy, bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) == renamed,
+      "a FreeSnitch.app in an Applications folder is renamed to FreeFirewall.app next to it")
+check(InstallLocation.legacyRenameDestination(for: legacy, bundleIdentifier: "io.isaaclins.other", home: renameHome.path) == nil,
+      "another app's FreeSnitch.app is never renamed")
+check(InstallLocation.legacyRenameDestination(for: renamed, bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) == nil,
+      "FreeFirewall.app is not renamed again")
+check(InstallLocation.legacyRenameDestination(for: downloads.appendingPathComponent("FreeSnitch.app"), bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) == nil,
+      "a FreeSnitch.app outside the Applications folders is left alone")
+check(InstallLocation.legacyRenameDestination(for: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/FreeSnitch.app"), bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) == nil,
+      "a translocated FreeSnitch.app is left alone")
+
+// Something already at FreeFirewall.app is never replaced: the rename fails
+// and both stay as they were.
+makeBundle(at: renamed, build: "41")
+if case .failed = InstallLocation.renameLegacyBundle(legacy, bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) {
+    check(true, "the rename refuses when FreeFirewall.app already exists")
+} else {
+    check(false, "the rename refuses when FreeFirewall.app already exists")
+}
+check(InstallLocation.buildNumber(of: renamed) == 41 && InstallLocation.buildNumber(of: legacy) == 40,
+      "a refused rename leaves both bundles untouched")
+try! fm.removeItem(at: renamed)
+
+check(InstallLocation.renameLegacyBundle(legacy, bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) == .renamed(renamed),
+      "the rename moves FreeSnitch.app to FreeFirewall.app")
+check(!fm.fileExists(atPath: legacy.path) && InstallLocation.buildNumber(of: renamed) == 40,
+      "after the rename only FreeFirewall.app is there, with the updated build inside")
+check(((try? fm.attributesOfItem(atPath: renamed.path)[.systemFileNumber] as? Int) ?? -2) == legacyInode,
+      "the rename keeps the bundle's identity on disk, so the running helper can follow it")
+check(InstallLocation.renameLegacyBundle(renamed, bundleIdentifier: "io.isaaclins.freesnitch", home: renameHome.path) == .notNeeded,
+      "a second launch has nothing to rename")
+
+// Read-only folder (a standard user in /Applications): the rename fails and
+// the app keeps running under its old name.
+let readOnlyApps = work.appendingPathComponent("locked-home/Applications", isDirectory: true)
+let lockedLegacy = readOnlyApps.appendingPathComponent("FreeSnitch.app", isDirectory: true)
+makeBundle(at: lockedLegacy, build: "40")
+chmod(readOnlyApps.path, 0o555)
+if case .failed = InstallLocation.renameLegacyBundle(lockedLegacy, bundleIdentifier: "io.isaaclins.freesnitch",
+                                                     home: work.appendingPathComponent("locked-home").path) {
+    check(fm.fileExists(atPath: lockedLegacy.path), "without write access the rename fails and FreeSnitch.app stays")
+} else {
+    check(false, "without write access the rename fails and FreeSnitch.app stays")
+}
+chmod(readOnlyApps.path, 0o755)
+
+// The first launch as FreeFirewall.app hands the helper and login item over
+// once, whichever way the bundle got its new name.
+let handover = UserDefaults(suiteName: "install-location-test-\(UUID().uuidString)")!
+check(!InstallLocation.takeRenameHandover(running: legacy, defaults: handover),
+      "a copy still named FreeSnitch.app hands nothing over")
+check(InstallLocation.takeRenameHandover(running: renamed, defaults: handover),
+      "the first launch as FreeFirewall.app registers the helper and login item again")
+check(!InstallLocation.takeRenameHandover(running: renamed, defaults: handover),
+      "later launches don't register them again")
+
 exit(failures == 0 ? 0 : 1)
 SWIFT
 
@@ -425,6 +490,8 @@ cat > "$TMP/stubs.swift" <<'SWIFT'
 import Foundation
 enum HelperClient { @MainActor static var isInApplicationsFolder: Bool { false } }
 enum DemoMode { static let isOn = false }
+enum AppConstants { static let bundleIdGUI = "io.isaaclins.freesnitch" }
+enum PSLog { static let app = 0; static func info(_ log: Int, _ message: String) {} }
 SWIFT
 
 swiftc -O -o "$TMP/run" "$TMP/main.swift" "$TMP/stubs.swift" \
@@ -432,14 +499,14 @@ swiftc -O -o "$TMP/run" "$TMP/main.swift" "$TMP/stubs.swift" \
   "$ROOT/Sources/Shared/EmbeddedExtensionPresence.swift" 2>&1
 "$TMP/run" "$TMP"
 
-# Static guards: the privileged removal never names FreeSnitch, and the
+# Static guards: the privileged removal never names FreeFirewall, and the
 # move never deletes the installed copy.
 script="$(awk '/private static let removeDaemon = """/ { on = 1; next } on && /^    """$/ { exit } on' "$ROOT/Sources/GUI/App/LegacyPureSnitch.swift")"
 grep -q 'launchctl bootout system/io.isaaclins.puresnitch.helper' <<<"$script" \
   || { echo "install location: FAIL: could not read the PureSnitch removal script" >&2; exit 1; }
-grep -qi 'freesnitch' <<<"$script" \
-  && { echo "install location: FAIL: the PureSnitch removal script names FreeSnitch" >&2; exit 1; }
-echo "install location: PASS: the PureSnitch removal script never names FreeSnitch"
+grep -qiE 'freesnitch|freefirewall' <<<"$script" \
+  && { echo "install location: FAIL: the PureSnitch removal script names FreeFirewall" >&2; exit 1; }
+echo "install location: PASS: the PureSnitch removal script never names FreeFirewall"
 if grep -nE 'removeItem\(at: (destination|installed)|trashItem\(at: (destination|installed)' "$ROOT/Sources/GUI/App/InstallLocation.swift"; then
   echo "install location: FAIL: the move can delete the installed copy" >&2; exit 1
 fi
@@ -456,6 +523,11 @@ awk '/func reregisterAfterCopy/ { inside = 1 } inside && /unregister/ { bad = 1 
   && grep -A4 'let reregister = InstallLocation.takeReregisterRequest()' "$helper_swift" | grep -q 'case .alreadyEnabled:' \
   || { echo "install location: FAIL: the copy out of ~/Applications doesn't hand the helper over, or the handover can unregister" >&2; exit 1; }
 echo "install location: PASS: a copy out of ~/Applications registers the helper again from /Applications, without unregistering"
+awk '/func reregisterLoginItem/ { inside = 1 } inside && /unregister/ { bad = 1 } inside && /^    }$/ { inside = 0 } END { exit bad ? 1 : 0 }' "$helper_swift" \
+  && grep -A6 'case .alreadyEnabled:' "$helper_swift" | grep -q 'InstallLocation.takeRenameHandover()' \
+  && grep -B2 'if InstallLocation.renameLegacyBundleAtLaunch() { return }' "$ROOT/Sources/GUI/App/FreeSnitchApp.swift" | grep -q 'An update from FreeSnitch' \
+  || { echo "install location: FAIL: the first launch as FreeFirewall.app doesn't hand the helper and login item over, or can unregister them" >&2; exit 1; }
+echo "install location: PASS: the first launch as FreeFirewall.app registers the helper and login item again, without unregistering"
 app_swift="$ROOT/Sources/GUI/App/FreeSnitchApp.swift"
 [ "$(grep -c 'systemExtension.activate()' "$app_swift")" = 1 ] \
   && awk '/LegacyPureSnitch.offerRemovalAtLaunch \{/ { inside = 1 } inside && /systemExtension.activate\(\)/ { found = 1 } inside && /^        }$/ { inside = 0 } END { exit found ? 0 : 1 }' "$app_swift" \
@@ -477,7 +549,7 @@ echo "install location: PASS: menu commands and reopen do nothing until the wind
 # #375: every helper-repair message for the wrong location goes through the
 # one advice that knows about a stuck installed copy, so none of them tells
 # someone whose copy is already in Applications to move it there.
-if grep -n '"Move FreeSnitch to /Applications' "$ROOT/Sources/GUI/App/HelperClient.swift"; then
+if grep -n '"Move FreeFirewall to /Applications' "$ROOT/Sources/GUI/App/HelperClient.swift"; then
   echo "install location: FAIL: a repair message gives move advice without checking for a stuck installed copy" >&2; exit 1
 fi
 [ "$(grep -c 'InstallLocation.wrongLocationRepairAdvice' "$ROOT/Sources/GUI/App/HelperClient.swift")" -ge 2 ] \

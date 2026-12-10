@@ -3,7 +3,7 @@ import SwiftUI
 /// Adding a list of your own, and changing any list, including the ones that
 /// shipped with the app (#97).
 ///
-/// A blocklist used to be something FreeSnitch handed you: twelve sources, on
+/// A blocklist used to be something FreeFirewall handed you: twelve sources, on
 /// or off, take it or leave it. One wrong name on one of them and the only
 /// remedy was to switch the whole list off. This is the editor: a name, a
 /// source that can be a URL or nothing at all, and the entries themselves,
@@ -69,7 +69,7 @@ struct BlocklistEditorView: View {
                                       prompt: Text(verbatim: "https://example.org/hosts.txt"))
                         } else {
                             entriesEditor(text: $entryText,
-                                          caption: "One name per line. FreeSnitch keeps these itself; nothing is downloaded.")
+                                          caption: "One name per line. FreeFirewall keeps these itself; nothing is downloaded.")
                         }
                     }
                 } else {
@@ -113,7 +113,7 @@ struct BlocklistEditorView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if !profileClient.isAvailable {
-                    Text("Approve the FreeSnitch helper to change blocklists.")
+                    Text("Approve the FreeFirewall helper to change blocklists.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
