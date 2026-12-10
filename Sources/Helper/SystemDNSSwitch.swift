@@ -16,6 +16,9 @@ struct NetworkServiceDNS: Equatable {
     /// service, or one FreeSnitch cannot classify, is left alone, so the
     /// switch never fights a VPN over its resolvers.
     let eligible: Bool
+    /// Whether the service is turned on in System Settings. A service that
+    /// is off is not worth naming as left alone.
+    var enabled: Bool = true
 }
 
 /// The Mac's network DNS settings. The helper uses SystemConfiguration, the
@@ -96,7 +99,11 @@ final class SystemDNSBackupFile: SystemDNSBackupStore {
 /// - a watchdog queries the proxy every few seconds and puts the settings
 ///   back after two missed answers;
 /// - a service whose DNS the user changed while it was pointed keeps the
-///   user's change.
+///   user's change;
+/// - a Wi-Fi or Ethernet service that shows up while the Mac is pointed (a
+///   USB adapter plugged in for the first time, a service turned on) is
+///   saved and pointed by the next watchdog check, and put back with the
+///   others (#807).
 final class SystemDNSSwitch: @unchecked Sendable {
     /// What every pointed service is set to.
     static let proxyServers = ["127.0.0.1"]
@@ -115,6 +122,11 @@ final class SystemDNSSwitch: @unchecked Sendable {
     private var misses = 0
     private var pointed = false
     private var skipped: [String] = []
+    /// Every eligible service seen while the Mac was pointed. One that shows
+    /// up later is new and gets pointed; one seen before is not pointed
+    /// again, so a change the user made to it stays.
+    private var seen: Set<String> = []
+    private var adoptFailureLogged = false
     private var problem: String?
     /// A restore failed and the saved settings are still on disk. The
     /// watchdog keeps trying until one goes through, because the proxy may
@@ -165,7 +177,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
             return
         }
         let targets = services.filter(\.eligible)
-        skipped = services.filter { !$0.eligible }.map(\.name)
+        skipped = Self.leftAlone(services)
         guard !targets.isEmpty else {
             problem = "This Mac has no Wi-Fi or Ethernet service whose DNS FreeSnitch can set."
             return
@@ -198,6 +210,8 @@ final class SystemDNSSwitch: @unchecked Sendable {
         }
         pointed = true
         misses = 0
+        seen = Set(targets.map(\.id))
+        adoptFailureLogged = false
         onFallbackChange(Self.fallbackServers(backup: backup, live: services))
         PSLog.info(PSLog.dns, "system dns: \(public: targets.count) network services now use the proxy")
         startWatchdogLocked()
@@ -304,6 +318,55 @@ final class SystemDNSSwitch: @unchecked Sendable {
         return result
     }
 
+    /// Enabled services the switch leaves alone on purpose, such as a VPN.
+    static func leftAlone(_ services: [NetworkServiceDNS]) -> [String] {
+        services.filter { $0.enabled && !$0.eligible }.map(\.name)
+    }
+
+    /// The eligible services that showed up since the Mac was pointed: not
+    /// seen before, not already saved, and not already set to the proxy.
+    static func newServices(live: [NetworkServiceDNS], seen: Set<String>, backup: SystemDNSBackup) -> [NetworkServiceDNS] {
+        let saved = Set(backup.services.map(\.id))
+        return live.filter {
+            $0.eligible && !seen.contains($0.id) && !saved.contains($0.id) && $0.manualServers != proxyServers
+        }
+    }
+
+    /// Saves and points the services that showed up while the Mac was
+    /// pointed. Called only right after the proxy answered. The saved file
+    /// is written first, so a crash in between still puts them back; a
+    /// change that fails takes them out of it again and the next check
+    /// tries again.
+    private func adoptNewServicesLocked(backup: inout SystemDNSBackup, live: [NetworkServiceDNS]) {
+        let added = Self.newServices(live: live, seen: seen, backup: backup)
+        // A service that is already saved or already on the proxy needs
+        // nothing, but counts as seen from now on.
+        let settled = Set(added.map(\.id))
+        seen.formUnion(live.filter { $0.eligible && !settled.contains($0.id) }.map(\.id))
+        guard !added.isEmpty else { return }
+        var updated = backup
+        updated.services += added.map { .init(id: $0.id, name: $0.name, servers: $0.manualServers) }
+        var changes: [String: [String]?] = [:]
+        for service in added { changes[service.id] = Self.proxyServers }
+        do {
+            try backups.save(updated)
+            do { try settings.setManualServers(changes) } catch {
+                try? backups.save(backup)
+                throw error
+            }
+        } catch {
+            if !adoptFailureLogged {
+                PSLog.error(PSLog.dns, "system dns: could not point a new network service at the proxy, will try again: \(error: error)")
+                adoptFailureLogged = true
+            }
+            return
+        }
+        adoptFailureLogged = false
+        seen.formUnion(settled)
+        backup = updated
+        PSLog.info(PSLog.dns, "system dns: \(public: added.count) new network services now use the proxy")
+    }
+
     static func isLoopback(_ address: String) -> Bool {
         address.hasPrefix("127.") || address == "::1" || address.lowercased().hasPrefix("::ffff:127.")
     }
@@ -342,7 +405,9 @@ final class SystemDNSSwitch: @unchecked Sendable {
         guard pointed else { return }
         if answered {
             misses = 0
-            if let backup = try? backups.load(), let live = try? settings.services() {
+            if var backup = try? backups.load(), let live = try? settings.services() {
+                skipped = Self.leftAlone(live)
+                adoptNewServicesLocked(backup: &backup, live: live)
                 onFallbackChange(Self.fallbackServers(backup: backup, live: live))
             }
             return
@@ -436,13 +501,14 @@ final class SystemNetworkDNSSettings: NetworkDNSSettings {
             guard let id = SCNetworkServiceGetServiceID(service) as String? else { return nil }
             let name = (SCNetworkServiceGetName(service) as String?) ?? id
             let type = SCNetworkServiceGetInterface(service).flatMap { SCNetworkInterfaceGetInterfaceType($0) as String? }
-            let eligible = SCNetworkServiceGetEnabled(service) && type.map(Self.eligibleTypes.contains) == true
+            let enabled = SCNetworkServiceGetEnabled(service)
+            let eligible = enabled && type.map(Self.eligibleTypes.contains) == true
             let manual = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeDNS)
                 .flatMap { SCNetworkProtocolGetConfiguration($0) as? [String: Any] }?[kSCPropNetDNSServerAddresses as String] as? [String]
             let stateKey = "State:/Network/Service/\(id)/DNS" as CFString
             let network = store.flatMap { SCDynamicStoreCopyValue($0, stateKey) as? [String: Any] }?[kSCPropNetDNSServerAddresses as String] as? [String]
             return NetworkServiceDNS(id: id, name: name, manualServers: manual?.isEmpty == true ? nil : manual,
-                                     networkServers: network ?? [], eligible: eligible)
+                                     networkServers: network ?? [], eligible: eligible, enabled: enabled)
         }
     }
 

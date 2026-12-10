@@ -28,6 +28,10 @@
 #      the blocklist still refuses, the DoH server's own name goes to plain
 #      DNS, and a lookup DoH cannot answer falls back to plain DNS instead of
 #      failing. With the switch off nothing of that changes.
+#  10. A Wi-Fi or Ethernet service that shows up while the Mac is pointed is
+#      saved and pointed by the next watchdog check and put back with the
+#      others; one the user changed is not pointed again, a failed change is
+#      tried again, and a service turned off is not named as left alone.
 #   9. Scripts/uninstall_freesnitch.sh puts the saved servers back with
 #      networksetup for services still pointing at 127.0.0.1, and leaves
 #      the others alone.
@@ -72,14 +76,14 @@ final class FakeSettings: NetworkDNSSettings {
         list = list.map { s in
             guard let change = changes[s.id] else { return s }
             return NetworkServiceDNS(id: s.id, name: s.name, manualServers: change,
-                                     networkServers: s.networkServers, eligible: s.eligible)
+                                     networkServers: s.networkServers, eligible: s.eligible, enabled: s.enabled)
         }
     }
     func manual(_ id: String) -> [String]? { list.first { $0.id == id }?.manualServers }
     func setByUser(_ id: String, _ servers: [String]?) {
         list = list.map { s in
             s.id == id ? NetworkServiceDNS(id: s.id, name: s.name, manualServers: servers,
-                                           networkServers: s.networkServers, eligible: s.eligible) : s
+                                           networkServers: s.networkServers, eligible: s.eligible, enabled: s.enabled) : s
         }
     }
 }
@@ -98,7 +102,8 @@ final class MemoryBackups: SystemDNSBackupStore {
 func services() -> [NetworkServiceDNS] {
     [NetworkServiceDNS(id: "wifi", name: "Wi-Fi", manualServers: nil, networkServers: ["192.168.1.1"], eligible: true),
      NetworkServiceDNS(id: "eth", name: "USB LAN", manualServers: ["9.9.9.9"], networkServers: [], eligible: true),
-     NetworkServiceDNS(id: "vpn", name: "Work VPN", manualServers: ["10.0.0.53"], networkServers: [], eligible: false)]
+     NetworkServiceDNS(id: "vpn", name: "Work VPN", manualServers: ["10.0.0.53"], networkServers: [], eligible: false),
+     NetworkServiceDNS(id: "bt", name: "Bluetooth PAN", manualServers: nil, networkServers: [], eligible: false, enabled: false)]
 }
 
 final class Box<T> { var value: T; init(_ v: T) { value = v } }
@@ -182,7 +187,7 @@ struct Verify {
             checks.expect(settings.manual("wifi") == ["127.0.0.1"] && settings.manual("eth") == ["127.0.0.1"],
                           "Wi-Fi and Ethernet now use 127.0.0.1")
             checks.expect(settings.manual("vpn") == ["10.0.0.53"] && sw.state.skipped == ["Work VPN"],
-                          "the VPN service is left alone and named as skipped")
+                          "the VPN service is left alone and named as skipped, the disabled one is not named: \(sw.state.skipped)")
             checks.expect(backups.stored?.services == [.init(id: "wifi", name: "Wi-Fi", servers: nil),
                                                        .init(id: "eth", name: "USB LAN", servers: ["9.9.9.9"])],
                           "each pointed service's own setting was saved")
@@ -381,6 +386,76 @@ struct Verify {
             checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "switch on: the DoH server's own name goes straight to plain DNS")
             proxy.systemFallback = nil
+        }
+
+        print("10. services that show up while the Mac is pointed")
+        do {
+            let settings = FakeSettings(services())
+            let backups = MemoryBackups()
+            let fallback = Box<[String]?>(nil)
+            let answers = Box(true)
+            let sw = SystemDNSSwitch(settings: settings, backups: backups, watchdogInterval: 3600,
+                                     probe: { answers.value }, onFallbackChange: { fallback.value = $0 })
+            sw.point()
+            settings.list.append(NetworkServiceDNS(id: "usb", name: "USB 10/100/1000 LAN", manualServers: ["8.8.4.4"],
+                                                   networkServers: ["10.1.1.1"], eligible: true))
+            answers.value = false
+            sw.watchdogTick()
+            checks.expect(settings.manual("usb") == ["8.8.4.4"], "a check the proxy did not answer points nothing new")
+            answers.value = true
+            sw.watchdogTick()
+            checks.expect(settings.manual("usb") == ["127.0.0.1"], "the next check points the new service")
+            checks.expect(backups.stored?.services.last == .init(id: "usb", name: "USB 10/100/1000 LAN", servers: ["8.8.4.4"]),
+                          "its own servers were saved")
+            checks.expect(fallback.value?.contains("8.8.4.4") == true && fallback.value?.contains("10.1.1.1") == true,
+                          "the proxy may fall back to its servers too: \(fallback.value ?? [])")
+            let commits = settings.commits
+            sw.watchdogTick()
+            checks.expect(settings.commits == commits, "a later check changes nothing")
+
+            settings.setByUser("usb", ["1.0.0.1"])
+            sw.watchdogTick()
+            checks.expect(settings.manual("usb") == ["1.0.0.1"], "a change the user makes to it afterwards stays")
+
+            // The Bluetooth service gets turned on while the Mac is pointed:
+            // it counts as new, but it is not Wi-Fi or Ethernet.
+            settings.list = settings.list.map {
+                $0.id == "bt" ? NetworkServiceDNS(id: "bt", name: "Bluetooth PAN", manualServers: nil, networkServers: [],
+                                                  eligible: false, enabled: true) : $0
+            }
+            settings.list.append(NetworkServiceDNS(id: "tb", name: "Thunderbolt Bridge", manualServers: nil,
+                                                   networkServers: [], eligible: true))
+            settings.failNextSet = true
+            sw.watchdogTick()
+            checks.expect(settings.manual("tb") == nil && backups.stored?.services.contains { $0.id == "tb" } == false,
+                          "a change that fails leaves the service alone and does not save it")
+            checks.expect(sw.state.pointed && sw.state.problem == nil, "and the Mac stays pointed")
+            checks.expect(sw.state.skipped == ["Work VPN", "Bluetooth PAN"], "a service turned on is named once it is left alone: \(sw.state.skipped)")
+            sw.watchdogTick()
+            checks.expect(settings.manual("tb") == ["127.0.0.1"], "the next check tries again and points it")
+            checks.expect(settings.manual("bt") == nil, "the service that is not Wi-Fi or Ethernet is left alone")
+
+            sw.restore(reason: "test")
+            checks.expect(settings.manual("tb") == nil && settings.manual("wifi") == nil && settings.manual("eth") == ["9.9.9.9"],
+                          "turning off puts the new services back with the others")
+            checks.expect(settings.manual("usb") == ["1.0.0.1"] && settings.manual("vpn") == ["10.0.0.53"] && backups.stored == nil,
+                          "the user's change and the VPN are left as they are")
+        }
+        do {
+            let settings = FakeSettings(services())
+            let backups = MemoryBackups()
+            let sw = SystemDNSSwitch(settings: settings, backups: backups, watchdogInterval: 3600,
+                                     probe: { true }, onFallbackChange: { _ in })
+            sw.point()
+            settings.setByUser("eth", ["9.9.9.9"])
+            settings.list = settings.list.filter { $0.id != "wifi" }
+            sw.watchdogTick()
+            checks.expect(settings.manual("eth") == ["9.9.9.9"], "a service pointed at the start and changed by the user is not pointed again")
+            settings.list.append(NetworkServiceDNS(id: "wifi", name: "Wi-Fi", manualServers: ["127.0.0.1"],
+                                                   networkServers: [], eligible: true))
+            sw.watchdogTick()
+            checks.expect(backups.stored?.services.filter { $0.id == "wifi" }.count == 1,
+                          "a service that comes back is not saved twice")
         }
 
         if checks.failures > 0 {
