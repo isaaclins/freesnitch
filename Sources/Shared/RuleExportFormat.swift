@@ -33,7 +33,7 @@ public struct RuleExportDocument: Codable, Sendable {
 public enum RuleExportSource: String, Sendable {
     /// The canonical versioned document.
     case canonical
-    /// The bare `[Rule]` array written by FreeFirewall builds before the
+    /// The bare `[Rule]` array written by FreeSnitch builds before the
     /// canonical document existed. This is a compatibility path only: it is
     /// still read so existing GUI backups keep working, and it is never
     /// written again.

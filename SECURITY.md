@@ -6,7 +6,7 @@ FreeFirewall sits between your Mac and the network. It runs a privileged helper 
 
 Only the [latest release](https://github.com/isaaclins/freefirewall/releases/latest) gets security fixes. Fixes ship in the next release, through the built-in updater and the [releases page](https://github.com/isaaclins/freefirewall/releases). There are no backports to older versions, so please keep FreeFirewall up to date.
 
-FreeFirewall 1.0.0 cannot update itself to 1.1.0 or later, because the update signing key changed. If you still run 1.0.0, download the latest release by hand.
+Version 1.0.0, from before the rename to FreeFirewall, cannot update itself to 1.1.0 or later, because the update signing key changed. If you still run 1.0.0, download the latest release by hand.
 
 ## How to report
 

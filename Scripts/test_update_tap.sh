@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RELEASE="$ROOT/Scripts/release.sh"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-update-tap.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-update-tap.XXXXXX")"
 trap '[[ -n "${FREESNITCH_KEEP_WORK:-}" ]] || rm -rf "$WORK"' EXIT
 
 failures=0
@@ -39,20 +39,20 @@ reset_tap() {
   git init --quiet --bare "$WORK/tap.git"
   git init --quiet "$WORK/seed"
   mkdir -p "$WORK/seed/Casks"
-  cat >"$WORK/seed/Casks/freesnitch.rb" <<CASK
-cask "freesnitch" do
+  cat >"$WORK/seed/Casks/freefirewall.rb" <<CASK
+cask "freefirewall" do
   version "$1"
   sha256 "${2:-$OLD_SHA}"
 end
 CASK
-  git -C "$WORK/seed" add Casks/freesnitch.rb
+  git -C "$WORK/seed" add Casks/freefirewall.rb
   git -C "$WORK/seed" -c user.name=t -c user.email=t@t commit --quiet -m seed
   git -C "$WORK/seed" push --quiet "$WORK/tap.git" HEAD:main
   git -C "$WORK/tap.git" symbolic-ref HEAD refs/heads/main
 }
 
 tap_version() {
-  git -C "$WORK/tap.git" show main:Casks/freesnitch.rb | sed -nE 's/^  version "(.*)"$/\1/p'
+  git -C "$WORK/tap.git" show main:Casks/freefirewall.rb | sed -nE 's/^  version "(.*)"$/\1/p'
 }
 
 run_update() {

@@ -260,7 +260,7 @@ What FreeFirewall does **not** do:
 
 ## Screenshots
 
-All screenshots are FreeFirewall 1.0 running on sample data (`Scripts/screenshots.sh`), in light and dark mode.
+All screenshots are FreeFirewall running on sample data (`Scripts/screenshots.sh`), in light and dark mode.
 
 | Network Monitor | Rules |
 |---|---|
@@ -293,7 +293,7 @@ FreeFirewall's firewall flavour provides per-process kernel filtering alongside 
 
 Per-process outbound filtering works today, through a signed Network System Extension that evaluates every new socket flow. Alongside it: DNS-level filtering with blocklists and DNS over HTTPS, `pfctl` enforcement, a rules manager, a live traffic monitor, a command line interface that mirrors the GUI, and Sparkle update support.
 
-The current release is [FreeFirewall 1.1.0](https://github.com/isaaclins/freefirewall/releases/tag/v1.1.0), published on 25 October 2026. Every release is listed on the [releases page](https://github.com/isaaclins/freefirewall/releases).
+The current release is always the [latest release](https://github.com/isaaclins/freefirewall/releases/latest). Every release is listed on the [releases page](https://github.com/isaaclins/freefirewall/releases).
 
 There is no fixed roadmap here, and pretending otherwise ages badly. Direction is decided in the open on the [issue tracker](https://github.com/isaaclins/freefirewall/issues), where proposed work carries the reasoning behind it and the constraints it has to respect.
 

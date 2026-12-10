@@ -45,9 +45,12 @@ enum CommandLineTool {
         case occupied(detail: String)
     }
 
-    /// Whether the link from before the rename is still there.
+    /// Whether the link from before the rename is still there and points at
+    /// nothing. While FreeSnitch.app is still there (its rename failed), the
+    /// old link still works and is left alone.
     static func hasLegacyLink(fileManager: FileManager = .default) -> Bool {
         (try? fileManager.destinationOfSymbolicLink(atPath: legacyLinkPath)) == legacyToolPath
+            && !fileManager.fileExists(atPath: legacyToolPath)
     }
 
     /// Reads what is at each path without following anything but the link

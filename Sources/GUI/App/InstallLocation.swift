@@ -222,9 +222,12 @@ enum InstallLocation {
         case failed(String)
     }
 
-    /// Renames the bundle in place. The rename keeps the bundle's identity on
-    /// disk, so the running helper follows it (BundlePresenceWatcher) and the
-    /// network extension, which macOS tracks by bundle id, is untouched.
+    /// Renames the bundle in place. The network extension, which macOS tracks
+    /// by bundle id, is untouched. A helper started from this same bundle
+    /// follows the rename (BundlePresenceWatcher tracks the bundle it holds
+    /// open). Right after a Sparkle update the running helper still holds the
+    /// replaced bundle instead; the handover below registers it again from
+    /// FreeFirewall.app, and the version check restarts it from there.
     /// RENAME_EXCL: never replaces anything already at the new name, and
     /// nothing is copied or deleted.
     static func renameLegacyBundle(_ bundle: URL, bundleIdentifier: String?,
@@ -244,7 +247,7 @@ enum InstallLocation {
     /// Called first at launch. Returns true when this copy was renamed and is
     /// reopening from FreeFirewall.app; the caller then stops launching. The
     /// renamed copy hands the helper and login item over to its new path
-    /// (takeRenameHandover).
+    /// (needsRenameHandover).
     ///
     /// A Homebrew install is left as it is: Homebrew records the app under the
     /// name it installed, and its upgrade and uninstall work from that record.
@@ -271,19 +274,21 @@ enum InstallLocation {
     /// Set once a FreeFirewall.app handed the helper and login item over.
     static let renameHandoverKey = "PSHandedOverToFreeFirewallApp"
 
-    /// Whether this launch is the first one from a bundle named
-    /// FreeFirewall.app, however it got there: renamed above, dragged in from
-    /// a new disk image, or put there by Homebrew. The helper and the login
-    /// item were registered from FreeSnitch.app, and launchd and macOS may
-    /// still run them from that path, so this copy registers both again once.
-    /// Registering again never unregisters (#24). Read and set at once, so it
-    /// happens at most once.
-    static func takeRenameHandover(running: URL = Bundle.main.bundleURL,
-                                   defaults: UserDefaults = .standard) -> Bool {
-        guard running.lastPathComponent == bundleName,
-              !defaults.bool(forKey: renameHandoverKey) else { return false }
+    /// Whether this copy still has to hand over: the first launches from a
+    /// bundle named FreeFirewall.app, however it got there (renamed above,
+    /// dragged in from a new disk image, or put there by Homebrew), until the
+    /// helper registered again from it. The helper and the login item were
+    /// registered from FreeSnitch.app, and launchd and macOS may still run
+    /// them from that path. Registering again never unregisters (#24).
+    static func needsRenameHandover(running: URL = Bundle.main.bundleURL,
+                                    defaults: UserDefaults = .standard) -> Bool {
+        running.lastPathComponent == bundleName && !defaults.bool(forKey: renameHandoverKey)
+    }
+
+    /// Called only once the helper registered again from this copy, so a
+    /// registration that failed is tried again on the next launch.
+    static func markRenameHandoverDone(defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: renameHandoverKey)
-        return true
     }
 
     /// Whether this launch is the new copy a ~/Applications copy just made,

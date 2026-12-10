@@ -77,9 +77,10 @@ shell_of() {
 }
 install_cmd="$(shell_of installScript)"
 remove_cmd="$(shell_of removeScript)"
-[[ "$install_cmd" == "/bin/mkdir -p /usr/local/bin && /bin/ln -sh /Applications/FreeFirewall.app/Contents/Helpers/freefirewall /usr/local/bin/freefirewall" ]] \
+legacy_cleanup="if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch; fi; "
+[[ "$install_cmd" == "${legacy_cleanup}/bin/mkdir -p /usr/local/bin && /bin/ln -sh /Applications/FreeFirewall.app/Contents/Helpers/freefirewall /usr/local/bin/freefirewall" ]] \
   || fail "could not read the install command: $install_cmd"
-[[ "$remove_cmd" == *"/bin/rm -f /usr/local/bin/freefirewall"* ]] || fail "could not read the remove command: $remove_cmd"
+[[ "$remove_cmd" == "$legacy_cleanup"*"/bin/rm -f /usr/local/bin/freefirewall"* ]] || fail "could not read the remove command: $remove_cmd"
 [[ "$install_cmd$remove_cmd" == *'\('* ]] \
   && fail "a privileged command interpolates a value; both must be constants"
 if [[ "$(grep -c 'guard !DemoMode.isOn else' "$TOOL")" != 2 ]]; then fail "install and remove must both refuse to run in a demo"; fi
@@ -121,10 +122,28 @@ ln -s "$TMP/planted" "$link"
 if sh -c "$(moved "$install_cmd")" 2>/dev/null; then fail "install succeeded over a link to a folder"; fi
 [[ -z "$(ls -A "$TMP/planted")" ]] && pass "install never links inside a folder planted at the path" || fail "install wrote into the planted folder"
 
+# The link from before the rename (#812): install and remove take it away
+# while it still points at the old tool, and leave any other freesnitch alone.
+old="$R/usr/local/bin/freesnitch"
+rm -f "$link"
+ln -s "$R/Applications/FreeSnitch.app/Contents/Helpers/freesnitch" "$old"
+sh -c "$(moved "$install_cmd")" || fail "install failed next to the old link"
+[[ ! -e "$old" && ! -L "$old" ]] && pass "install replaces the freesnitch link from before the rename" || fail "install left the old link"
+[[ -L "$link" ]] && pass "install then makes the freefirewall link" || fail "install did not make the new link after removing the old one"
+ln -s "$R/Applications/FreeSnitch.app/Contents/Helpers/freesnitch" "$old"
+sh -c "$(moved "$remove_cmd")" || fail "remove failed next to the old link"
+[[ ! -e "$old" && ! -L "$old" && ! -L "$link" ]] && pass "remove takes away both links" || fail "remove left a link"
+ln -s /somewhere/else "$old"
+sh -c "$(moved "$install_cmd")" || fail "install failed next to someone else's freesnitch link"
+[[ "$(readlink "$old")" == /somewhere/else ]] && pass "install leaves a freesnitch link elsewhere alone" || fail "install removed a freesnitch link it did not make"
+rm -f "$old" "$link"
+
 # The uninstall's copy of the removal is the same guarded command.
 uninstall_src="$ROOT/Sources/GUI/App/PrivilegedUninstall.swift"
 [[ "$(grep -c -F "if /usr/bin/readlink /usr/local/bin/freefirewall | /usr/bin/grep -qxF /Applications/FreeFirewall.app/Contents/Helpers/freefirewall; then /bin/rm -f /usr/local/bin/freefirewall || exit 84; fi;" "$uninstall_src")" == 2 ]] \
   && pass "both uninstall forms remove only FreeFirewall's link" || fail "an uninstall form does not remove the link, or removes it unguarded"
+[[ "$(grep -c -F "if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch || exit 84; fi;" "$uninstall_src")" == 2 ]] \
+  && pass "both uninstall forms also remove the link from before the rename, guarded" || fail "an uninstall form leaves the old link, or removes it unguarded"
 
 if (( failures > 0 )); then echo "command line tool verification: FAIL ($failures)"; exit 1; fi
 echo "command line tool verification: PASS"

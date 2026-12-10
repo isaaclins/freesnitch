@@ -209,10 +209,13 @@ final class HelperClient: NSObject, ObservableObject {
             installState = .enabled
             if reregister {
                 reregisterAfterCopy(service)
-            } else if InstallLocation.takeRenameHandover() {
-                // The first launch as FreeFirewall.app (#812).
-                reregisterAfterCopy(service)
-                reregisterLoginItem()
+            } else if InstallLocation.needsRenameHandover() {
+                // The first launch as FreeFirewall.app (#812). Done only once
+                // the helper registered again, so a failure is retried.
+                if reregisterAfterCopy(service) {
+                    reregisterLoginItem()
+                    InstallLocation.markRenameHandoverDone()
+                }
             }
         case .register:
             guard Self.hasBundledHelper else {
@@ -242,15 +245,19 @@ final class HelperClient: NSObject, ObservableObject {
     /// old path. Registering again from here
     /// points it at this copy. It never unregisters (#24): if it fails, the
     /// old registration and the old copy are both still there (#418).
-    private func reregisterAfterCopy(_ service: SMAppService) {
+    @discardableResult
+    private func reregisterAfterCopy(_ service: SMAppService) -> Bool {
         let path = Bundle.main.bundleURL.path
+        var registered = false
         do {
             try service.register()
+            registered = true
             state?.appendLog(level: "info", message: String(localized: "Registered the helper again from \(path), where FreeFirewall is now."))
         } catch {
             state?.appendLog(level: "error", message: String(localized: "Could not register the helper again from \(path); it keeps running from where FreeFirewall was before: \(HelperRecovery.registrationErrorDetails(error))"))
         }
         refreshInstallState()
+        return registered
     }
 
     /// Registers the login item again from this copy when it is on, so macOS
