@@ -19,7 +19,7 @@ set -euo pipefail
 # only when that fake root is set, so a stray environment variable cannot
 # redirect pfctl or launchctl during a real uninstall.
 readonly TEST_ROOT="${FREESNITCH_UNINSTALL_TEST_ROOT:-}"
-SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+SCRIPT_PATH="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null && pwd)/$(basename "${BASH_SOURCE[0]}")"
 readonly SCRIPT_PATH
 
 readonly TEAM_ID="BHAF4L4726"
@@ -166,7 +166,7 @@ run_privileged() { "$@"; }
 require_root() {
   (( CURRENT_UID == 0 )) && return 0
   [[ -n "$SUDO" ]] || return 0
-  log "FreeSnitch's data folder can only be read by root, so this asks for your password to run as root."
+  log "FreeSnitch's data folder can only be read by root, so this runs itself again as root through sudo."
   exec "$SUDO" -- /bin/bash "$SCRIPT_PATH" "$@"
 }
 
