@@ -824,9 +824,10 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
     /// that page gave it back. The pages after it pass it on with the same
     /// range, so a connection recorded in between, even one that happened
     /// before `until` and arrived late, can't push rows past the offset and
-    /// out of sight (#576). Nil asks for everything recorded so far. Only
-    /// the 14 days of raw events honour it; the daily rollups keep growing
-    /// for today. Optional so a query without it still decodes.
+    /// out of sight (#576). Nil asks for everything recorded so far. Ranges
+    /// answered from the daily rollups read them with whatever was recorded
+    /// after it taken back out (#752). Optional so a query without it still
+    /// decodes.
     public let recordedThrough: Int64?
     /// The same line for the DNS answers, which decide what No Name hides
     /// (#576).

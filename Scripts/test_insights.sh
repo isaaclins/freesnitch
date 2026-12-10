@@ -1274,6 +1274,42 @@ struct InsightsHarness {
             check(false, "a pre-#739 store opens and orders same-day versions: \(error)")
         }
 
+        // Both versions only have rows from before first-seen times on the
+        // update day. Nothing says which came first, so the version names
+        // decide, and numbers in them compare as numbers: 9.0 before 10.0 (#778).
+        let untimedSupport = root.appendingPathComponent("Untimed Support")
+        try! FileManager.default.createDirectory(at: untimedSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let untimedPath = untimedSupport.appendingPathComponent("Insights/insights.sqlite").path
+        var untimedDB: OpaquePointer?
+        check(sqlite3_open(untimedPath, &untimedDB) == SQLITE_OK, "a store with only untimed rows can be created")
+        let untimedSQL = """
+            CREATE TABLE versioned_rollups (app_identity TEXT NOT NULL, app_version TEXT NOT NULL,
+                destination_key TEXT NOT NULL, utc_day TEXT NOT NULL, connection_count INTEGER NOT NULL,
+                PRIMARY KEY(app_identity, app_version, destination_key, utc_day));
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '9.0', 'b.zed.example.com', '\(sameDayText)', 3);
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '9.0', 'z.zed.example.com', '\(sameDayText)', 2);
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '10.0', 'a.zed.example.com', '\(sameDayText)', 4);
+            INSERT INTO versioned_rollups VALUES ('com.zed.untimed', '10.0', 'b.zed.example.com', '\(sameDayText)', 1);
+            INSERT INTO versioned_rollups VALUES ('com.zed.dotted', '1.9.2', 'b.zed.example.com', '\(sameDayText)', 1);
+            INSERT INTO versioned_rollups VALUES ('com.zed.dotted', '1.10.0', 'c.zed.example.com', '\(sameDayText)', 1);
+            INSERT INTO versioned_rollups VALUES ('com.zed.dotted', '1.10.0', 'b.zed.example.com', '\(sameDayText)', 1);
+            """
+        check(sqlite3_exec(untimedDB, untimedSQL, nil, nil, nil) == SQLITE_OK, "the untimed store was seeded")
+        sqlite3_close(untimedDB)
+        chmod(untimedPath, 0o600)
+        do {
+            let untimed = try InsightsStore(path: untimedPath, expectedUID: getuid())
+            let report = try untimed.report(for: InsightsQuery(kind: .findings, since: yearSince, limit: 50))
+            let pairs = report.findings.map { "\($0.appIdentity) \($0.oldVersion ?? "-") -> \($0.newVersion ?? "-") \($0.destination)" }
+            equal(pairs, ["com.zed.dotted 1.9.2 -> 1.10.0 c.zed.example.com",
+                          "com.zed.untimed 9.0 -> 10.0 a.zed.example.com"],
+                  "untimed versions on one day compare by their number parts")
+        } catch {
+            check(false, "a store with only untimed rows reads its update: \(error)")
+        }
+
         // MARK: Next pages read the history the first page read (#576)
         let pinnedSupport = root.appendingPathComponent("Pinned Support")
         try! FileManager.default.createDirectory(at: pinnedSupport.appendingPathComponent("Insights"),
@@ -1390,6 +1426,224 @@ struct InsightsHarness {
                   "No Name's next page continues where the first ended after a new DNS answer")
         } catch {
             check(false, "next pages read the first page's history: \(error)")
+        }
+        // MARK: Next pages of daily-total ranges read the totals the first page read (#752)
+        let rolledSupport = root.appendingPathComponent("Rolled Support")
+        try! FileManager.default.createDirectory(at: rolledSupport.appendingPathComponent("Insights"),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        do {
+            let rolled = try InsightsStore(path: rolledSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                           expectedUID: getuid())
+            let rolledNow = Date()
+            func flow(_ app: String, _ host: String, _ ip: String, _ at: Date, version: String? = nil,
+                      decision: FlowDecision? = .allowed) -> FlowObservation {
+                observation(app: app, bundle: "com.example.\(app.lowercased())", path: "/Applications/\(app).app",
+                            host: host, ip: ip, at: at, decision: decision, version: version)
+            }
+            // Most of each app's history is days old, a little of it from
+            // today, so the 30-day and 1-year lists come from the daily totals.
+            var seeded: [FlowObservation] = []
+            for (app, count) in [("Alpha", 8), ("Bravo", 6), ("Charlie", 4), ("Delta", 2)] {
+                for index in 0..<count {
+                    let at = index % 2 == 0 ? rolledNow.addingTimeInterval(-12 * day + Double(index))
+                                            : rolledNow.addingTimeInterval(-120 + Double(index))
+                    seeded.append(flow(app, "\(app.lowercased()).example.com", "192.0.2.\(index + 1)", at))
+                }
+            }
+            // One app with four destinations, for its own list.
+            for (row, count) in [4, 3, 2, 1].enumerated() {
+                for index in 0..<count {
+                    seeded.append(flow("Foxtrot", "d\(row).foxtrot.example.com", "198.51.100.\(row + 1)",
+                                       rolledNow.addingTimeInterval(-12 * day + Double(index))))
+                }
+            }
+            // An app updated days ago, with three new destinations after it.
+            seeded.append(flow("Zulu", "old.zulu.example.com", "203.0.113.1",
+                               rolledNow.addingTimeInterval(-13 * day), version: "1.0"))
+            for index in 0..<3 {
+                seeded.append(flow("Zulu", "new\(index).zulu.example.com", "203.0.113.\(index + 2)",
+                                   rolledNow.addingTimeInterval(-12 * day + Double(index)), version: "2.0"))
+            }
+            try rolled.record(seeded)
+
+            for (label, since, newcomer) in [("30 days", rolledNow.addingTimeInterval(-30 * day), "Echo"),
+                                             ("1 year", rolledNow.addingTimeInterval(-365 * day), "Golf")] {
+                // Each range starts from the same history: the late flows of
+                // the previous one are already counted in a new first page.
+                let first = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow, limit: 3))
+                equal(first.source, .dailyRollups, "\(label) is answered from the daily totals")
+                let firstNames = first.apps.map(\.appIdentity)
+                // The whole lists as they stood when the first pages were read.
+                let allApps = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow,
+                                                                   limit: 50)).apps.map(\.appIdentity)
+                let allDestinations = try rolled.report(for: InsightsQuery(kind: .destinations,
+                                                                           appIdentity: "com.example.foxtrot",
+                                                                           since: since, until: rolledNow,
+                                                                           limit: 50)).destinations.map(\.destinationKey)
+                let allFindings = try rolled.report(for: InsightsQuery(kind: .findings, since: since,
+                                                                       until: rolledNow, limit: 50)).findings.map(\.destination)
+                // The quietest app of the list, which today's burst lifts to the top.
+                let quietest = allApps.last!
+                let quietestBefore = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow,
+                                                                          limit: 50)).apps.first { $0.appIdentity == quietest }
+                let firstDestinations = try rolled.report(for: InsightsQuery(kind: .destinations,
+                                                                             appIdentity: "com.example.foxtrot",
+                                                                             since: since, until: rolledNow, limit: 2))
+                let firstProposals = try rolled.report(for: InsightsQuery(kind: .proposals, since: since,
+                                                                          until: rolledNow, limit: 3))
+                let firstFindings = try rolled.report(for: InsightsQuery(kind: .findings, since: since,
+                                                                         until: rolledNow, limit: 2))
+
+                // Today's totals grow while the list is open: the quietest
+                // app and destination overtake the first page, a brand new
+                // app appears, and a late batch lands in an older day.
+                var late: [FlowObservation] = []
+                let quietestName = String(quietest.dropFirst("com.example.".count)).capitalized
+                for index in 0..<100 {
+                    late.append(flow(quietestName, "\(quietestName.lowercased()).example.com", "192.0.2.\(index % 50 + 1)",
+                                     rolledNow.addingTimeInterval(-30 + Double(index) / 10)))
+                    late.append(flow(newcomer, "\(newcomer.lowercased()).example.com", "192.0.2.\(index % 50 + 1)",
+                                     rolledNow.addingTimeInterval(-30 + Double(index) / 10)))
+                }
+                for index in 0..<20 {
+                    late.append(flow("Foxtrot", "d3.foxtrot.example.com", "198.51.100.4",
+                                     rolledNow.addingTimeInterval(-3 * day + Double(index))))
+                }
+                late.append(flow("Able", "old.able.example.com", "203.0.113.50",
+                                 rolledNow.addingTimeInterval(-20), version: "1.0"))
+                late.append(flow("Able", "new.able.example.com", "203.0.113.51",
+                                 rolledNow.addingTimeInterval(-10), version: "2.0"))
+                late.append(flow("Zulu", "new3.zulu.example.com", "203.0.113.9",
+                                 rolledNow.addingTimeInterval(-10), version: "2.0"))
+                try rolled.record(late)
+
+                let unpinned = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow,
+                                                                    limit: 3, offset: 3,
+                                                                    recordedThrough: Int64.max))
+                check(firstNames + unpinned.apps.map(\.appIdentity) != Array(allApps.prefix(6)),
+                      "\(label): reading today's totals as they are now repeats or skips an app (the #752 failure)")
+
+                let second = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow,
+                                                                  limit: 3, offset: 3,
+                                                                  recordedThrough: first.recordedThrough))
+                let names = firstNames + second.apps.map(\.appIdentity)
+                equal(names, Array(allApps.prefix(6)), "\(label): the apps page on as the first page ranked them")
+                check(!names.contains("com.example.\(newcomer.lowercased())"),
+                      "\(label): an app first seen after the first page waits for a reload")
+                let quietestAfter = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow,
+                                                                         limit: 50, recordedThrough: first.recordedThrough))
+                    .apps.first { $0.appIdentity == quietest }
+                check(quietestBefore != nil, "\(label): the quietest app is on the list")
+                equal(quietestAfter?.connectionCount, quietestBefore?.connectionCount,
+                      "\(label): the next pages count what the first page could see")
+                equal(quietestAfter?.decisions?.allowed, quietestBefore?.decisions?.allowed,
+                      "\(label): and its decisions too")
+
+                let secondDestinations = try rolled.report(for: InsightsQuery(kind: .destinations,
+                                                                              appIdentity: "com.example.foxtrot",
+                                                                              since: since, until: rolledNow,
+                                                                              limit: 2, offset: 2,
+                                                                              recordedThrough: firstDestinations.recordedThrough))
+                equal((firstDestinations.destinations + secondDestinations.destinations).map(\.destinationKey),
+                      Array(allDestinations.prefix(4)),
+                      "\(label): an app's destinations page on without a repeat or a gap")
+
+                let secondProposals = try rolled.report(for: InsightsQuery(kind: .proposals, since: since,
+                                                                           until: rolledNow, limit: 3, offset: 3,
+                                                                           recordedThrough: firstProposals.recordedThrough))
+                let proposalKeys = (firstProposals.proposals + secondProposals.proposals)
+                    .map { "\($0.appIdentity) \($0.destinationLabel)" }
+                equal(Set(proposalKeys).count, proposalKeys.count, "\(label): no suggestion is listed twice")
+                let secondFindings = try rolled.report(for: InsightsQuery(kind: .findings, since: since,
+                                                                          until: rolledNow, limit: 2, offset: 2,
+                                                                          recordedThrough: firstFindings.recordedThrough))
+                equal((firstFindings.findings + secondFindings.findings).map(\.destination),
+                      Array(allFindings.prefix(4)),
+                      "\(label): New Since Update pages on without a repeat or a gap")
+
+                let reloaded = try rolled.report(for: InsightsQuery(kind: .apps, since: since, until: rolledNow, limit: 50))
+                check(reloaded.apps.contains { $0.appIdentity == "com.example.\(newcomer.lowercased())" },
+                      "\(label): a reload shows what was recorded since")
+            }
+
+        } catch {
+            check(false, "next pages of daily-total ranges: \(error)")
+        }
+        do {
+            // No Name over the daily totals, with an address that only gets
+            // busy after the first page. Its own store: No Name drops the
+            // named rows of a daily-total page after reading it.
+            let namelessSupport = root.appendingPathComponent("Nameless Support")
+            try FileManager.default.createDirectory(at: namelessSupport.appendingPathComponent("Insights"),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let rolled = try InsightsStore(path: namelessSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                           expectedUID: getuid())
+            let rolledNow = Date()
+            func flow(_ app: String, _ host: String, _ ip: String, _ at: Date) -> FlowObservation {
+                observation(app: app, bundle: "com.example.\(app.lowercased())", path: "/Applications/\(app).app",
+                            host: host, ip: ip, at: at)
+            }
+            var bare: [FlowObservation] = []
+            for (row, count) in [4, 3, 2, 1].enumerated() {
+                for index in 0..<count {
+                    bare.append(flow("Bare", "", "192.0.2.\(200 + row)",
+                                     rolledNow.addingTimeInterval(-12 * day + Double(index))))
+                }
+            }
+            try rolled.record(bare)
+            let since = rolledNow.addingTimeInterval(-30 * day)
+            let namelessFirst = try rolled.report(for: InsightsQuery(kind: .unresolved, since: since,
+                                                                     until: rolledNow, limit: 2))
+            try rolled.record((0..<10).map { _ in flow("Bare", "", "192.0.2.203", rolledNow.addingTimeInterval(-5)) })
+            let namelessSecond = try rolled.report(for: InsightsQuery(kind: .unresolved, since: since,
+                                                                      until: rolledNow, limit: 2, offset: 2,
+                                                                      recordedThrough: namelessFirst.recordedThrough,
+                                                                      namesRecordedThrough: namelessFirst.namesRecordedThrough))
+            equal((namelessFirst.unresolved + namelessSecond.unresolved).map(\.remoteIP),
+                  ["192.0.2.200", "192.0.2.201", "192.0.2.202", "192.0.2.203"],
+                  "No Name over the daily totals pages on without a repeat or a gap")
+        } catch {
+            check(false, "No Name over the daily totals: \(error)")
+        }
+        do {
+            // New Since Update over the daily totals orders a day's rows by
+            // when each was first seen. A late flow carrying an earlier time
+            // used to move a row ahead of the ones already loaded (#752).
+            let orderSupport = root.appendingPathComponent("First Seen Support")
+            try FileManager.default.createDirectory(at: orderSupport.appendingPathComponent("Insights"),
+                                                    withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let ordered = try InsightsStore(path: orderSupport.appendingPathComponent("Insights/insights.sqlite").path,
+                                            expectedUID: getuid())
+            let orderNow = Date()
+            let dayStart = floor(orderNow.addingTimeInterval(-2 * day).timeIntervalSince1970 / day) * day
+            func kilo(_ host: String, _ offset: Double, _ version: String) -> FlowObservation {
+                observation(app: "Kilo", bundle: "com.example.kilo", path: "/Applications/Kilo.app",
+                            host: host, ip: "203.0.113.70",
+                            at: Date(timeIntervalSince1970: dayStart + offset), version: version)
+            }
+            try ordered.record([kilo("old.kilo.example.com", 60, "1.0"),
+                                kilo("a.kilo.example.com", 3600 + 10, "2.0"),
+                                kilo("b.kilo.example.com", 3600 + 20, "2.0"),
+                                kilo("c.kilo.example.com", 3600 + 30, "2.0")])
+            let since = orderNow.addingTimeInterval(-30 * day)
+            let first = try ordered.report(for: InsightsQuery(kind: .findings, since: since, until: orderNow, limit: 2))
+            equal(first.findings.map(\.destination), ["a.kilo.example.com", "b.kilo.example.com"],
+                  "New Since Update's first page holds the first two new destinations")
+            try ordered.record([kilo("c.kilo.example.com", 3600 + 5, "2.0")])
+            let unpinned = try ordered.report(for: InsightsQuery(kind: .findings, since: since, until: orderNow,
+                                                                 limit: 2, offset: 2, recordedThrough: Int64.max))
+            equal(unpinned.findings.map(\.destination), ["b.kilo.example.com"],
+                  "reading the first-seen times as they are now repeats a row (the #752 failure)")
+            let second = try ordered.report(for: InsightsQuery(kind: .findings, since: since, until: orderNow,
+                                                               limit: 2, offset: 2,
+                                                               recordedThrough: first.recordedThrough))
+            equal(second.findings.map(\.destination), ["c.kilo.example.com"],
+                  "New Since Update's next page keeps the first page's first-seen order")
+        } catch {
+            check(false, "New Since Update first-seen order: \(error)")
         }
         expectThrow("a negative DNS line") {
             _ = try store.report(for: InsightsQuery(kind: .unresolved, since: now.addingTimeInterval(-day),

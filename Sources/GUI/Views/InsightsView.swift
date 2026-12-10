@@ -912,7 +912,7 @@ struct InsightsView: View {
                     }
                 }
                 listFooter(hasMore: model.hasMoreProposals,
-                           loaded: model.proposals.count,
+                           loaded: model.proposalsCursor.nextOffset,
                            title: String(localized: "Load more suggestions"),
                            action: { model.loadMoreProposals() })
             }
@@ -1331,11 +1331,16 @@ final class InsightsViewModel: ObservableObject {
     private var unresolvedGate = InsightsReplyGate()
     private var findingsGate = InsightsReplyGate()
     private var proposalsGate = InsightsReplyGate()
+    /// Counts the suggestions the helper sent, not the ones kept on screen,
+    /// so the next page starts right after the last row it sent (#743).
+    private(set) var proposalsCursor = InsightsPageCursor()
+    /// The offset of the Suggestions page still waiting for its answer.
+    private var proposalsPageInFlight: Int?
 
     func loadMoreApps() { loadApps(offset: apps.count) }
     func loadMoreDestinations() { loadDestinations(offset: destinations.count) }
     func loadMoreUnresolved() { loadUnresolved(offset: unresolved.count) }
-    func loadMoreProposals() { loadProposals(offset: proposals.count) }
+    func loadMoreProposals() { loadProposals(offset: proposalsCursor.nextOffset) }
     func loadMoreFindings() { loadFindings(offset: findings.count) }
 
     /// Whether the next page of one list would be refused. The view asks so it
@@ -1484,13 +1489,22 @@ final class InsightsViewModel: ObservableObject {
     }
 
     private func loadProposals(offset: Int) {
-        if offset == 0 { proposalsGate.restart() }
+        if offset == 0 {
+            proposalsGate.restart()
+            proposalsCursor = InsightsPageCursor()
+            proposalsPageInFlight = nil
+        }
+        // A second click while a page loads would bring the same page back,
+        // add nothing, and read on to a page nobody asked for (#231, #743).
+        if offset > 0 && proposalsPageInFlight != nil { return }
         guard let helper = state?.helper, let request = query(.proposals, list: .proposals, offset: offset) else { return }
         isLoading = true
+        proposalsPageInFlight = offset
         let ticket = proposalsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
             guard let self, self.proposalsGate.accepts(ticket) else { return }
             self.isLoading = false
+            if self.proposalsPageInFlight == offset { self.proposalsPageInFlight = nil }
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
             // Do not keep proposing something the user already decided. The
@@ -1498,8 +1512,16 @@ final class InsightsViewModel: ObservableObject {
             // here keeps the screen honest while preserving the bounded query.
             let novel = report.proposals.filter { !self.isCoveredByExistingRule($0) }
             self.pin(.proposals, from: report, for: request)
+            let before = offset == 0 ? 0 : self.proposals.count
             self.proposals = offset == 0 ? novel : Self.appending(novel, to: self.proposals)
+            self.proposalsCursor.record(received: report.proposals.count, at: offset)
             self.hasMoreProposals = report.hasMore
+            // A page that added nothing (all covered by rules) must not stall
+            // paging: read on until something shows or the helper runs out.
+            if self.proposalsCursor.continuesAfterEmptyPage(added: self.proposals.count - before,
+                                                            hasMore: report.hasMore) {
+                self.loadProposals(offset: self.proposalsCursor.nextOffset)
+            }
         }
     }
 
