@@ -212,8 +212,11 @@ final class HelperClient: NSObject, ObservableObject {
             } else if InstallLocation.needsRenameHandover() {
                 // The first launch as FreeFirewall.app (#812). Done only once
                 // the helper registered again, so a failure is retried.
-                if reregisterAfterCopy(service) {
-                    reregisterLoginItem()
+                // Both go first: `&&` would skip the login item when the
+                // helper failed, and it is tried again next launch anyway.
+                let helperMoved = reregisterAfterCopy(service)
+                let loginItemMoved = reregisterLoginItem()
+                if helperMoved && loginItemMoved {
                     InstallLocation.markRenameHandoverDone()
                 }
             }
@@ -262,13 +265,17 @@ final class HelperClient: NSObject, ObservableObject {
 
     /// Registers the login item again from this copy when it is on, so macOS
     /// opens FreeFirewall.app at login and not the FreeSnitch.app it was
-    /// registered from (#812). Never turns it off.
-    private func reregisterLoginItem() {
-        guard SMAppService.mainApp.status == .enabled else { return }
+    /// registered from (#812). Never turns it off. True when it is off or
+    /// registered again, false when registering failed, so the handover is
+    /// tried again on the next launch.
+    private func reregisterLoginItem() -> Bool {
+        guard SMAppService.mainApp.status == .enabled else { return true }
         do {
             try SMAppService.mainApp.register()
+            return true
         } catch {
             state?.appendLog(level: "error", message: String(localized: "Could not turn Launch FreeFirewall at login on again after the rename from FreeSnitch: \(error.localizedDescription)"))
+            return false
         }
     }
 

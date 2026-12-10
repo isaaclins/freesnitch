@@ -77,7 +77,8 @@ still checked for existence and content.
 running any build, signing, notarization, tag, or GitHub operation.
 --build-only does everything a release does up to the Sparkle appcast (signed,
 notarized disk image and archive, an appcast entry signed with the update key)
-and stops there: the version files go back to main, nothing is committed,
+and stops there: the version files go back to the commit it started from (main,
+or a pushed pull request branch), nothing is committed,
 tagged, pushed or published, and the files land in build/release. It is for
 trying an update on a real Mac before it ships.
 
@@ -262,7 +263,10 @@ run_firewall_safety_audit() {
 require_clean_main_and_pushed() {
   local branch
   branch="$(git symbolic-ref --short -q HEAD || true)"
-  [[ "$branch" == "main" ]] || die "real releases must run on branch main, not $branch"
+  # A tried build may come from a pushed pull request branch, so the update
+  # can be checked on a real Mac before it is merged.
+  [[ "$branch" == "main" || ( "$MODE" == "build-only" && -n "$branch" ) ]] || \
+    die "real releases must run on branch main, not $branch"
 
   local status
   status="$(git status --porcelain=v1 --untracked-files=all)"
@@ -270,7 +274,7 @@ require_clean_main_and_pushed() {
 
   local upstream
   upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)"
-  [[ -n "$upstream" ]] || die "main has no upstream branch; push main before releasing"
+  [[ -n "$upstream" ]] || die "$branch has no upstream branch; push it before releasing"
 
   local counts ahead behind
   # git separates the two counters with a tab, so split on whitespace rather
@@ -279,11 +283,13 @@ require_clean_main_and_pushed() {
   counts="$(git rev-list --left-right --count "HEAD...$upstream")"
   read -r ahead behind <<<"$counts"
   [[ "$ahead" == "0" && "$behind" == "0" ]] || \
-    die "main is not synchronized with $upstream (ahead $ahead, behind $behind)"
+    die "$branch is not synchronized with $upstream (ahead $ahead, behind $behind)"
 
   local remote_url
   remote_url="$(git remote get-url origin 2>/dev/null || true)"
-  [[ "$remote_url" == *github.com*isaaclins/freefirewall* ]] || \
+  # The repository was called freesnitch before #812; GitHub redirects that
+  # address, so a clone made before the rename still counts.
+  [[ "$remote_url" == *github.com*isaaclins/freefirewall* || "$remote_url" == *github.com*isaaclins/freesnitch* ]] || \
     die "origin is not the canonical repository: $remote_url"
 
   local tag="v${VERSION}"

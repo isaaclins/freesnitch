@@ -527,12 +527,14 @@ awk '/func reregisterAfterCopy/ { inside = 1 } inside && /unregister/ { bad = 1 
   || { echo "install location: FAIL: the copy out of ~/Applications doesn't hand the helper over, or the handover can unregister" >&2; exit 1; }
 echo "install location: PASS: a copy out of ~/Applications registers the helper again from /Applications, without unregistering"
 awk '/func reregisterLoginItem/ { inside = 1 } inside && /unregister/ { bad = 1 } inside && /^    }$/ { inside = 0 } END { exit bad ? 1 : 0 }' "$helper_swift" \
-  && grep -A12 'case .alreadyEnabled:' "$helper_swift" | grep -q 'InstallLocation.needsRenameHandover()' \
-  && grep -A12 'case .alreadyEnabled:' "$helper_swift" | grep -B2 'InstallLocation.markRenameHandoverDone()' | grep -q 'reregisterLoginItem()' \
-  && grep -A12 'case .alreadyEnabled:' "$helper_swift" | grep -q 'if reregisterAfterCopy(service) {' \
+  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -q 'InstallLocation.needsRenameHandover()' \
+  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -q 'let helperMoved = reregisterAfterCopy(service)' \
+  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -q 'let loginItemMoved = reregisterLoginItem()' \
+  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -A1 'if helperMoved && loginItemMoved {' | grep -q 'InstallLocation.markRenameHandoverDone()' \
+  && awk '/private func reregisterLoginItem/ { inside = 1 } inside && /catch/ { c = 1 } c && /return false/ { ok = 1 } inside && /^    }$/ { inside = 0 } END { exit ok ? 0 : 1 }' "$helper_swift" \
   && grep -B2 'if InstallLocation.renameLegacyBundleAtLaunch() { return }' "$ROOT/Sources/GUI/App/FreeSnitchApp.swift" | grep -q 'An update from FreeSnitch' \
   || { echo "install location: FAIL: the first launch as FreeFirewall.app doesn't hand the helper and login item over, or can unregister them" >&2; exit 1; }
-echo "install location: PASS: the first launch as FreeFirewall.app registers the helper and login item again, without unregistering"
+echo "install location: PASS: the first launch as FreeFirewall.app registers the helper and login item again, without unregistering, and keeps trying until both registered"
 app_swift="$ROOT/Sources/GUI/App/FreeSnitchApp.swift"
 [ "$(grep -c 'systemExtension.activate()' "$app_swift")" = 1 ] \
   && awk '/LegacyPureSnitch.offerRemovalAtLaunch \{/ { inside = 1 } inside && /systemExtension.activate\(\)/ { found = 1 } inside && /^        }$/ { inside = 0 } END { exit found ? 0 : 1 }' "$app_swift" \
