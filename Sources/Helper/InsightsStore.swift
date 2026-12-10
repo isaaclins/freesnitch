@@ -4,6 +4,47 @@ import Darwin
 
 private let insightsSQLiteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+/// Orders version names so that runs of digits compare as numbers: 9.0
+/// before 10.0, 1.9.2 before 1.10.0 (#778). Other text compares byte by byte,
+/// and names that only differ in leading zeros fall back to their bytes, so
+/// the order is total and the same on every read.
+func insightsCompareVersionNames(_ lhs: UnsafeBufferPointer<UInt8>, _ rhs: UnsafeBufferPointer<UInt8>) -> Int32 {
+    func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
+    var i = 0
+    var j = 0
+    while i < lhs.count, j < rhs.count {
+        if isDigit(lhs[i]), isDigit(rhs[j]) {
+            var iEnd = i
+            while iEnd < lhs.count, isDigit(lhs[iEnd]) { iEnd += 1 }
+            var jEnd = j
+            while jEnd < rhs.count, isDigit(rhs[jEnd]) { jEnd += 1 }
+            var iStart = i
+            while iStart < iEnd - 1, lhs[iStart] == 0x30 { iStart += 1 }
+            var jStart = j
+            while jStart < jEnd - 1, rhs[jStart] == 0x30 { jStart += 1 }
+            let iLength = iEnd - iStart
+            let jLength = jEnd - jStart
+            if iLength != jLength { return iLength < jLength ? -1 : 1 }
+            for offset in 0..<iLength where lhs[iStart + offset] != rhs[jStart + offset] {
+                return lhs[iStart + offset] < rhs[jStart + offset] ? -1 : 1
+            }
+            i = iEnd
+            j = jEnd
+        } else {
+            if lhs[i] != rhs[j] { return lhs[i] < rhs[j] ? -1 : 1 }
+            i += 1
+            j += 1
+        }
+    }
+    if i < lhs.count || j < rhs.count { return i < lhs.count ? 1 : -1 }
+    // Equal as numbers ("1.01" and "1.1"): the bytes still tell them apart.
+    let common = min(lhs.count, rhs.count)
+    for index in 0..<common where lhs[index] != rhs[index] {
+        return lhs[index] < rhs[index] ? -1 : 1
+    }
+    return lhs.count == rhs.count ? 0 : (lhs.count < rhs.count ? -1 : 1)
+}
+
 /// Root-owned evidence storage. Evidence is separate from RuleStore and is not
 /// placed in the user's app-group state.
 final class InsightsStore: @unchecked Sendable {
@@ -561,6 +602,14 @@ final class InsightsStore: @unchecked Sendable {
         db = handle
         do {
             if !existingFiles.contains(path) { try secureNewPath(path, mode: 0o600) }
+            let collation = sqlite3_create_collation_v2(handle, "FS_VERSION", SQLITE_UTF8, nil, { _, lhsCount, lhs, rhsCount, rhs in
+                let left = UnsafeBufferPointer(start: lhs?.assumingMemoryBound(to: UInt8.self), count: Int(lhsCount))
+                let right = UnsafeBufferPointer(start: rhs?.assumingMemoryBound(to: UInt8.self), count: Int(rhsCount))
+                return insightsCompareVersionNames(left, right)
+            }, nil)
+            guard collation == SQLITE_OK else {
+                throw storeError("could not register the version order (sqlite code \(collation))")
+            }
             try execLocked("PRAGMA journal_mode=WAL;")
             try execLocked("PRAGMA synchronous=NORMAL;")
             try execLocked("""
@@ -1735,7 +1784,8 @@ extension InsightsStore {
             // since only the older version can have such rows. Rows that tie
             // there come in the order their versions first appeared: by first
             // day, then by the first time seen on that day, and the version
-            // name is the last, stable tie-break.
+            // name is the last, stable tie-break, with numbers in it compared
+            // as numbers so 9.0 comes before 10.0 (#778).
             let rollupSQL = """
                 WITH ranged AS (
                     SELECT app_identity, app_version, destination_key, utc_day, connection_count, first_seen
@@ -1759,7 +1809,7 @@ extension InsightsStore {
                 JOIN version_order o ON o.app_identity = r.app_identity AND o.app_version = r.app_version
                 GROUP BY r.app_identity, r.app_version, r.destination_key
                 ORDER BY r.app_identity ASC, MIN(r.utc_day) ASC, row_seen ASC, o.first_day ASC, o.first_seen ASC,
-                         r.app_version ASC, r.destination_key ASC
+                         r.app_version COLLATE FS_VERSION ASC, r.destination_key ASC
                 LIMIT ?;
                 """
             try queryLockedWhile(rollupSQL, bind: { statement in
