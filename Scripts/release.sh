@@ -340,9 +340,12 @@ require_release_tooling() {
   printf 'Found provisioning profiles:\n  %s\n  %s\n' "$app_profile" "$netext_profile"
 
   gh auth status >/dev/null 2>&1 || die "gh is not authenticated for GitHub"
-  local repo_name
-  repo_name="$(gh repo view "$REPOSITORY" --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
-  grep -Fxq "$REPOSITORY" <<<"$repo_name" || die "gh cannot access $REPOSITORY"
+  # A tried build publishes nothing, so it doesn't need the repository.
+  if [[ "$MODE" != "build-only" ]]; then
+    local repo_name
+    repo_name="$(gh repo view "$REPOSITORY" --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
+    grep -Fxq "$REPOSITORY" <<<"$repo_name" || die "gh cannot access $REPOSITORY"
+  fi
   if gh release view "v${VERSION}" --repo "$REPOSITORY" >/dev/null 2>&1; then
     die "a GitHub Release already exists for v${VERSION}"
   fi
