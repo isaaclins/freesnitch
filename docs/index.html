@@ -13,13 +13,13 @@
 <meta property="og:title" content="FreeFirewall: see every app that talks to the internet">
 <meta property="og:description" content="An open-source macOS outbound application firewall with a live map, scoped connection decisions, and zero telemetry.">
 <meta property="og:url" content="https://isaaclins.com/freefirewall/">
-<meta property="og:image" content="https://isaaclins.com/freefirewall/social-preview.png?v=2">
+<meta property="og:image" content="https://isaaclins.com/freefirewall/social-preview.png?v=3">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="FreeFirewall: see every app that talks to the internet">
 <meta name="twitter:description" content="Open-source macOS outbound application firewall. Zero telemetry. MIT licensed. Source available.">
-<meta name="twitter:image" content="https://isaaclins.com/freefirewall/social-preview.png?v=2">
+<meta name="twitter:image" content="https://isaaclins.com/freefirewall/social-preview.png?v=3">
 
 <script type="application/ld+json">
 {
@@ -289,7 +289,7 @@ footer{margin-top:120px;padding:56px 0 48px;border-top:1px solid var(--line)}
     <div class="stage" id="map">
       <div class="sonar"><i></i><i></i><i></i></div>
       <div class="shot"><img src="screenshot-hero.png" alt="FreeFirewall Network Monitor: apps on the left, their connections on a world map, totals on the right"></div>
-      <div class="live" aria-live="polite"><span class="dot"></span><span class="txt" id="live"><b>Discord</b><span>gateway.discord.gg · allowed</span></span></div>
+      <div class="live" aria-live="polite"><span class="dot"></span><span class="txt" id="live"><b>Weather</b><span>weatherkit.apple.com · allowed</span></span></div>
       <img class="float-alert" src="screenshot-alert.png" alt="Alert: Discord wants to connect to gateway.discord.gg. Allow or Deny.">
     </div>
   </section>
@@ -410,7 +410,7 @@ const rvs=[...document.querySelectorAll('.rv')];
 function paint(){rvs.forEach(el=>{if(!el.classList.contains('in')&&el.getBoundingClientRect().top<innerHeight)el.classList.add('in')});const r=say.getBoundingClientRect(),vh=innerHeight;const p=Math.min(1,Math.max(0,(vh*.82-r.top)/(r.height+vh*.25)));const k=Math.round(p*words.length);words.forEach((w,i)=>w.classList.toggle('on',i<k))}
 addEventListener('scroll',paint,{passive:true});paint();
 // live connection pill: real connections from the demo data
-const live=[['Discord','gateway.discord.gg · allowed'],['Claude','api.anthropic.com · allowed'],['Zed','zed.dev · allowed'],['Music','itunes.apple.com · allowed'],['Arc','stats.g.doubleclick.net · denied']];
+const live=[['Weather','weatherkit.apple.com · allowed'],['Podcasts','podcasts.apple.com · allowed'],['Maps','ls.apple.com · allowed'],['Music','itunes.apple.com · allowed'],['Safari','stats.g.doubleclick.net · denied']];
 let li=0;const el=document.getElementById('live');
 if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{el.classList.add('out');setTimeout(()=>{li=(li+1)%live.length;el.innerHTML='<b>'+live[li][0]+'</b><span>'+live[li][1]+'</span>';el.classList.remove('out')},350)},2800);
 </script>

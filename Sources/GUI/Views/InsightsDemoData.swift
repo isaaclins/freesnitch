@@ -26,28 +26,28 @@ enum InsightsDemoData {
     /// destination, connection, byte and blocked counts always match what
     /// selecting it shows (#450).
     private static let catalogue: [(identity: String, name: String, path: String, rows: [Row])] = [
-        ("company.thebrowser.Browser", "Arc", "/Applications/Arc.app", [
-            Row("www.youtube.com", "142.250.203.110", 9_400, 2_940_000_000, 48_000_000, otherApps: 1, allowed: 9_400),
-            Row("fonts.gstatic.com", "2a00:1450:4001:82f::2003", 2_100, 22_800_000, 1_900_000, otherApps: 2, allowed: 2_100),
-            Row("stats.g.doubleclick.net", "142.250.27.154", 610, 0, 1_200, otherApps: 3, blocked: 610),
+        ("com.apple.TV", "TV", "/System/Applications/TV.app", [
+            Row("play-edge.itunes.apple.com", "17.253.115.201", 9_400, 2_940_000_000, 48_000_000, otherApps: 1, allowed: 9_400),
+            Row("is1-ssl.mzstatic.com", "2a01:b740:a42:200::3", 2_100, 22_800_000, 1_900_000, otherApps: 2, allowed: 2_100),
+            Row("xp.apple.com", "17.253.144.12", 610, 0, 1_200, otherApps: 3, blocked: 610),
             Row(nil, "203.0.113.42", 340, 5_400_000, 900_000, otherApps: 0, allowed: 220, blocked: 120)
         ]),
-        ("com.apple.dt.Xcode", "Xcode", "/Applications/Xcode.app", [
-            Row("github.com", "140.82.121.4", 980, 286_000_000, 31_000_000, otherApps: 4, allowed: 980),
+        ("com.apple.AppStore", "App Store", "/System/Applications/App Store.app", [
+            Row("apps.apple.com", "17.253.144.11", 980, 286_000_000, 31_000_000, otherApps: 4, allowed: 980),
             // No decisions: recorded before decisions were kept, so the demo
             // shows that state too (#447).
-            Row("developer.apple.com", "17.253.27.204", 360, 74_000_000, 5_200_000, otherApps: 2),
-            Row("download.developer.apple.com", "17.253.27.205", 120, 1_912_000_000, 600_000, otherApps: 0, allowed: 120)
+            Row("apps.mzstatic.com", "17.253.27.204", 360, 74_000_000, 5_200_000, otherApps: 2),
+            Row("osxapps.itunes.apple.com", "17.253.27.205", 120, 1_912_000_000, 600_000, otherApps: 0, allowed: 120)
         ]),
         ("com.apple.Music", "Music", "/System/Applications/Music.app", [
             Row("aod.itunes.apple.com", "17.253.53.207", 3_910, 1_210_000_000, 4_000_000, otherApps: 0, allowed: 3_910),
             Row("play.itunes.apple.com", "17.253.53.208", 640, 21_400_000, 1_400_000, otherApps: 0, allowed: 640),
-            Row("is1-ssl.mzstatic.com", "17.253.53.210", 210, 8_600_000, 800_000, otherApps: 2, unfiltered: 210)
+            Row("is2-ssl.mzstatic.com", "17.253.53.210", 210, 8_600_000, 800_000, otherApps: 2, unfiltered: 210)
         ]),
-        ("com.hnc.Discord", "Discord", "/Applications/Discord.app", [
-            Row("gateway.discord.gg", "162.159.128.233", 7_800, 768_000_000, 95_000_000, otherApps: 0, allowed: 7_800),
-            Row("cdn.discordapp.com", "162.159.130.234", 1_320, 96_000_000, 7_300_000, otherApps: 0, allowed: 908, blocked: 412),
-            Row("science.discord.com", "162.159.135.232", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412)
+        ("com.apple.MobileSMS", "Messages", "/System/Applications/Messages.app", [
+            Row("init.ess.apple.com", "17.188.182.10", 7_800, 768_000_000, 95_000_000, otherApps: 0, allowed: 7_800),
+            Row("content.icloud.com", "17.248.211.66", 1_320, 96_000_000, 7_300_000, otherApps: 0, allowed: 908, blocked: 412),
+            Row("metrics.icloud.com", "17.248.211.70", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412)
         ]),
         ("com.apple.Safari", "Safari", "/Applications/Safari.app", [
             Row("www.apple.com", "17.253.144.10", 4_200, 412_000_000, 21_000_000, otherApps: 1, allowed: 4_200),
@@ -55,22 +55,22 @@ enum InsightsDemoData {
             Row("www.google.com", "142.250.203.100", 2_860, 102_000_000, 14_300_000, otherApps: 2, allowed: 2_860),
             Row("www.googletagmanager.com", "142.250.203.104", 640, 0, 100_000, otherApps: 1, blocked: 640)
         ]),
-        ("com.anthropic.claudefordesktop", "Claude", "/Applications/Claude.app", [
-            Row("claude.ai", "160.79.104.10", 1_890, 298_000_000, 54_000_000, otherApps: 2, allowed: 1_890),
-            Row("api.anthropic.com", "160.79.104.11", 320, 24_000_000, 4_000_000, otherApps: 0, allowed: 320)
+        ("com.apple.podcasts", "Podcasts", "/System/Applications/Podcasts.app", [
+            Row("podcasts.apple.com", "17.253.17.208", 1_890, 298_000_000, 54_000_000, otherApps: 2, allowed: 1_890),
+            Row("amp-api.podcasts.apple.com", "17.253.17.209", 320, 24_000_000, 4_000_000, otherApps: 0, allowed: 320)
         ]),
         ("com.apple.mail", "Mail", "/System/Applications/Mail.app", [
             Row("imap.gmail.com", "142.250.27.108", 2_310, 231_000_000, 4_000_000, otherApps: 0, allowed: 2_310),
             Row("smtp.gmail.com", "142.250.27.109", 640, 2_000_000, 31_000_000, otherApps: 0, allowed: 640),
             Row("p42-imap.mail.me.com", "17.42.251.41", 530, 45_000_000, 1_000_000, otherApps: 0, allowed: 530)
         ]),
-        ("net.whatsapp.WhatsApp", "WhatsApp", "/Applications/WhatsApp.app", [
-            Row("web.whatsapp.com", "157.240.17.52", 5_420, 22_000_000, 18_000_000, otherApps: 0, allowed: 5_420),
-            Row("mmg.whatsapp.net", "157.240.17.60", 636, 57_900_000, 11_900_000, otherApps: 0, allowed: 636),
-            Row("crashlogs.whatsapp.net", "157.240.17.61", 44, 100_000, 100_000, otherApps: 0, allowed: 44)
+        ("com.apple.Maps", "Maps", "/System/Applications/Maps.app", [
+            Row("gspe35-ssl.ls.apple.com", "17.253.97.202", 5_420, 22_000_000, 18_000_000, otherApps: 0, allowed: 5_420),
+            Row("cdn3.apple-mapkit.com", "17.253.97.210", 636, 57_900_000, 11_900_000, otherApps: 0, allowed: 636),
+            Row("configuration.ls.apple.com", "17.253.97.211", 44, 100_000, 100_000, otherApps: 0, allowed: 44)
         ]),
-        ("dev.zed.Zed", "Zed", "/Applications/Zed.app", [
-            Row("api.zed.dev", "104.21.40.51", 316, 43_200_000, 5_780_000, otherApps: 0, allowed: 316),
+        ("com.apple.weather", "Weather", "/System/Applications/Weather.app", [
+            Row("weatherkit.apple.com", "17.253.57.198", 316, 43_200_000, 5_780_000, otherApps: 0, allowed: 316),
             Row(nil, "198.51.100.77", 96, 8_300_000, 920_000, otherApps: 0, allowed: 96)
         ])
     ]
@@ -91,16 +91,16 @@ enum InsightsDemoData {
                      connections: Int = 0) -> [InsightsAppSummary] {
         switch key {
         case "203.0.113.42":
-            return [reaching(app(named: "company.thebrowser.Browser"), 340, 6_300_000)]
+            return [reaching(app(named: "com.apple.TV"), 340, 6_300_000)]
         case "198.51.100.77":
-            return [reaching(app(named: "dev.zed.Zed"), 96, 9_220_000)]
+            return [reaching(app(named: "com.apple.weather"), 96, 9_220_000)]
         case "192.0.2.51":
             let curl = InsightsAppSummary(appIdentity: "/usr/bin/curl", displayName: "curl",
                                           processBundleId: nil, processPath: "/usr/bin/curl",
                                           destinationCount: 1, connectionCount: 7,
                                           bytesIn: 90_000, bytesOut: 20_000, lastSeen: now)
-            return [reaching(app(named: "com.hnc.Discord"), 38, 980_000),
-                    reaching(app(named: "net.whatsapp.WhatsApp"), 15, 350_000), curl]
+            return [reaching(app(named: "com.apple.MobileSMS"), 38, 980_000),
+                    reaching(app(named: "com.apple.Maps"), 15, 350_000), curl]
         default:
             // An Apps-tab destination: the app it belongs to, then as many
             // others as its "also contacted by" note says.
@@ -125,37 +125,37 @@ enum InsightsDemoData {
 
     static let unresolved: [InsightsUnresolvedDestination] = [
         InsightsUnresolvedDestination(remoteIP: "203.0.113.42", connectionCount: 340, appCount: 1,
-                                      appNames: ["Arc"], bytesIn: 5_400_000, bytesOut: 900_000, lastSeen: now),
+                                      appNames: ["TV"], bytesIn: 5_400_000, bytesOut: 900_000, lastSeen: now),
         InsightsUnresolvedDestination(remoteIP: "198.51.100.77", connectionCount: 96, appCount: 1,
-                                      appNames: ["Zed"], bytesIn: 8_300_000, bytesOut: 920_000, lastSeen: now),
+                                      appNames: ["Weather"], bytesIn: 8_300_000, bytesOut: 920_000, lastSeen: now),
         InsightsUnresolvedDestination(remoteIP: "192.0.2.51", connectionCount: 60, appCount: 3,
                                       appNames: [], bytesIn: 1_200_000, bytesOut: 240_000, lastSeen: now)
     ]
 
     static let proposals: [InsightsProposedRule] = [
-        InsightsProposedRule(appIdentity: "com.hnc.Discord", appDisplayName: "Discord",
-                             processBundleId: "com.hnc.Discord",
-                             processPath: "/Applications/Discord.app",
-                             domain: "science.discord.com", remoteIP: nil,
+        InsightsProposedRule(appIdentity: "com.apple.MobileSMS", appDisplayName: "Messages",
+                             processBundleId: "com.apple.MobileSMS",
+                             processPath: "/System/Applications/Messages.app",
+                             domain: "metrics.icloud.com", remoteIP: nil,
                              connectionCount: 412, otherAppCount: 0, lastSeen: now),
-        InsightsProposedRule(appIdentity: "company.thebrowser.Browser", appDisplayName: "Arc",
-                             processBundleId: "company.thebrowser.Browser", processPath: "/Applications/Arc.app",
-                             domain: "stats.g.doubleclick.net", remoteIP: nil,
+        InsightsProposedRule(appIdentity: "com.apple.TV", appDisplayName: "TV",
+                             processBundleId: "com.apple.TV", processPath: "/System/Applications/TV.app",
+                             domain: "xp.apple.com", remoteIP: nil,
                              connectionCount: 610, otherAppCount: 3, lastSeen: now),
-        InsightsProposedRule(appIdentity: "dev.zed.Zed", appDisplayName: "Zed",
-                             processBundleId: "dev.zed.Zed", processPath: "/Applications/Zed.app",
+        InsightsProposedRule(appIdentity: "com.apple.weather", appDisplayName: "Weather",
+                             processBundleId: "com.apple.weather", processPath: "/System/Applications/Weather.app",
                              domain: nil, remoteIP: "198.51.100.77",
                              connectionCount: 96, otherAppCount: 0, lastSeen: now)
     ]
 
     static let findings: [InsightsBehaviourFinding] = [
-        InsightsBehaviourFinding(appIdentity: "com.hnc.Discord", displayName: "Discord",
-                                 oldVersion: "0.0.312", newVersion: "0.0.318",
-                                 destination: "science.discord.com", firstSeen: now,
+        InsightsBehaviourFinding(appIdentity: "com.apple.MobileSMS", displayName: "Messages",
+                                 oldVersion: "14.0", newVersion: "14.1",
+                                 destination: "metrics.icloud.com", firstSeen: now,
                                  connectionCount: 128, versionKnown: true),
-        InsightsBehaviourFinding(appIdentity: "net.whatsapp.WhatsApp", displayName: "WhatsApp",
+        InsightsBehaviourFinding(appIdentity: "com.apple.Maps", displayName: "Maps",
                                  oldVersion: nil, newVersion: nil,
-                                 destination: "crashlogs.whatsapp.net", firstSeen: now,
+                                 destination: "configuration.ls.apple.com", firstSeen: now,
                                  connectionCount: 44, versionKnown: false)
     ]
 
