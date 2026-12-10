@@ -70,8 +70,19 @@ final class FakeSettings: NetworkDNSSettings {
 
     func services() throws -> [NetworkServiceDNS] { list }
     func currentResolvers() -> [String] { resolvers }
+    /// The change to this service is written, then the commit fails, the
+    /// way an apply that fails after the write leaves it.
+    var applyFailsAfterWrite: String?
     func setManualServers(_ changes: [String: [String]?]) throws {
         if failNextSet { failNextSet = false; throw FakeFailure() }
+        if let id = applyFailsAfterWrite, changes[id] != nil {
+            applyFailsAfterWrite = nil
+            list = list.map { s in
+                s.id == id ? NetworkServiceDNS(id: s.id, name: s.name, manualServers: changes[id]!,
+                                               networkServers: s.networkServers, eligible: s.eligible, enabled: s.enabled) : s
+            }
+            throw FakeFailure()
+        }
         commits += 1
         list = list.map { s in
             guard let change = changes[s.id] else { return s }
@@ -456,6 +467,28 @@ struct Verify {
             sw.watchdogTick()
             checks.expect(backups.stored?.services.filter { $0.id == "wifi" }.count == 1,
                           "a service that comes back is not saved twice")
+        }
+
+        do {
+            // The write goes through but applying it fails: the service
+            // already reads 127.0.0.1, so it must stay saved.
+            let settings = FakeSettings(services())
+            let backups = MemoryBackups()
+            let sw = SystemDNSSwitch(settings: settings, backups: backups, watchdogInterval: 3600,
+                                     probe: { true }, onFallbackChange: { _ in })
+            sw.point()
+            settings.list.append(NetworkServiceDNS(id: "usb", name: "USB LAN 2", manualServers: nil,
+                                                   networkServers: [], eligible: true))
+            settings.list.append(NetworkServiceDNS(id: "tb", name: "Thunderbolt Bridge", manualServers: ["4.4.4.4"],
+                                                   networkServers: [], eligible: true))
+            settings.applyFailsAfterWrite = "usb"
+            sw.watchdogTick()
+            checks.expect(settings.manual("usb") == ["127.0.0.1"] && backups.stored?.services.contains { $0.id == "usb" } == true,
+                          "a change written but not applied keeps the service saved")
+            checks.expect(settings.manual("tb") == ["127.0.0.1"], "a service that fails does not hold back another one")
+            sw.restore(reason: "test")
+            checks.expect(settings.manual("usb") == nil && settings.manual("tb") == ["4.4.4.4"],
+                          "and turning off puts both back")
         }
 
         if checks.failures > 0 {

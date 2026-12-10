@@ -333,38 +333,60 @@ final class SystemDNSSwitch: @unchecked Sendable {
     }
 
     /// Saves and points the services that showed up while the Mac was
-    /// pointed. Called only right after the proxy answered. The saved file
-    /// is written first, so a crash in between still puts them back; a
-    /// change that fails takes them out of it again and the next check
-    /// tries again.
+    /// pointed. Called only right after the proxy answered. Each service is
+    /// saved before it is changed, so a crash in between still puts it back,
+    /// and each is changed on its own, so one that keeps failing does not
+    /// hold back the others. A change that fails takes the service out of
+    /// the saved file again, unless it already reads 127.0.0.1 (written but
+    /// not applied), and the next check tries again.
     private func adoptNewServicesLocked(backup: inout SystemDNSBackup, live: [NetworkServiceDNS]) {
         let added = Self.newServices(live: live, seen: seen, backup: backup)
         // A service that is already saved or already on the proxy needs
         // nothing, but counts as seen from now on.
-        let settled = Set(added.map(\.id))
-        seen.formUnion(live.filter { $0.eligible && !settled.contains($0.id) }.map(\.id))
-        guard !added.isEmpty else { return }
-        var updated = backup
-        updated.services += added.map { .init(id: $0.id, name: $0.name, servers: $0.manualServers) }
-        var changes: [String: [String]?] = [:]
-        for service in added { changes[service.id] = Self.proxyServers }
-        do {
-            try backups.save(updated)
-            do { try settings.setManualServers(changes) } catch {
-                try? backups.save(backup)
-                throw error
+        let pending = Set(added.map(\.id))
+        seen.formUnion(live.filter { $0.eligible && !pending.contains($0.id) }.map(\.id))
+        var failed = false
+        for service in added {
+            var updated = backup
+            updated.services.append(.init(id: service.id, name: service.name, servers: service.manualServers))
+            do { try backups.save(updated) } catch {
+                logAdoptFailureLocked(error)
+                failed = true
+                continue
             }
-        } catch {
-            if !adoptFailureLogged {
-                PSLog.error(PSLog.dns, "system dns: could not point a new network service at the proxy, will try again: \(error: error)")
-                adoptFailureLogged = true
+            do {
+                try settings.setManualServers([service.id: Self.proxyServers])
+            } catch {
+                logAdoptFailureLocked(error)
+                failed = true
+                let now = (try? settings.services())?.first { $0.id == service.id }
+                // Unknown or already on the proxy: keep it saved, so a
+                // restore can still put it back. Restore leaves alone any
+                // service that does not read 127.0.0.1.
+                guard let now, now.manualServers != Self.proxyServers else {
+                    backup = updated
+                    seen.insert(service.id)
+                    continue
+                }
+                if (try? backups.save(backup)) == nil {
+                    // The entry stays saved; restore skips it unless it is
+                    // pointed, so it is harmless and not tried again.
+                    backup = updated
+                    seen.insert(service.id)
+                }
+                continue
             }
-            return
+            backup = updated
+            seen.insert(service.id)
+            PSLog.info(PSLog.dns, "system dns: a new network service now uses the proxy")
         }
-        adoptFailureLogged = false
-        seen.formUnion(settled)
-        backup = updated
-        PSLog.info(PSLog.dns, "system dns: \(public: added.count) new network services now use the proxy")
+        if !failed { adoptFailureLogged = false }
+    }
+
+    private func logAdoptFailureLocked(_ error: Error) {
+        guard !adoptFailureLogged else { return }
+        PSLog.error(PSLog.dns, "system dns: could not point a new network service at the proxy, will try again: \(error: error)")
+        adoptFailureLogged = true
     }
 
     static func isLoopback(_ address: String) -> Bool {
