@@ -36,6 +36,7 @@ import os.log
 
 /// Stand-in for the shared logger that remembers what was logged.
 enum PSLog {
+    static let app = OSLog.disabled
     static let netext = OSLog.disabled
     nonisolated(unsafe) static var errors: [String] = []
     nonisolated(unsafe) static var infos: [String] = []

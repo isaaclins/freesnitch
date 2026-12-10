@@ -21,11 +21,12 @@ trap 'rm -rf "$TMP"' EXIT
 
 fail() { echo "log privacy: FAIL: $*" >&2; exit 1; }
 
-# No direct os_log anywhere but PSLog: it would bypass the private-by-default
-# message type. The app logs error text from macOS too (#617).
-if grep -rn 'os_log(' "$ROOT/Sources" \
+# No direct os_log or NSLog anywhere but PSLog: either would bypass the
+# private-by-default message type. The app logs error text from macOS too
+# (#617), and NSLog writes every value in clear text (#760).
+if grep -rnE '\b(os_log|NSLog)\(' "$ROOT/Sources" \
      | grep -v '^'"$ROOT"'/Sources/Shared/Logger.swift:' ; then
-  fail "os_log is called outside PSLog"
+  fail "os_log or NSLog is called outside PSLog"
 fi
 # Values a reader could identify someone by must never be marked public. The
 # DNS proxy's listener hosts are its own loopback addresses, so only there.
