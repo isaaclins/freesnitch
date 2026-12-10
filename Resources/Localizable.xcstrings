@@ -16231,6 +16231,16 @@
           }
         }
       }
+    },
+    "FreeSnitch set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch назначил себя DNS-сервером этого Mac, но DNS-профиль, VPN или DNS-приложение перехватывают запросы раньше."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

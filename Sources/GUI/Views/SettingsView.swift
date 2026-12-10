@@ -393,7 +393,9 @@ struct SettingsView: View {
             ? String(localized: "the resolver your network or a DNS app provides")
             : systemResolvers.joined(separator: ", ")
         if let systemDNS = state.systemDNS {
-            let advice = systemDNS.enabled
+            let advice = systemDNS.pointed
+                ? String(localized: "FreeSnitch set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first.")
+                : systemDNS.enabled
                 ? String(localized: "Use FreeSnitch for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below.")
                 : String(localized: "To send them through FreeSnitch, turn on Use FreeSnitch for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that.")
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),

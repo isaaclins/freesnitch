@@ -248,7 +248,7 @@ final class SystemDNSSwitch: @unchecked Sendable {
                 return failed("The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS.")
             }
             backup = SystemDNSBackup(
-                services: current.filter { $0.manualServers == Self.proxyServers }
+                services: current.filter { $0.eligible && $0.manualServers == Self.proxyServers }
                     .map { .init(id: $0.id, name: $0.name, servers: nil) },
                 resolvers: [])
         } catch {
