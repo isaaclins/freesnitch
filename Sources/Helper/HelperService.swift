@@ -1337,7 +1337,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         // enforcement on or off.
         enforcement.serialized {
             if enabled {
-                if dns.running { systemDNS.point() }
+                if dns.running {
+                    systemDNS.point()
+                } else if pf.isLoaded {
+                    systemDNS.notPointed(because: "The DNS proxy is not running, so this Mac keeps its own DNS servers.")
+                }
             } else {
                 systemDNS.restore(reason: "the setting was turned off")
             }

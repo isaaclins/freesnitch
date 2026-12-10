@@ -203,6 +203,12 @@ final class SystemDNSSwitch: @unchecked Sendable {
         startWatchdogLocked()
     }
 
+    /// Says why the Mac is not pointed at the proxy although the user asked.
+    func notPointed(because reason: String) {
+        lock.lock(); defer { lock.unlock() }
+        if !pointed { problem = reason }
+    }
+
     /// Puts the saved settings back. Safe to call at any time: with nothing
     /// saved it does nothing.
     func restore(reason: String) {
@@ -233,6 +239,18 @@ final class SystemDNSSwitch: @unchecked Sendable {
                 return true
             }
             backup = saved
+        } catch let error as DecodingError {
+            // A damaged file would make every later try fail the same way. The
+            // services still pointing at the proxy get the servers their
+            // network supplies instead, which always works, and the file goes.
+            PSLog.error(PSLog.dns, "system dns: the saved settings are damaged, giving pointed services their network's servers: \(error: error)")
+            guard let current = try? settings.services() else {
+                return failed("The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS.")
+            }
+            backup = SystemDNSBackup(
+                services: current.filter { $0.manualServers == Self.proxyServers }
+                    .map { .init(id: $0.id, name: $0.name, servers: nil) },
+                resolvers: [])
         } catch {
             PSLog.error(PSLog.dns, "system dns: the saved settings could not be read: \(error: error)")
             return failed("The DNS settings FreeSnitch saved could not be read. Check System Settings > Network > Details > DNS.")

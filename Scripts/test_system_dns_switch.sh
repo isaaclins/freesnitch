@@ -284,6 +284,23 @@ struct Verify {
                           "pointing afterwards saves the user's real servers, not 127.0.0.1")
         }
 
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = SystemDNSBackupFile(path: dir.appendingPathComponent("backup.json").path)
+            try Data("not json".utf8).write(to: URL(fileURLWithPath: file.path))
+            let settings = FakeSettings(services())
+            settings.setByUser("wifi", ["127.0.0.1"])
+            let sw = SystemDNSSwitch(settings: settings, backups: file, watchdogInterval: 3600,
+                                     probe: { true }, onFallbackChange: { _ in })
+            sw.restore(reason: "the helper started")
+            checks.expect(settings.manual("wifi") == nil && settings.manual("eth") == ["9.9.9.9"]
+                          && !FileManager.default.fileExists(atPath: file.path) && sw.state.problem == nil,
+                          "a damaged saved file gives pointed services their network's servers and goes away")
+            sw.point()
+            checks.expect(sw.state.pointed, "and the switch works again afterwards")
+        }
+
         print("6. a failed change while pointing")
         do {
             let settings = FakeSettings(services())
