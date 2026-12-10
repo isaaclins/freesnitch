@@ -4,6 +4,47 @@ import Darwin
 
 private let insightsSQLiteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+/// Orders version names so that runs of digits compare as numbers: 9.0
+/// before 10.0, 1.9.2 before 1.10.0 (#778). Other text compares byte by byte,
+/// and names that only differ in leading zeros fall back to their bytes, so
+/// the order is total and the same on every read.
+func insightsCompareVersionNames(_ lhs: UnsafeBufferPointer<UInt8>, _ rhs: UnsafeBufferPointer<UInt8>) -> Int32 {
+    func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
+    var i = 0
+    var j = 0
+    while i < lhs.count, j < rhs.count {
+        if isDigit(lhs[i]), isDigit(rhs[j]) {
+            var iEnd = i
+            while iEnd < lhs.count, isDigit(lhs[iEnd]) { iEnd += 1 }
+            var jEnd = j
+            while jEnd < rhs.count, isDigit(rhs[jEnd]) { jEnd += 1 }
+            var iStart = i
+            while iStart < iEnd - 1, lhs[iStart] == 0x30 { iStart += 1 }
+            var jStart = j
+            while jStart < jEnd - 1, rhs[jStart] == 0x30 { jStart += 1 }
+            let iLength = iEnd - iStart
+            let jLength = jEnd - jStart
+            if iLength != jLength { return iLength < jLength ? -1 : 1 }
+            for offset in 0..<iLength where lhs[iStart + offset] != rhs[jStart + offset] {
+                return lhs[iStart + offset] < rhs[jStart + offset] ? -1 : 1
+            }
+            i = iEnd
+            j = jEnd
+        } else {
+            if lhs[i] != rhs[j] { return lhs[i] < rhs[j] ? -1 : 1 }
+            i += 1
+            j += 1
+        }
+    }
+    if i < lhs.count || j < rhs.count { return i < lhs.count ? 1 : -1 }
+    // Equal as numbers ("1.01" and "1.1"): the bytes still tell them apart.
+    let common = min(lhs.count, rhs.count)
+    for index in 0..<common where lhs[index] != rhs[index] {
+        return lhs[index] < rhs[index] ? -1 : 1
+    }
+    return lhs.count == rhs.count ? 0 : (lhs.count < rhs.count ? -1 : 1)
+}
+
 /// Root-owned evidence storage. Evidence is separate from RuleStore and is not
 /// placed in the user's app-group state.
 final class InsightsStore: @unchecked Sendable {
@@ -131,8 +172,11 @@ final class InsightsStore: @unchecked Sendable {
             for observation in observations { try observation.validate() }
             try writeWithinBudgetLocked {
                 for observation in observations {
-                    try self.insertLocked(observation)
-                    try self.rollupLocked(observation)
+                    // A flow ID already on record (sent twice) adds no
+                    // second connection to its day's totals (#793).
+                    if try self.insertLocked(observation) {
+                        try self.rollupLocked(observation)
+                    }
                     try self.recordSigningTeamLocked(observation)
                 }
             }
@@ -557,7 +601,25 @@ final class InsightsStore: @unchecked Sendable {
         }
         db = handle
         do {
+            guard sqlite3_create_function_v2(handle, "freesnitch_rollup_destination", 2,
+                                             SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil,
+                                             Self.rollupDestinationFunction, nil, nil, nil) == SQLITE_OK else {
+                throw storeError("cannot register the rollup destination function")
+            }
+            guard sqlite3_create_function_v2(handle, "freesnitch_is_address", 1,
+                                             SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil,
+                                             Self.isAddressFunction, nil, nil, nil) == SQLITE_OK else {
+                throw storeError("cannot register the address test function")
+            }
             if !existingFiles.contains(path) { try secureNewPath(path, mode: 0o600) }
+            let collation = sqlite3_create_collation_v2(handle, "FS_VERSION", SQLITE_UTF8, nil, { _, lhsCount, lhs, rhsCount, rhs in
+                let left = UnsafeBufferPointer(start: lhs?.assumingMemoryBound(to: UInt8.self), count: Int(lhsCount))
+                let right = UnsafeBufferPointer(start: rhs?.assumingMemoryBound(to: UInt8.self), count: Int(rhsCount))
+                return insightsCompareVersionNames(left, right)
+            }, nil)
+            guard collation == SQLITE_OK else {
+                throw storeError("could not register the version order (sqlite code \(collation))")
+            }
             try execLocked("PRAGMA journal_mode=WAL;")
             try execLocked("PRAGMA synchronous=NORMAL;")
             try execLocked("""
@@ -652,7 +714,9 @@ final class InsightsStore: @unchecked Sendable {
         }
     }
 
-    private func insertLocked(_ observation: FlowObservation) throws {
+    /// Whether the flow was new: `INSERT OR IGNORE` adds no row for a flow ID
+    /// that is already on record.
+    private func insertLocked(_ observation: FlowObservation) throws -> Bool {
         try executeLocked("""
             INSERT OR IGNORE INTO flow_observations(
                 id,observed_at,pid,process_bundle_id,process_path,process_name,process_version,
@@ -675,6 +739,7 @@ final class InsightsStore: @unchecked Sendable {
                 try self.bindOptionalInt64(statement, index: 14, value: observation.bytesOut)
                 try self.bindOptionalText(statement, index: 15, value: observation.decision?.rawValue)
             }
+        return sqlite3_changes(db) > 0
     }
 
     private func upsertDNSMappingLocked(_ mapping: DNSMapping) throws {
@@ -701,9 +766,35 @@ final class InsightsStore: @unchecked Sendable {
                            port: Int) -> (app: String, destination: String)? {
         guard port != 53 else { return nil }
         let app = bundleId?.isEmpty == false ? bundleId! : path
-        let destination = PFHostValidator.kind(for: host) == .hostname ? host : ip
+        let destination = Self.rollupDestination(host: host, ip: ip)
         guard !app.isEmpty, !destination.isEmpty else { return nil }
         return (app, destination)
+    }
+
+    /// The destination a flow is rolled up under: the name when it was a
+    /// valid one, otherwise the address. Also registered with SQLite as
+    /// `freesnitch_rollup_destination(host, ip)`, so a read can tell which
+    /// rollup a raw event went into (#752).
+    static func rollupDestination(host: String, ip: String) -> String {
+        PFHostValidator.kind(for: host) == .hostname ? host : ip
+    }
+
+    private static let rollupDestinationFunction: @convention(c) (OpaquePointer?, Int32, UnsafeMutablePointer<OpaquePointer?>?) -> Void = { context, count, values in
+        guard count == 2, let values else { sqlite3_result_null(context); return }
+        let host = sqlite3_value_text(values[0]).map { String(cString: $0) } ?? ""
+        let ip = sqlite3_value_text(values[1]).map { String(cString: $0) } ?? ""
+        sqlite3_result_text(context, InsightsStore.rollupDestination(host: host, ip: ip), -1,
+                            unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+
+    /// `freesnitch_is_address(key)`: 1 when a rollup key is an address
+    /// rather than a name, by the same test the rollup used. No Name filters
+    /// the daily totals with it before the page is cut, so names ranked above
+    /// the addresses can't leave a page short or empty (#784).
+    private static let isAddressFunction: @convention(c) (OpaquePointer?, Int32, UnsafeMutablePointer<OpaquePointer?>?) -> Void = { context, count, values in
+        guard count == 1, let values else { sqlite3_result_null(context); return }
+        let key = sqlite3_value_text(values[0]).map { String(cString: $0) } ?? ""
+        sqlite3_result_int(context, PFHostValidator.kind(for: key) == .ip ? 1 : 0)
     }
 
     private struct RecordedFlow {
@@ -1035,6 +1126,82 @@ extension InsightsStore {
     private static let destinationSQL =
         "CASE WHEN remote_port <> 53 AND remote_host <> '' AND remote_host <> remote_ip THEN remote_host ELSE remote_ip END"
 
+    /// The raw events recorded after the first page's history line (`?3`)
+    /// whose day falls in the range (`?1` to `?2`), keyed the way
+    /// `rollupLocked` rolled each one up. Lookups were never rolled up, so
+    /// they are left out here too.
+    private static let lateFlowsSQL = """
+        SELECT \(appIdentitySQL) AS app,
+               freesnitch_rollup_destination(remote_host, remote_ip) AS destination,
+               process_version AS version,
+               strftime('%Y-%m-%d', observed_at, 'unixepoch') AS day,
+               COALESCE(bytes_in,0) AS bytes_in, COALESCE(bytes_out,0) AS bytes_out, decision, observed_at
+        FROM flow_observations
+        WHERE flow_observations.rowid > ?3 AND remote_port <> 53
+        """
+
+    /// The daily rollups of the range as the list's first page read them.
+    /// Every flow is counted into its day's rollup as it is recorded, and
+    /// today's (or a late batch's) totals keep growing while a list is paged.
+    /// So whatever was recorded after the first page's history line is taken
+    /// back out, and the pages after it rank and count the rows exactly as the
+    /// first one did, instead of a row that grew moving into the rows already
+    /// loaded and being skipped (#752). A pair recorded only after the line is
+    /// left out until the list is reloaded. The first page reads up to the
+    /// last row there is, so nothing is taken out of it.
+    /// Binds `?1`/`?2` (the days) and `?3` (the line): `bindDayRange`.
+    private static let pinnedDailyRollupsSQL = """
+        (SELECT r.app_identity AS app_identity, r.destination_key AS destination_key, r.utc_day AS utc_day,
+                r.connection_count - COALESCE(l.connections,0) AS connection_count,
+                MAX(r.bytes_in - COALESCE(l.bytes_in,0), 0) AS bytes_in,
+                MAX(r.bytes_out - COALESCE(l.bytes_out,0), 0) AS bytes_out,
+                MAX(r.allowed_count - COALESCE(l.allowed,0), 0) AS allowed_count,
+                MAX(r.blocked_count - COALESCE(l.blocked,0), 0) AS blocked_count,
+                MAX(r.unfiltered_count - COALESCE(l.unfiltered,0), 0) AS unfiltered_count
+         FROM daily_rollups AS r
+         LEFT JOIN (SELECT app, destination, day, COUNT(*) AS connections,
+                           SUM(bytes_in) AS bytes_in, SUM(bytes_out) AS bytes_out,
+                           SUM(decision = 'allowed') AS allowed, SUM(decision = 'blocked') AS blocked,
+                           SUM(decision = 'unfiltered') AS unfiltered
+                    FROM (\(lateFlowsSQL))
+                    WHERE day >= ?1 AND day <= ?2
+                    GROUP BY app, destination, day) AS l
+           ON l.app = r.app_identity AND l.destination = r.destination_key AND l.day = r.utc_day
+         WHERE r.utc_day >= ?1 AND r.utc_day <= ?2
+           AND r.connection_count - COALESCE(l.connections,0) > 0) AS daily_rollups
+        """
+
+    /// The same for the per-version rollups behind New Since Update (#752).
+    /// That list also orders rows by the time each was first seen, and a late
+    /// flow carrying an earlier time lowers it. Where a late flow is what set
+    /// it, the time is read back from the events the first page could see,
+    /// within that one day; if those were trimmed meanwhile, the stored time
+    /// is kept.
+    private static let pinnedVersionedRollupsSQL = """
+        (SELECT r.app_identity AS app_identity, r.app_version AS app_version,
+                r.destination_key AS destination_key, r.utc_day AS utc_day,
+                r.connection_count - COALESCE(l.connections,0) AS connection_count,
+                CASE WHEN r.first_seen IS NOT NULL AND l.first_seen IS NOT NULL AND l.first_seen <= r.first_seen
+                     THEN COALESCE((SELECT MIN(f.observed_at) FROM flow_observations AS f
+                                    WHERE f.observed_at >= CAST(strftime('%s', r.utc_day) AS REAL)
+                                      AND f.observed_at < CAST(strftime('%s', r.utc_day) AS REAL) + 86400
+                                      AND f.rowid <= ?3 AND f.remote_port <> 53
+                                      AND f.process_version = r.app_version
+                                      AND COALESCE(NULLIF(f.process_bundle_id,''), f.process_path) = r.app_identity
+                                      AND freesnitch_rollup_destination(f.remote_host, f.remote_ip) = r.destination_key),
+                                   r.first_seen)
+                     ELSE r.first_seen END AS first_seen
+         FROM versioned_rollups AS r
+         LEFT JOIN (SELECT app, version, destination, day, COUNT(*) AS connections, MIN(observed_at) AS first_seen
+                    FROM (\(lateFlowsSQL))
+                    WHERE version IS NOT NULL AND day >= ?1 AND day <= ?2
+                    GROUP BY app, version, destination, day) AS l
+           ON l.app = r.app_identity AND l.version = r.app_version
+              AND l.destination = r.destination_key AND l.day = r.utc_day
+         WHERE r.utc_day >= ?1 AND r.utc_day <= ?2
+           AND r.connection_count - COALESCE(l.connections,0) > 0) AS versioned_rollups
+        """
+
     func report(for request: InsightsQuery, now: Date = Date()) throws -> InsightsReport {
         try request.validate(now: now)
         return try onQueue {
@@ -1173,17 +1340,16 @@ extension InsightsStore {
                 SELECT app_identity, COUNT(DISTINCT destination_key), SUM(connection_count),
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(utc_day),
                        \(Self.rollupDecisionSQL)
-                FROM daily_rollups
-                WHERE utc_day >= ? AND utc_day <= ?
-                  \(destination == nil ? "" : "AND destination_key = ?")
+                FROM \(Self.pinnedDailyRollupsSQL)
+                \(destination == nil ? "" : "WHERE destination_key = ?")
                 GROUP BY app_identity
                 ORDER BY SUM(connection_count) DESC, app_identity ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                if let destination { try self.bindText(statement, index: 3, value: destination) }
-                try self.bindPage(statement, query: query, firstIndex: destination == nil ? 3 : 4)
+                if let destination { try self.bindText(statement, index: 4, value: destination) }
+                try self.bindPage(statement, query: query, firstIndex: destination == nil ? 4 : 5)
             }) { statement in
                 guard let identity = self.columnText(statement, index: 0), !identity.isEmpty else { return }
                 rows.append(InsightsAppSummary(
@@ -1244,16 +1410,16 @@ extension InsightsStore {
                 SELECT destination_key, SUM(connection_count),
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(utc_day),
                        \(Self.rollupDecisionSQL)
-                FROM daily_rollups
-                WHERE utc_day >= ? AND utc_day <= ? AND app_identity = ?
+                FROM \(Self.pinnedDailyRollupsSQL)
+                WHERE app_identity = ?
                 GROUP BY destination_key
                 ORDER BY SUM(connection_count) DESC, destination_key ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindText(statement, index: 3, value: app)
-                try self.bindPage(statement, query: query, firstIndex: 4)
+                try self.bindText(statement, index: 4, value: app)
+                try self.bindPage(statement, query: query, firstIndex: 5)
             }) { statement in
                 guard let key = self.columnText(statement, index: 0), !key.isEmpty else { return }
                 raw.append((key,
@@ -1309,14 +1475,13 @@ extension InsightsStore {
         case .dailyRollups:
             let sql = """
                 SELECT COUNT(DISTINCT app_identity)
-                FROM daily_rollups
-                WHERE utc_day >= ? AND utc_day <= ?
-                  AND destination_key = ? AND app_identity <> ?;
+                FROM \(Self.pinnedDailyRollupsSQL)
+                WHERE destination_key = ? AND app_identity <> ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindText(statement, index: 3, value: destination)
-                try self.bindText(statement, index: 4, value: app)
+                try self.bindText(statement, index: 4, value: destination)
+                try self.bindText(statement, index: 5, value: app)
             }) { statement in
                 count = Int(self.columnInt64(statement, index: 0))
             }
@@ -1372,23 +1537,22 @@ extension InsightsStore {
             let sql = """
                 SELECT destination_key, SUM(connection_count), COUNT(DISTINCT app_identity),
                        COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0), MAX(utc_day)
-                FROM daily_rollups
-                WHERE utc_day >= ? AND utc_day <= ?
-                  AND NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
+                FROM \(Self.pinnedDailyRollupsSQL)
+                WHERE NOT EXISTS (SELECT 1 FROM dns_mappings WHERE dns_mappings.ip = daily_rollups.destination_key
                                   AND dns_mappings.rowid <= ?)
                 GROUP BY destination_key
+                HAVING freesnitch_is_address(destination_key)
                 ORDER BY SUM(connection_count) DESC, destination_key ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindInt64(statement, index: 3, value: query.namesRecordedThrough ?? Int64.max)
-                try self.bindPage(statement, query: query, firstIndex: 4)
+                try self.bindInt64(statement, index: 4, value: query.namesRecordedThrough ?? Int64.max)
+                try self.bindPage(statement, query: query, firstIndex: 5)
             }) { statement in
-                // A rollup key is a hostname when one was known, and SQLite
-                // cannot tell the two apart, so the address test happens here.
-                guard let key = self.columnText(statement, index: 0),
-                      PFHostValidator.kind(for: key) == .ip else { return }
+                // A rollup key is a name when one was known; the HAVING above
+                // keeps only addresses, so the page is cut after them (#784).
+                guard let key = self.columnText(statement, index: 0), !key.isEmpty else { return }
                 rows.append(InsightsUnresolvedDestination(
                     remoteIP: key,
                     connectionCount: Int(self.columnInt64(statement, index: 1)),
@@ -1456,15 +1620,14 @@ extension InsightsStore {
         case .dailyRollups:
             let sql = """
                 SELECT app_identity, destination_key, SUM(connection_count), MAX(utc_day)
-                FROM daily_rollups
-                WHERE utc_day >= ? AND utc_day <= ?
+                FROM \(Self.pinnedDailyRollupsSQL)
                 GROUP BY app_identity, destination_key
                 ORDER BY SUM(connection_count) DESC, app_identity ASC, destination_key ASC
                 LIMIT ? OFFSET ?;
                 """
             try queryLocked(sql, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindPage(statement, query: query, firstIndex: 3)
+                try self.bindPage(statement, query: query, firstIndex: 4)
             }) { statement in
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
                       let key = self.columnText(statement, index: 1), !key.isEmpty else { return }
@@ -1729,12 +1892,12 @@ extension InsightsStore {
             // since only the older version can have such rows. Rows that tie
             // there come in the order their versions first appeared: by first
             // day, then by the first time seen on that day, and the version
-            // name is the last, stable tie-break.
+            // name is the last, stable tie-break, with numbers in it compared
+            // as numbers so 9.0 comes before 10.0 (#778).
             let rollupSQL = """
                 WITH ranged AS (
                     SELECT app_identity, app_version, destination_key, utc_day, connection_count, first_seen
-                    FROM versioned_rollups
-                    WHERE utc_day >= ? AND utc_day <= ?
+                    FROM \(Self.pinnedVersionedRollupsSQL)
                 ), version_days AS (
                     SELECT app_identity, app_version, MIN(utc_day) AS first_day
                     FROM ranged
@@ -1742,7 +1905,7 @@ extension InsightsStore {
                 ), version_order AS (
                     SELECT d.app_identity, d.app_version, d.first_day,
                            (SELECT CASE WHEN COUNT(*) > COUNT(v.first_seen) THEN NULL ELSE MIN(v.first_seen) END
-                            FROM versioned_rollups v
+                            FROM ranged v
                             WHERE v.app_identity = d.app_identity AND v.app_version = d.app_version
                               AND v.utc_day = d.first_day) AS first_seen
                     FROM version_days d
@@ -1753,12 +1916,12 @@ extension InsightsStore {
                 JOIN version_order o ON o.app_identity = r.app_identity AND o.app_version = r.app_version
                 GROUP BY r.app_identity, r.app_version, r.destination_key
                 ORDER BY r.app_identity ASC, MIN(r.utc_day) ASC, row_seen ASC, o.first_day ASC, o.first_seen ASC,
-                         r.app_version ASC, r.destination_key ASC
+                         r.app_version COLLATE FS_VERSION ASC, r.destination_key ASC
                 LIMIT ?;
                 """
             try queryLockedWhile(rollupSQL, bind: { statement in
                 try self.bindDayRange(statement, query: query)
-                try self.bindInt(statement, index: 3, value: scanLimit)
+                try self.bindInt(statement, index: 4, value: scanLimit)
             }, whileRow: { statement in
                 guard admit() else { return false }
                 guard let app = self.columnText(statement, index: 0), !app.isEmpty,
@@ -1843,9 +2006,12 @@ extension InsightsStore {
         try bindInt64(statement, index: 3, value: query.recordedThrough ?? Int64.max)
     }
 
+    /// The days and, as the third parameter, the last row the list's first
+    /// page could see, which the pinned rollups read as `?3` (#752).
     private func bindDayRange(_ statement: OpaquePointer?, query: InsightsQuery) throws {
         try bindText(statement, index: 1, value: utcDay(for: query.since))
         try bindText(statement, index: 2, value: utcDay(for: query.until))
+        try bindInt64(statement, index: 3, value: query.recordedThrough ?? Int64.max)
     }
 
     /// One row over the page size proves there is a next page without ever
