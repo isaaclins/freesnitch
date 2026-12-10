@@ -179,7 +179,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private let profiles: ProfileCommandService
     private let profileCoordinator: ProfileCoordinator
     private let profileQueue = DispatchQueue(label: "io.isaaclins.freesnitch.profiles", qos: .userInitiated)
-    private let dns = DNSProxy()
+    private let dns: DNSProxy
+    /// "Use FreeSnitch for this Mac's DNS" (#160).
+    private let systemDNS: SystemDNSSwitch
+    private let systemDNSSettingKey = "system_dns"
+    private var systemDNSWanted: Bool { store.getSetting(systemDNSSettingKey) == "on" }
     private let netmon = NetMonitor()
     private let recentNames = RecentHostNames()
     private let blocklists: BlocklistManager
@@ -237,6 +241,13 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private var fruitlessSightings = Set<RuleSigningTeam.Sighting>()
 
     init(listener: NSXPCListener) throws {
+        let proxy = DNSProxy()
+        self.dns = proxy
+        self.systemDNS = SystemDNSSwitch(
+            settings: SystemNetworkDNSSettings(),
+            backups: SystemDNSBackupFile(),
+            probe: { SystemDNSProbe.answers(name: DNSProxy.probeName, port: proxy.port) },
+            onFallbackChange: { servers in proxy.systemFallback = servers })
         let dbDir = "/Library/Application Support/FreeSnitch"
         let dbPath = (dbDir as NSString).appendingPathComponent("freesnitch.sqlite")
         // Root only: the store holds every rule and the connection history.
@@ -416,6 +427,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     func start() {
         // Before any client can turn enforcement on (issue #189).
         do { try pf.clearLeftoverAnchor() } catch { recordPFError(error) }
+        // main.swift already put a crash's DNS settings back before this
+        // service could fail to start. Should that have failed, this switch
+        // tries again, keeps trying, and shows why on the DNS tab (#160).
+        systemDNS.restore(reason: "the helper started")
         listener.resume()
         netmon.start()
         startInsightsMaintenance()
@@ -886,7 +901,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             pfctlLeftover: pfState.onlyLeftover ? true : nil,
             pfAnchorAttached: pf.isAnchorAttached,
             answersRefreshOutcome: true,
-            dnsQueries: dnsStats.queries
+            dnsQueries: dnsStats.queries,
+            systemDNS: systemDNSStatus
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1133,6 +1149,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             uninstallPF: { [pf] in try pf.uninstall() },
             startDNS: { [dns] in try dns.start(port: AppConstants.dnsProxyPort) },
             stopDNS: { [dns] in dns.stop() },
+            pointSystemDNS: { [weak self] in
+                guard let self, self.systemDNSWanted else { return }
+                self.systemDNS.point()
+            },
+            restoreSystemDNS: { [systemDNS] in systemDNS.restore(reason: "enforcement turned off") },
             pfSucceeded: { [weak self] in self?.clearPFError() },
             pfFailed: { [weak self] error in self?.recordPFError(error) })
     }
@@ -1302,6 +1323,42 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         } catch {
             reply(Data(), "The blocklist query could not be answered: \(error.localizedDescription)")
         }
+    }
+
+    func setSystemDNSEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void) {
+        PSLog.error(PSLog.helper, "AUDIT: system dns \(public: enabled ? "on" : "off") requested")
+        do {
+            try store.setSetting(systemDNSSettingKey, enabled ? "on" : "off")
+        } catch {
+            reply(false, "The setting could not be saved: \(error.localizedDescription)")
+            return
+        }
+        // Under the enforcement lock, so it cannot interleave with turning
+        // enforcement on or off.
+        enforcement.serialized {
+            if enabled {
+                if dns.running {
+                    systemDNS.point()
+                } else if pf.isLoaded {
+                    systemDNS.notPointed(because: "The DNS proxy is not running, so this Mac keeps its own DNS servers.")
+                }
+            } else {
+                systemDNS.restore(reason: "the setting was turned off")
+            }
+        }
+        reply(true, nil)
+    }
+
+    /// Puts the Mac's own DNS settings back. The helper calls it when launchd
+    /// stops it (#160).
+    func restoreSystemDNSBeforeExit() {
+        enforcement.serialized { systemDNS.restore(reason: "the helper is stopping") }
+    }
+
+    private var systemDNSStatus: SystemDNSStatus {
+        let state = systemDNS.state
+        return SystemDNSStatus(enabled: systemDNSWanted, pointed: state.pointed,
+                               skipped: state.skipped, problem: state.problem)
     }
 
     func getDoHUpstream(reply: @escaping (String) -> Void) {

@@ -13,6 +13,13 @@ AppBundleIdentity.captureRunningIdentity()
 
 PSLog.info(PSLog.helper, "FreeSnitchHelper starting running=\(public: HelperService.runningVersion) installed=\(public: HelperService.installedVersion) pid=\(public: getpid())")
 
+// DNS settings an earlier run left pointing at the proxy (a crash, a kill) go
+// back before anything else, so a start that fails below, such as a database
+// that cannot be opened, cannot leave the Mac with no DNS (#160). Enforcement
+// is off at every start, so nothing answers on 127.0.0.1 yet.
+SystemDNSSwitch(settings: SystemNetworkDNSSettings(), backups: SystemDNSBackupFile(),
+                probe: { false }, onFallbackChange: { _ in }).restore(reason: "the helper started")
+
 let listener = NSXPCListener(machServiceName: AppConstants.xpcMachServiceName)
 
 // `service` MUST outlive this scope. NSXPCListener holds its delegate weakly,
@@ -34,5 +41,16 @@ service.start()
 // a pf anchor and a DNS proxy for an app that no longer exists. It stands down;
 // it never unregisters itself and never deletes the policy database.
 HelperBundleWatchdog.shared.startWatching(service: service)
+
+// launchd stops the helper with SIGTERM (shutdown, logout of the daemon,
+// uninstall). The proxy dies with it, so the Mac's own DNS settings go back
+// first when FreeSnitch had pointed them at the proxy (#160).
+signal(SIGTERM, SIG_IGN)
+let terminationSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+terminationSource.setEventHandler {
+    service.restoreSystemDNSBeforeExit()
+    exit(0)
+}
+terminationSource.resume()
 
 dispatchMain()

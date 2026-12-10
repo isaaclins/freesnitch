@@ -221,6 +221,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             state.monitorSourceFailures = DemoMode.monitorSourceFailures
             state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
             state.dnsProxyLostListeners = DemoMode.dnsListenerLost
+            state.systemDNS = DemoMode.systemDNS
+            if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] != nil {
+                state.showDemoEnforcement()
+                state.dnsProxyEnabled = true
+            }
             if DemoMode.showsVPN {
                 // The DNS pane only reaches its VPN answer with the proxy up.
                 state.showDemoEnforcement()

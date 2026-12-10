@@ -287,6 +287,27 @@ final class DNSProxy: @unchecked Sendable {
     func applyPolicy(mode newMode: AppMode, rules newRules: [Rule]) {
         updatePolicy { $0.replacing(mode: newMode, rules: newRules) }
     }
+    /// The name the system DNS watchdog asks for (#160). `.invalid` is
+    /// reserved and never resolves anywhere, and the proxy answers it itself.
+    static let probeName = "freesnitch-probe.invalid"
+
+    /// Set while this Mac's network DNS points at the proxy (#160): the plain
+    /// DNS servers the proxy may ask when DoH cannot answer. nil otherwise.
+    /// Every app's lookups then arrive here through the system resolver, with
+    /// no process attached, so the default mode is not applied to them: a
+    /// Silent Deny would refuse every name and Alert would ask about each one.
+    /// Rules that name a host and the blocklists still apply, and the network
+    /// extension applies the default mode per app.
+    /// The port plain DNS fallback asks on. Only the harness changes it, so
+    /// it can answer with a fake server instead of a real one on port 53.
+    var plainDNSPort: UInt16 = 53
+    private let systemLock = NSLock()
+    private var storedSystemFallback: [String]?
+    var systemFallback: [String]? {
+        get { systemLock.lock(); defer { systemLock.unlock() }; return storedSystemFallback }
+        set { systemLock.lock(); storedSystemFallback = newValue; systemLock.unlock() }
+    }
+
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
@@ -503,16 +524,24 @@ final class DNSProxy: @unchecked Sendable {
 
     // MARK: - DNS processing
     private func process(payload: Data, isTCP: Bool, reply: @escaping (Data?) -> Void) {
+        let question = DNSWire.firstQuestion(payload)
+        // The watchdog's own question is answered here and not counted, or
+        // the DNS tab would see lookups arriving that no app made (#437).
+        if let question, question.name.lowercased() == Self.probeName {
+            reply(DNSWire.nxResponse(for: payload)); return
+        }
         stats.incrQueries()
-        guard let q = DNSWire.firstQuestion(payload) else {
+        guard let q = question else {
             reply(nil); return
         }
         let domain = q.name.lowercased()
+        let fallback = systemFallback
         // One snapshot decides this query from here on, including the resolver
         // it is eventually forwarded to. A policy change that lands mid query
         // applies to the next query, never to half of this one.
         let policy = policySnapshot()
-        let action = policy.verdict(forName: domain, matcher: matcher)
+        let judged = fallback == nil ? policy : policy.replacingMode(.silentAllow)
+        let action = judged.verdict(forName: domain, matcher: matcher)
 
         if action == .deny {
             stats.incrBlocked()
@@ -539,7 +568,7 @@ final class DNSProxy: @unchecked Sendable {
                     if let resp = DNSWire.nxResponse(for: payload) { reply(resp) } else { reply(nil) }
                     return
                 }
-                self.forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply)
+                self.forward(payload: payload, domain: domain, policy: policy, fallback: fallback, reply: reply)
             }
             let isAnswered: () -> Bool = {
                 answerLock.lock(); defer { answerLock.unlock() }
@@ -561,16 +590,97 @@ final class DNSProxy: @unchecked Sendable {
             return
         }
 
-        forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply)
+        forward(payload: payload, domain: domain, policy: policy, fallback: fallback, reply: reply)
     }
 
-    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, reply: @escaping (Data?) -> Void) {
+    /// Sends an allowed lookup on. While the Mac's DNS points at the proxy,
+    /// the DoH server's own name goes to plain DNS (looking it up over DoH
+    /// would need that same answer first), and so does any lookup DoH cannot
+    /// answer: a hotel or café network that blocks DoH until you sign in
+    /// must still be able to show its sign-in page (#160).
+    private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: [String]?,
+                         reply: @escaping (Data?) -> Void) {
+        guard let fallback, !fallback.isEmpty else {
+            forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
+        }
+        if Self.isUpstreamHost(domain, dohURL: policy.dohURL) {
+            forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply); return
+        }
+        forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply) { [weak self] in
+            self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply)
+        }
+    }
+
+    static func isUpstreamHost(_ domain: String, dohURL: String) -> Bool {
+        guard let host = URL(string: dohURL)?.host?.lowercased() else { return false }
+        return domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host
+    }
+
+    /// Hands an answer to the client unless it leads to a refused name.
+    private func deliver(_ answer: Data, payload: Data, domain: String, policy: DNSPolicy,
+                         reply: @escaping (Data?) -> Void) {
+        // The name was allowed, but the answer may lead to a name that is
+        // not, by a CNAME (#283) or an HTTPS or SVCB target (#549). The same
+        // policy snapshot judges it.
+        if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
+            stats.incrBlocked()
+            onBlock?(domain, "via \(target)")
+            reply(DNSWire.nxResponse(for: payload))
+            return
+        }
+        stats.incrAllowed()
+        if let ips = DNSWire.extractAnswers(answer) {
+            onResolve?(domain, ips)
+        }
+        reply(answer)
+    }
+
+    /// Plain DNS over UDP to each server in turn until one gives a reply to
+    /// the same question. SERVFAIL when none does.
+    private func forwardPlain(payload: Data, domain: String, policy: DNSPolicy, servers: [String],
+                              reply: @escaping (Data?) -> Void) {
+        guard let server = servers.first else {
+            stats.incrAllowed()
+            PSLog.error(PSLog.dns, "plain dns fallback failed: no server answered")
+            reply(DNSWire.servFailResponse(for: payload)); return
+        }
+        let rest = Array(servers.dropFirst())
+        let conn = NWConnection(host: NWEndpoint.Host(server),
+                                port: NWEndpoint.Port(rawValue: plainDNSPort) ?? 53, using: .udp)
+        let lock = NSLock()
+        var settled = false
+        let settle: (Data?) -> Void = { [weak self] answer in
+            lock.lock()
+            if settled { lock.unlock(); return }
+            settled = true
+            lock.unlock()
+            conn.cancel()
+            guard let self else { reply(nil); return }
+            if let answer, let valid = DNSWire.validatedResponse(answer, for: payload) {
+                self.deliver(valid, payload: payload, domain: domain, policy: policy, reply: reply)
+            } else {
+                self.forwardPlain(payload: payload, domain: domain, policy: policy, servers: rest, reply: reply)
+            }
+        }
+        conn.stateUpdateHandler = { state in
+            if case .failed = state { settle(nil) }
+        }
+        conn.start(queue: upstreamQueue)
+        conn.send(content: payload, completion: .contentProcessed { error in
+            if error != nil { settle(nil) }
+        })
+        conn.receiveMessage { data, _, _, _ in settle(data) }
+        upstreamQueue.asyncAfter(deadline: .now() + 2) { settle(nil) }
+    }
+
+    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, reply: @escaping (Data?) -> Void,
+                            onFailure: (() -> Void)? = nil) {
         guard let url = URL(string: policy.dohURL) else {
+            if let onFailure { onFailure(); return }
             stats.incrAllowed()
             PSLog.error(PSLog.dns, "doh upstream failed: the resolver address does not parse")
             reply(DNSWire.servFailResponse(for: payload)); return
         }
-        let matcher = self.matcher
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = "POST"
         req.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
@@ -582,20 +692,10 @@ final class DNSProxy: @unchecked Sendable {
         BoundedDoH.shared.send(req) { data, response, error in
             switch Self.upstreamAnswer(data: data, response: response, error: error, query: payload) {
             case .answer(let answer):
-                // The name was allowed, but the answer may lead to a name
-                // that is not, by a CNAME (#283) or an HTTPS or SVCB target
-                // (#549). The same policy snapshot judges it.
-                if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
-                    self.stats.incrBlocked()
-                    self.onBlock?(domain, "via \(target)")
-                    reply(DNSWire.nxResponse(for: payload))
-                    return
-                }
-                self.stats.incrAllowed()
-                if let ips = DNSWire.extractAnswers(answer) {
-                    self.onResolve?(domain, ips)
-                }
-                reply(answer)
+                self.deliver(answer, payload: payload, domain: domain, policy: policy, reply: reply)
+            case .failed(let reason) where onFailure != nil:
+                PSLog.error(PSLog.dns, "doh upstream failed, asking the network's dns instead: \(reason)")
+                onFailure?()
             case .failed(let reason):
                 // The resolver could not answer. The client gets SERVFAIL,
                 // the standard "upstream failed" reply, at once instead of an

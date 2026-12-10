@@ -57,6 +57,21 @@ enum DemoMode {
         return servers.isEmpty ? nil : servers
     }
 
+    /// `FREESNITCH_DEMO_SYSTEM_DNS=on`: "Use FreeSnitch for this Mac's DNS"
+    /// is on and the Mac points at the proxy (pair it with
+    /// `FREESNITCH_DEMO_DNS=127.0.0.1`); `=problem` shows it on with the
+    /// watchdog having put the Mac's own servers back, `=off` shows it off
+    /// with the proxy running (#160). Without it the switch is off.
+    static var systemDNS: SystemDNSStatus {
+        switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] {
+        case "on": return SystemDNSStatus(enabled: true, pointed: true)
+        case "problem":
+            return SystemDNSStatus(enabled: true, pointed: false,
+                                   problem: "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeSnitch again.")
+        default: return SystemDNSStatus(enabled: false, pointed: false)
+        }
+    }
+
     /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
     /// arriving, for reviewing what Settings says when Tailscale should pass
     /// lookups on to FreeSnitch but doesn't (#437). Without it they arrive.
