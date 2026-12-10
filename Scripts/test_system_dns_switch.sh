@@ -497,6 +497,8 @@ struct Verify {
             sw.restore(reason: "test")
             checks.expect(settings.manual("usb") == nil && settings.manual("tb") == ["4.4.4.4"],
                           "and turning off puts both back")
+        }
+
         print("8b. counting unencrypted lookups")
         do {
             var clock = Date(timeIntervalSince1970: 1_000_000)
