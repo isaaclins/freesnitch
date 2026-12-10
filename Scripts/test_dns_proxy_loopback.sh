@@ -20,6 +20,9 @@
 #     the helper status names which transport failed (issue #265),
 #   - once a port conflict is released, the same proxy brings all four
 #     listeners back and accepts TCP on ::1,
+#   - a restart waits for the old listeners to report cancelled: while they
+#     can't, it gives up after about two seconds without claiming to run,
+#     and a retry once they can starts cleanly,
 #   - overlapping start() and stop() calls from many queues at once end with
 #     exactly one set of listeners: after concurrent starts the proxy runs and
 #     answers, and after the final stop every 127.0.0.1 and ::1 port is free
@@ -514,6 +517,46 @@ struct Main {
             let legacy = try FreeSnitchWireCodec.decode(HelperStatus.self, from: JSONSerialization.data(withJSONObject: old))
             checks.expect(legacy.dnsProxyFailedListeners == nil, "a payload from an older helper still decodes")
         } catch { checks.expect(false, "status round trip: \(error)") }
+
+        print("a restart waits for the old listeners to let go")
+        do {
+            // Holding the proxy's queue in a listener callback keeps the old
+            // listeners from reporting .cancelled, the state a restart has to
+            // wait for. The restart then gives up after its timeout instead of
+            // binding next to sockets that may still hold the port.
+            let holdPort = freePort()
+            let proxy = DNSProxy()
+            let holdLock = NSLock(); var holding = true
+            let entered = DispatchSemaphore(value: 0)
+            let resume = DispatchSemaphore(value: 0)
+            proxy.onListenerState = { _, _, _ in
+                holdLock.lock(); let hold = holding; holding = false; holdLock.unlock()
+                if hold { entered.signal(); resume.wait() }
+            }
+            do { try proxy.start(port: holdPort.rawValue) } catch {
+                checks.expect(false, "start before the held restart threw: \(error)")
+            }
+            checks.expect(entered.wait(timeout: .now() + 5) == .success, "a listener callback is held on the proxy's queue")
+            proxy.stop()
+            let began = Date()
+            var timedOut = false
+            do { try proxy.start(port: holdPort.rawValue) } catch let error as NSError {
+                timedOut = error.domain == "DNSProxy" && error.code == 2
+            }
+            let waited = Date().timeIntervalSince(began)
+            checks.expect(timedOut, "a restart while the old listeners are still cancelling throws the timeout")
+            checks.expect(waited >= 1.5 && waited < 5, "the restart gave up after about two seconds (\(waited))")
+            checks.expect(!proxy.running, "a restart that timed out does not mark the proxy running")
+            resume.signal()
+            do {
+                try proxy.start(port: holdPort.rawValue)
+                checks.expect(proxy.running && !settles(proxy, to: false, within: 0.5),
+                              "once the callbacks run again, a retry starts the proxy")
+                checks.expect(tcpConnects(DNSProxy.loopbackHosts[1], holdPort), "the retry serves TCP on ::1")
+            } catch { checks.expect(false, "retry after the held restart threw: \(error)") }
+            proxy.stop()
+            checks.expect(allFree(holdPort), "stop after the retry frees every port")
+        }
 
         print("overlapping start and stop calls (#501)")
         let callers = 32
