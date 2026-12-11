@@ -91,6 +91,8 @@ while IFS= read -r -d '' source_file; do
 done < <(cd "$ROOT" && find Sources -type f -print0)
 
 FILTER="$CODE_ROOT/Sources/NetExt/FilterDataProvider.swift"
+PAUSED_FLOWS="$CODE_ROOT/Sources/NetExt/PausedFlowResumer.swift"
+IP_BLOCKLIST="$CODE_ROOT/Sources/Shared/IPBlocklist.swift"
 BRIDGE="$CODE_ROOT/Sources/Shared/SharedRuleBridge.swift"
 SAVE_CYCLE="$CODE_ROOT/Sources/Shared/BootPolicySaveCycle.swift"
 RULE_STORE="$CODE_ROOT/Sources/Shared/RuleStore.swift"
@@ -244,7 +246,7 @@ verdict_body="$(swift_function_body "$RULE_MATCHER" 'func explainedDecision(for 
 # the whole Mac until someone answers (#422).
 # Only Apple's resolver at its system path gets that default, never any other
 # port-53 flow (#30): the path and the signature check must both hold.
-grep -Fq 'if sentBySystemResolver, c.direction == .outgoing { return (askFloor ? .ask : .allow, skipped, nil) }' <<<"$verdict_body" \
+grep -Fq 'if sentBySystemResolver { return (askFloor ? .ask : .allow, skipped, nil) }' <<<"$verdict_body" \
   || fail "the system resolver's default allow is missing or no longer needs both its path and its signature"
 require_text "$RULE_MATCHER" 'public static let systemResolverPath = "/usr/sbin/mDNSResponder"' \
   "the system resolver is no longer identified by its protected system path"
@@ -570,7 +572,7 @@ fi
 # A removal that gives up never suggests Send Rules Again, and one while the
 # filter isn't in use (no banner shown) leaves the activity log alone (#349).
 giveup_body="$(awk '/private func carryOut\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-grep -Fq 'let message = removal' <<<"$giveup_body" \
+grep -Eq 'let message(: PSLogMessage)? = removal' <<<"$giveup_body" \
   || fail "a boot-policy removal that gives up logs the generic Send Rules Again error"
 grep -Fq 'if removal && state?.filterPersistenceUnsavable == nil {' <<<"$giveup_body" \
   || fail "a boot-policy removal while the filter isn't in use writes an error to the activity log when it gives up"
@@ -652,7 +654,7 @@ printf '%s\n' "$save_current_body" | grep -B1 -F 'enableFilter(fromSettings: tru
   || fail "turning the filter on in System Settings leaves the app saying it is not filtering"
 may_run_body="$(awk '/private var settingsTurnOnMayRun: Bool/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 grep -Fq 'case .idle: return true' <<<"$may_run_body" \
-  && grep -Fq 'case .failed: return turnOnFromSettings' <<<"$may_run_body" \
+  && grep -Fq 'case .failed: return turnOnFromSettings || turnOnFailureShown' <<<"$may_run_body" \
   && grep -Fq 'default: return false' <<<"$may_run_body" \
   && grep -A3 -F 'status = .activating' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'turnOnFromSettings = false' \
   || fail "a turn-on from System Settings runs during approval or after a failed activation, or a failed one can't be tried again (#383)"
@@ -663,17 +665,36 @@ grep -A4 -F 'if loadError == nil && self.persistenceCycle.enableRequested' "$SYS
 clear_banner_body="$(printf '%s\n' "$apply_body" | read_all_then awk '/case \.clearBanner:/ {a=1; next} a && /^        (case |})/ {exit} a {print}')"
 printf '%s\n' "$clear_banner_body" | grep -A1 -F 'if (filterConfigurationActive || abandonedTurnOnShown) && !persistenceCycle.enableRequested {' | read_all_then grep -Fq 'showNotFiltering()' \
   || fail "turning the filter off in System Settings leaves the app saying the firewall is active (#361)"
+# A turn-on that failed with the extension running (the configuration
+# couldn't be loaded or saved, or the helper gave no rules) counts the filter
+# as off and can be tried again by turning it on in System Settings, whoever
+# asked for it; a failed activation of the extension still can't (#390).
+fail_turn_on_body="$(awk '/private func failTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
+plain_fail_body="$(awk '/private func fail\(_ message: String[,)]/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
+grep -Eq 'fail\(message(, logged: logged)?\)' <<<"$fail_turn_on_body" \
+  && grep -Fq 'turnOnFailureShown = true' <<<"$fail_turn_on_body" \
+  && grep -Fq 'filterOff.turnOnFailed()' <<<"$fail_turn_on_body" \
+  && grep -Fq 'turnOnFailureShown = false' <<<"$plain_fail_body" \
+  && grep -Fq 'turnOnFailureShown = false' <<<"$enable_body" \
+  && grep -Fq 'self.failTurnOn(String(localized: "filter load: ' "$SYSTEM_EXTENSION_MANAGER" \
+  && grep -Fq 'self.failTurnOn(String(localized: "filter save: ' "$SYSTEM_EXTENSION_MANAGER" \
+  && awk '/private func failAbandonedTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'failTurnOn(message, logged: logged)' \
+  || fail "after a failed turn-on, turning the filter on in System Settings keeps the app on failed (#390)"
 # A turn-on from System Settings that the helper gave no rules for: turned
 # off there again meanwhile, that is not a failed turn-on (#382).
 snapshot_status_body="$(awk '/private func recordSnapshotStatus\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
-printf '%s\n' "$snapshot_status_body" | grep -A1 -F 'if turnOnFromSettings {' | read_all_then grep -Fq 'reportAbandonedSettingsTurnOn(message)' \
-  && grep -Fq 'failAbandonedTurnOn(message)' <<<"$snapshot_status_body" \
+printf '%s\n' "$snapshot_status_body" | grep -A1 -F 'if turnOnFromSettings {' | read_all_then grep -Fq 'reportAbandonedSettingsTurnOn(message, logged: logged)' \
+  && grep -Fq 'failAbandonedTurnOn(message, logged: logged)' <<<"$snapshot_status_body" \
   && awk '/private func failAbandonedTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER" | read_all_then grep -Fq 'abandonedTurnOnShown = true' \
   || fail "a turn-on from System Settings that was turned off there again reports a failed turn-on (#382)"
+# A turn-on given up for lack of rules logs its wording in clear and only the
+# reason, the helper's text, as private, like the load and save failures (#761).
+grep -Fq 'let logged: PSLogMessage = "filter snapshot unavailable: \(reason)"' <<<"$snapshot_status_body" \
+  || fail "a turn-on given up for lack of rules logs its whole line as private (#761)"
 abandoned_body="$(awk '/private func reportAbandonedSettingsTurnOn\(/ {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
 grep -Fq 'filterPreferences.run {' <<<"$abandoned_body" \
   && grep -Fq 'guard !self.persistenceCycle.enableRequested else { return }' <<<"$abandoned_body" \
-  && printf '%s\n' "$abandoned_body" | tr -d '\n' | read_all_then grep -Eq 'FilterOffState\.abandonedTurnOnFailed\(fromSettings: true, readFailed: error != nil, +configured: configured, enabled: enabled\) \{ +self\.failAbandonedTurnOn\(message\) +return +\}' \
+  && printf '%s\n' "$abandoned_body" | tr -d '\n' | read_all_then grep -Eq 'FilterOffState\.abandonedTurnOnFailed\(fromSettings: true, readFailed: error != nil, +configured: configured, enabled: enabled\) \{ +self\.failAbandonedTurnOn\(message, logged: logged\) +return +\}' \
   && grep -Fq 'guard self.status != .needsApproval && self.status != .activating else { return }' <<<"$abandoned_body" \
   && printf '%s\n' "$abandoned_body" | grep -A3 -F 'self.apply(self.filterOff.observed(configured: configured, enabled: enabled, fromOutside: true))' | read_all_then grep -Fq 'self.showNotFiltering()' \
   || fail "a turn-on from System Settings given up for lack of rules does not check whether the filter is still on there (#382)"
@@ -742,8 +763,15 @@ swift_function_body "$SYSTEM_EXTENSION_MANAGER" 'func deactivate() {' | read_all
 # #389: the same for the helper, the extension, the login item and files.
 # Each of these acts on the real install and must check demo mode first.
 DEMO_MODE_FILE="$CODE_ROOT/Sources/GUI/App/DemoMode.swift"
-grep -Fq 'static let isOn = ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"' "$DEMO_MODE_FILE" \
+grep -Fq 'static let isOn = buildHasDemo && ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"' "$DEMO_MODE_FILE" \
   || fail "demo mode is not read from FREESNITCH_DEMO in one place"
+# #296: a demo marks the helper connected and enforcement on without either
+# being true. Only debug builds have one; a release build ignores the variable.
+awk '/^ *#if DEBUG$/ {d = 1; next} d && /^ *#else$/ {e = 1; next} e && /static let buildHasDemo = false$/ {ok = 1} e && /^ *#endif$/ {exit} END {exit !ok}' "$DEMO_MODE_FILE" \
+  || fail "a release build can start in demo mode and show fabricated protection"
+direct_demo_reads="$(grep -rn --include='*.swift' '"FREESNITCH_DEMO"\]' "$CODE_ROOT/Sources" | grep -v '/Sources/GUI/App/DemoMode.swift:' | sed "s#$CODE_ROOT/##" || true)"
+[[ -z "$direct_demo_reads" ]] \
+  || fail "FREESNITCH_DEMO is read outside DemoMode, so a release build can still enter demo mode (${direct_demo_reads//$'\n'/, })"
 grep -Fq 'init(state: AppState, demo: Bool = DemoMode.isOn)' "$SYSTEM_EXTENSION_MANAGER" \
   || fail "the content filter manager does not know it runs in demo mode"
 demo_guard() {
@@ -777,6 +805,10 @@ demo_guard Sources/GUI/Views/UninstallView.swift 'func finish()' 'guard !DemoMod
   "start removing the helper, the data and the app"
 demo_guard Sources/GUI/Views/SettingsView.swift 'private func setLaunchAtLogin(' 'guard !DemoMode.isOn else' \
   "change the real app's login item"
+# #428: a demo never asks the helper for its rules, so a reviewer's real
+# rules can't replace the sample ones and no helper error is logged.
+demo_guard Sources/GUI/ViewModels/AppState.swift 'func syncSharedRules()' 'guard !DemoMode.isOn else' \
+  "ask the real helper for its rules"
 for runner in 'runPersistenceCycle()' 'runFilterRestart(done:'; do
   [[ "$(grep -cF "$runner" "$SYSTEM_EXTENSION_MANAGER")" -eq 2 ]] \
     || fail "${runner%%(*} is called from somewhere other than its turn on the preferences line"
@@ -847,8 +879,15 @@ require_text "$FILTER" "private let identityWait: TimeInterval = 2" \
   "the wait for a flow's bundle identity has no explicit short bound"
 require_text "$FILTER" "queue.asyncAfter(deadline: wait.deadline) { finish(true); _ = wait }" \
   "the wait for a flow's bundle identity has no deadline that ends it"
-require_text "$FILTER" "case .now(let verdict): self.resume(context.flow, with: verdict, notBefore: earliest)" \
+# When and with what a paused flow is resumed lives in PausedFlowResumer,
+# which Scripts/test_paused_flow_resume.sh runs (#483); these only check the
+# extension still goes through it.
+require_text "$FILTER" "pausedFlows.decideOnceIdentityKnown(context.flow, waitForIdentity:" \
+  "a flow paused for its bundle identity is not resumed through PausedFlowResumer"
+require_text "$PAUSED_FLOWS" "case .now(let verdict): self.resume(flow, with: verdict, notBefore: earliest)" \
   "a flow paused for its bundle identity is never resumed"
+require_text "$FILTER" "pausedFlows.resumer = self" \
+  "PausedFlowResumer has nothing to resume paused flows with"
 require_text "$FILTER" "return promptAndResume(flow: flow, conn: conn, observe: observe, notBefore: notBefore)" \
   "a flow that waited for its identity and is then asked about can be resumed before its floor"
 
@@ -966,8 +1005,21 @@ fi
 # A missing GUI must never leave a socket flow paused forever or turn a GUI
 # outage into a network outage. Keep this check tied to the actual branch that
 # handles the false result from promptUser, not only to a comment.
-require_text "$FILTER" "let asked = IPCConnection.shared.promptUser" \
+require_text "$FILTER" "IPCConnection.shared.promptUser(flowJSON: data," \
   "the extension no longer asks the GUI through IPCConnection"
+# A call to the GUI that fails must let the flow through at once, not after
+# the 60 s ask timeout (#643).
+require_text "$FILTER" "onFailure: { answer(.unanswered) })" \
+  "an asked flow whose call to the GUI fails waits for the ask timeout"
+prompt_error_handler="$(grep -A3 -F "connection.remoteObjectProxyWithErrorHandler({ [weak self, weak connection] _ in" "$IPC")"
+grep -Eq '^[[:space:]]*onFailure\(\)[[:space:]]*$' <<<"$prompt_error_handler" \
+  || fail "IPCConnection.promptUser no longer reports a failed call to the GUI"
+require_text "$PAUSED_FLOWS" "guard ask({ pending.settle(\$0) }) else { return false }" \
+  "a flow nobody could be asked about is left for PausedFlowResumer to resume"
+require_text "$PAUSED_FLOWS" "scheduler.run(atNanos: scheduler.nowNanos + askTimeoutNanos) { pending.settle(.unanswered) }" \
+  "an Ask flow the GUI never answers is held without a deadline"
+require_text "$PAUSED_FLOWS" "var letsFlowThrough: Bool { self != .blocked }" \
+  "an Ask flow the GUI never answers is not let through at its deadline"
 require_text "$FILTER" "if !asked {" \
   "the no-GUI path is missing"
 require_text "$FILTER" "guard let snapshot = policy.snapshot else" \
@@ -1090,28 +1142,6 @@ if ! text_within_block "$HELPER" 'static func restoredDoHUpstream[(]' 'DoHUpstre
   fail "the helper restores a persisted DoH upstream without validating it"
 fi
 
-allow_within_block() {
-  local file="$1"
-  local start_regex="$2"
-  awk -v start="$start_regex" '
-    !active && $0 ~ start {
-      active = 1
-      depth = 0
-    }
-    active {
-      if ($0 ~ /resumeOnce\(NEFilterNewFlowVerdict\.allow\(\)(\)|, \.unfiltered\))/) {
-        found = 1
-        exit 0
-      }
-      n = gsub(/\{/, "{")
-      m = gsub(/\}/, "}")
-      depth += n - m
-      if (depth <= 0) active = 0
-    }
-    END { exit(found ? 0 : 1) }
-  ' "$file"
-}
-
 # With no GUI to ask, the allow is the verdict handleNewFlow returns (#487).
 # Resuming it there would come before the flow's pause was returned, which
 # Apple does not allow, and a resume macOS ignores holds the flow for good.
@@ -1124,7 +1154,9 @@ fi
 if ! text_within_block "$FILTER" 'guard let data = try[?] JSONEncoder[(][)].encode[(]conn[)] else' 'return .now(reportingLateDestination(reportingBytes(.allow())'; then
   fail "an Ask flow that cannot be described to the GUI is resumed before its pause was returned"
 fi
-require_text "$FILTER" "let notBefore = notBefore ?? DispatchTime.now() + resumeFloor" \
+require_text "$FILTER" "let asked = pausedFlows.askAndResume(flow, notBefore: notBefore, ask:" \
+  "an Ask flow is not resumed through PausedFlowResumer"
+require_text "$PAUSED_FLOWS" "let pending = Ask(flow: flow, notBefore: notBefore ?? floorForPauseNow()" \
   "the GUI's answer can resume an Ask flow before handleNewFlow returned its pause"
 
 # FreeSnitch, its helper, and loopback are safety-critical exemptions. They
@@ -1149,12 +1181,16 @@ require_text "$FILTER" "AppConstants.bundleIdHelper" \
   "the helper bundle identifier is missing from the own-code requirement"
 require_text "$FILTER" "AppConstants.bundleIdNetExt" \
   "the system extension bundle identifier is missing from the own-code requirement"
-require_text "$FILTER" 'ip.hasPrefix("127.")' \
-  "IPv4 loopback is no longer exempted"
-require_text "$FILTER" 'ip == "::1"' \
+require_text "$FILTER" 'IPBlocklistPolicy.isLoopback(ip)' \
+  "the extension's loopback check no longer reuses IPBlocklistPolicy.isLoopback"
+require_text "$IP_BLOCKLIST" 'if ipv6.lower == 1 { return true }' \
   "IPv6 loopback is no longer exempted"
-require_text "$FILTER" 'ip == "localhost"' \
+require_text "$IP_BLOCKLIST" 'return ipv6.lower >> 32 == 0x0000_ffff && (ipv6.lower >> 24) & 0xff == 0x7f' \
+  "IPv4-mapped loopback is no longer exempted"
+require_text "$IP_BLOCKLIST" 'return ip == "localhost"' \
   "localhost is no longer exempted"
+require_text "$IP_BLOCKLIST" '(0x7F00_0000...0x7FFF_FFFF).contains(ipv4)' \
+  "IPv4 loopback is no longer exempted"
 
 # A path prefix of / is an exemption for every process. Reject the known bad
 # shape even if a future refactor moves it into a helper in this source file.
@@ -1164,20 +1200,22 @@ if grep -Eq 'hasPrefix\([[:space:]]*"/|==[[:space:]]*"/"|"/[[:space:]]*==|Bundle
 fi
 
 # The interactive path also needs a timeout. This prevents a connected but
-# unresponsive GUI from wedging a flow indefinitely.
-require_text "$FILTER" "workQueue.asyncAfter" \
-  "interactive flow handling has no timeout"
-# The allow verdict may sit on the same line as the asyncAfter call, so the
-# matching line itself counts as evidence, not only the lines after it.
-if ! allow_within_block "$FILTER" 'workQueue\.asyncAfter'; then
-  fail "the interactive timeout does not fail open with an allow verdict"
-fi
+# unresponsive GUI from wedging a flow indefinitely. PausedFlowResumer settles
+# the ask as `.unanswered` at the deadline, and `AskOutcome.letsFlowThrough`
+# lets every outcome but a block through (checked above, and run by
+# Scripts/test_paused_flow_resume.sh); the extension maps that to an allow.
+grep -Eq 'private static let askTimeout: TimeInterval = 60[[:space:]]*$' "$FILTER" \
+  || fail "interactive flow handling has no explicit timeout"
+require_text "$FILTER" "let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()" \
+  "the interactive timeout does not fail open with an allow verdict"
 
 require_text "$SYSTEM_EXTENSION_MANAGER" "@Published var status: Status = .idle" \
   "system extension status is not published"
-require_text "$SYSTEM_EXTENSION_MANAGER" "self.fail(String(localized: \"filter save: \\(saveError.localizedDescription)\"))" \
+require_text "$SYSTEM_EXTENSION_MANAGER" "self.failTurnOn(String(localized: \"filter save: \\(saveError.localizedDescription)\")" \
   "filter-save failures are not recorded in the published status"
-require_text "$SYSTEM_EXTENSION_MANAGER" "guard self.requestKind == .activation else" \
+require_text "$SYSTEM_EXTENSION_MANAGER" "guard let kind = self.requests.kind(answering: request), kind != .properties else { return }" \
+  "system extension request completion is not tied to the request it answers"
+require_text "$SYSTEM_EXTENSION_MANAGER" "guard kind == .activation else" \
   "system extension request completion is not tied to activation"
 require_text "$SYSTEM_EXTENSION_MANAGER" "self.enableFilter()" \
   "filter configuration is not enabled from the completed activation callback"
@@ -1623,6 +1661,17 @@ grep -Fq 'authority == .sameSession' <<<"$lower_generation_block" \
   || fail "the extension's lower-generation rejection is not scoped to one helper session, so a restarted helper is locked out until a reboot"
 grep -Fq 'rejection: .conflictingContent' <<<"$filter_body" \
   || fail "the extension no longer reports the equal-generation split-brain rejection"
+gate_case() {
+  awk -v start="$1" 'index($0, start) { on = 1 } on { print } on && /return status/ { exit }' <<<"$filter_body"
+}
+gate_conflict_case="$(gate_case 'case .rejectedConflict(')"
+gate_older_case="$(gate_case 'case .rejectedOlder(')"
+[[ -n "$gate_conflict_case" && -n "$gate_older_case" ]] \
+  || fail "the extension does not handle the live snapshot gate's older and conflict rejections separately"
+grep -Fq 'rejection: .conflictingContent' <<<"$gate_conflict_case" \
+  || fail "the live snapshot gate's same-generation conflict is not reported as conflicting content"
+grep -Fq 'rejection: .olderGeneration' <<<"$gate_older_case" \
+  || fail "the live snapshot gate's older-generation rejection is not reported as an older generation"
 
 # No rejection may be a state that only a reboot clears. Every ordering refusal
 # carries the remediation, and the app acts on it by restarting the filter
@@ -1876,6 +1925,18 @@ for direct in 'func installPF(' 'func uninstallPF(' 'func flushAll('; do
   grep -Fq 'enforcement.serialized' <<<"$(swift_function_body "$HELPER" "$direct")" \
     || fail "\`$direct\` changes pf without waiting for an enforcement transition in progress"
 done
+# The DNS proxy is stopped only by turning enforcement off. Stopping
+# monitoring leaves it alone, so it can neither land between an "on" request
+# loading pf and starting the proxy (#594) nor leave pf loaded with the proxy
+# stopped while status still says enforcement is on (#745).
+[[ "$(grep -c 'dns\.stop(' "$HELPER")" == 1 ]] && grep -Fq 'stopDNS: { [dns] in dns.stop() }' "$HELPER" \
+  || fail "the helper stops the DNS proxy outside the serialized enforcement steps"
+stop_monitoring_body="$(swift_function_body "$HELPER" 'func stopMonitoring(')"
+grep -Fq 'netmon.stop()' <<<"$stop_monitoring_body" \
+  || fail "\`stopMonitoring\` no longer stops the network monitor, or the audit can no longer find it"
+grep -Eq 'dns\.|pf\.|enforcement\.' <<<"$stop_monitoring_body" \
+  && fail "\`stopMonitoring\` touches enforcement (pf or the DNS proxy); it only stops the network monitor, like \`startMonitoring\`"
+
 gate_body="$(swift_function_body "$HELPER" 'private func applyRulesIfEnforcing(')"
 grep -Fq 'pf.isLoaded' <<<"$gate_body" \
   && fail "the helper skips recording rules in pf while enforcement is off"

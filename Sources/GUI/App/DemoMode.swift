@@ -7,8 +7,20 @@ import Foundation
 /// content filter configuration (#388), no system extension requests, no helper
 /// registration, repair or removal, no login item change and no files removed
 /// (#389). Every place that does one of those checks this first.
+///
+/// Only debug builds have a demo. A demo marks the helper connected and
+/// enforcement on without either being true, so a release build started with
+/// FREESNITCH_DEMO=1 would show protection it does not give (#296). Release
+/// builds ignore the variable and start normally. Scripts/screenshots.sh
+/// builds Debug, so reviews keep working.
 enum DemoMode {
-    static let isOn = ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
+    #if DEBUG
+    static let buildHasDemo = true
+    #else
+    static let buildHasDemo = false
+    #endif
+
+    static let isOn = buildHasDemo && ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
 
     /// `FREESNITCH_DEMO_VPN=1`: a sample Tailscale connection that handles
     /// DNS, for reviewing what the app says about VPNs (#424). Without it a
@@ -18,6 +30,10 @@ enum DemoMode {
     /// helper start could not clear the rules a previous helper left in pf,
     /// for reviewing what the app says then (#510).
     static let showsPFLeftover = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_LEFTOVER"] == "1"
+    /// `FREESNITCH_DEMO_HELPER_RESTART=1`: the helper still runs the build
+    /// from before an update and FreeSnitch's automatic restart is under way,
+    /// for reviewing what the helper banner says then (#547).
+    static let showsHelperUpdateRestart = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_RESTART"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
                                      dnsServers: ["100.100.100.100", "fd7a:115c:a1e0::53"],
                                      matchDomains: [], handlesAllLookups: true)
@@ -29,6 +45,44 @@ enum DemoMode {
         guard isOn, let list = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DNS"] else { return nil }
         let servers = list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return servers.isEmpty ? nil : servers
+    }
+
+    /// `FREESNITCH_DEMO_NETWORK_DNS=127.0.0.1`: the DNS servers a demo reports
+    /// for the network underneath a VPN, for reviewing what Settings says when
+    /// Tailscale passes lookups on to FreeSnitch (#437). Without it a demo
+    /// shows 192.168.1.1.
+    static var sampleNetworkResolvers: [String]? {
+        guard isOn, let list = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_NETWORK_DNS"] else { return nil }
+        let servers = list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return servers.isEmpty ? nil : servers
+    }
+
+    /// `FREESNITCH_DEMO_SYSTEM_DNS=on`: "Use FreeSnitch for this Mac's DNS"
+    /// is on and the Mac points at the proxy (pair it with
+    /// `FREESNITCH_DEMO_DNS=127.0.0.1`); `=problem` shows it on with the
+    /// watchdog having put the Mac's own servers back, `=unencrypted` shows it
+    /// on after lookups fell back to plain DNS (#806), `=off` shows it off
+    /// with the proxy running (#160). Without it the switch is off.
+    static var systemDNS: SystemDNSStatus {
+        switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] {
+        case "on": return SystemDNSStatus(enabled: true, pointed: true)
+        case "unencrypted": return SystemDNSStatus(enabled: true, pointed: true, unencryptedRecently: 14)
+        case "problem":
+            return SystemDNSStatus(enabled: true, pointed: false,
+                                   problem: "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeSnitch again.")
+        default: return SystemDNSStatus(enabled: false, pointed: false)
+        }
+    }
+
+    /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
+    /// arriving, for reviewing what Settings says when Tailscale should pass
+    /// lookups on to FreeSnitch but doesn't (#437). Without it they arrive.
+    /// `FREESNITCH_DEMO_LOOKUPS_CHECKING=1`: FreeSnitch hasn't watched the
+    /// count across a status yet, as right after launch (#729).
+    static var lookupsArrive: Bool? {
+        guard isOn else { return false }
+        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_LOOKUPS_CHECKING"] == "1" { return nil }
+        return ProcessInfo.processInfo.environment["FREESNITCH_DEMO_NO_LOOKUPS"] != "1"
     }
 
     /// `FREESNITCH_DEMO_REFUSE_LIST_EDITS=1`: taking a name off a list is
@@ -60,6 +114,14 @@ enum DemoMode {
     /// and the Rules sidebar say about it (#485).
     static var pfWaitsForRestart: Bool {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_RESTART"] == "1"
+    }
+
+    /// `FREESNITCH_DEMO_DNS_LISTENER_LOST=1`: pf holds the rules, but the
+    /// DNS proxy's TCP listener on 127.0.0.1 failed, for reviewing what
+    /// Settings and the Rules sidebar say about it (#500).
+    static var dnsListenerLost: [DNSListenerFailure] {
+        guard isOn, ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DNS_LISTENER_LOST"] == "1" else { return [] }
+        return [DNSListenerFailure(transport: "tcp", address: "127.0.0.1", reason: "POSIXErrorCode(rawValue: 48): Address already in use")]
     }
 
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.

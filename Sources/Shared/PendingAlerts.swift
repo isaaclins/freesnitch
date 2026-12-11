@@ -139,16 +139,20 @@ public struct PendingAlertRemember: Codable, Sendable, Equatable {
 /// When each question on screen stops being answerable (#225). An unanswered
 /// question is closed with the fail-open allow once its window, the registry's
 /// `maxLifetime`, has passed: before the extension's own timeout, so the app's
-/// reply is the one the flow gets and the next question comes up. Continuous
-/// clock, so a change of the wall clock cannot keep a question open.
+/// reply is the one the flow gets and the next question comes up.
+///
+/// Suspending clock, like the extension's own ask timeout (which counts
+/// `DispatchTime` uptime): it ignores changes to the wall clock and pauses
+/// while the Mac sleeps, so a question on screen at sleep keeps the rest of
+/// its window after waking instead of being closed with an allow (#559).
 public struct PendingAlertDeadlines: Sendable {
-    private var deadlines: [UUID: ContinuousClock.Instant] = [:]
+    private var deadlines: [UUID: SuspendingClock.Instant] = [:]
 
     public init() {}
 
     public var count: Int { deadlines.count }
 
-    public mutating func start(_ id: UUID, at now: ContinuousClock.Instant) {
+    public mutating func start(_ id: UUID, at now: SuspendingClock.Instant) {
         deadlines[id] = now.advanced(by: .seconds(PendingAlertLimits.maxLifetime))
     }
 
@@ -157,7 +161,7 @@ public struct PendingAlertDeadlines: Sendable {
     }
 
     /// The questions whose window has passed, oldest deadline first.
-    public func due(at now: ContinuousClock.Instant) -> [UUID] {
+    public func due(at now: SuspendingClock.Instant) -> [UUID] {
         deadlines.filter { $0.value <= now }.sorted { $0.value < $1.value }.map(\.key)
     }
 }
@@ -507,7 +511,7 @@ public enum PendingAlertRuleFactory {
         let action: RuleAction = answer.allow ? .allow : .deny
         let expiresAt = answer.remember.expiration(from: now)
         let temporary = expiresAt != nil
-        let notes = "Created from `freesnitch alerts answer`"
+        let notes = "Created from “freesnitch alerts answer”"
 
         switch scope {
         case .process:
@@ -614,6 +618,11 @@ public final class PendingAlertRegistry: @unchecked Sendable {
 
     private struct Entry {
         let descriptor: PendingAlertDescriptor
+        /// When the entry expires on `uptime`. `descriptor.expiresAt` is the
+        /// same moment in wall-clock time, kept for display only: a change of
+        /// the system clock must not expire a live question early, and sleep
+        /// must not use up its window (#559).
+        let deadline: SuspendingClock.Instant
         let ownerKey: ObjectIdentifier?
         let resolve: (PendingAlertResolution) -> Void
     }
@@ -631,12 +640,20 @@ public final class PendingAlertRegistry: @unchecked Sendable {
     /// Runs `fire` once, `after` seconds from now.
     public typealias ExpiryScheduler = (_ after: TimeInterval, _ fire: @escaping () -> Void) -> Void
     private let scheduleExpiry: ExpiryScheduler
+    /// The clock entries expire on. It pauses during sleep and ignores the
+    /// wall clock, like the extension's ask timeout and the expiry queue's
+    /// `DispatchTime` (#559).
+    public typealias UptimeClock = () -> SuspendingClock.Instant
+    private let uptime: UptimeClock
 
     /// By default expiry runs on its own utility queue. It must never share a
     /// queue with XPC handling, because an expiry that waits behind a request
     /// is the same hang it exists to break. A test passes its own scheduler so
-    /// it can fire an expiry when it chooses instead of waiting for real time.
-    public init(scheduleExpiry: ExpiryScheduler? = nil) {
+    /// it can fire an expiry when it chooses instead of waiting for real time,
+    /// and its own uptime clock so it can move time without the wall clock.
+    public init(scheduleExpiry: ExpiryScheduler? = nil,
+                uptime: @escaping UptimeClock = { SuspendingClock.now }) {
+        self.uptime = uptime
         if let scheduleExpiry {
             self.scheduleExpiry = scheduleExpiry
         } else {
@@ -684,10 +701,13 @@ public final class PendingAlertRegistry: @unchecked Sendable {
             onResolve(resolution)
             return .resolvedImmediately(resolution)
         }
-        entries[clamped.id] = Entry(descriptor: clamped, ownerKey: ownerKey, resolve: onResolve)
+        let budget = deadline.timeIntervalSince(now)
+        entries[clamped.id] = Entry(descriptor: clamped,
+                                    deadline: uptime().advanced(by: .nanoseconds(Int64(budget * 1_000_000_000))),
+                                    ownerKey: ownerKey,
+                                    resolve: onResolve)
         lock.unlock()
 
-        let budget = deadline.timeIntervalSince(now)
         scheduleExpiry(budget) { [weak self] in
             self?.expire(id: clamped.id)
         }
@@ -746,20 +766,30 @@ public final class PendingAlertRegistry: @unchecked Sendable {
 
     /// The alerts that can be answered right now, oldest first. Due entries are
     /// expired first, so a caller can never be shown an alert it cannot answer.
+    /// Each one's `expiresAt` is read off its uptime deadline against `now`,
+    /// so `freesnitch alerts` shows the time actually left after a sleep or a
+    /// change of the system clock (#559).
     public func pending(now: Date = Date()) -> [PendingAlertDescriptor] {
         expireDueEntries(now: now)
+        let current = uptime()
         lock.lock()
-        let descriptors = entries.values.map(\.descriptor)
+        let descriptors = entries.values.map { entry in
+            let left = current.duration(to: entry.deadline).components
+            let seconds = Double(left.seconds) + Double(left.attoseconds) / 1e18
+            return entry.descriptor.withExpiration(now.addingTimeInterval(seconds))
+        }
         lock.unlock()
         return descriptors.sorted { $0.askedAt < $1.askedAt }
     }
 
-    /// Expires everything whose budget has run out. The scheduled timer calls
-    /// the same path; this exists so a read, or a test, cannot observe an entry
-    /// that is already past its deadline.
+    /// Expires everything whose budget has run out on the uptime clock. The
+    /// scheduled timer calls the same path; this exists so a read, or a test,
+    /// cannot observe an entry that is already past its deadline. `now` only
+    /// stamps the history; it never decides what is due (#559).
     public func expireDueEntries(now: Date = Date()) {
+        let current = uptime()
         lock.lock()
-        let due = entries.filter { $0.value.descriptor.expiresAt <= now }
+        let due = entries.filter { $0.value.deadline <= current }
         for id in due.keys {
             entries.removeValue(forKey: id)
             record(id: id, outcome: .expired, at: now)

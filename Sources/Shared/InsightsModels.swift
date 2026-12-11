@@ -55,6 +55,12 @@ public enum InsightsLimits {
     public static let maxQueryPageSize = 200
     public static let maxQueryOffset = 100_000
     public static let maxQueryRangeDays = 366
+    /// The most grouped app, version and destination rows one page of the
+    /// Changed list reads (#574). The rows are worked through as they come
+    /// and the read stops once the page is full, so this only bounds the
+    /// work for a range with more pairs than any real Mac records. Reaching
+    /// it marks the report incomplete instead of dropping rows silently.
+    public static let maxFindingsScanRows = 200_000
     public static let maxQueryRequestBytes = 8 * 1024
     public static let maxReportBytes = 1024 * 1024
     public static let maxReportRowCount = maxQueryPageSize + 1
@@ -814,6 +820,18 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
     public let until: Date
     public let limit: Int
     public let offset: Int
+    /// The history the first page of a list was read from, as the report for
+    /// that page gave it back. The pages after it pass it on with the same
+    /// range, so a connection recorded in between, even one that happened
+    /// before `until` and arrived late, can't push rows past the offset and
+    /// out of sight (#576). Nil asks for everything recorded so far. Ranges
+    /// answered from the daily rollups read them with whatever was recorded
+    /// after it taken back out (#752). Optional so a query without it still
+    /// decodes.
+    public let recordedThrough: Int64?
+    /// The same line for the DNS answers, which decide what No Name hides
+    /// (#576).
+    public let namesRecordedThrough: Int64?
 
     public init(kind: InsightsQueryKind,
                 appIdentity: String? = nil,
@@ -822,7 +840,9 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
                 since: Date,
                 until: Date = Date(),
                 limit: Int = 50,
-                offset: Int = 0) {
+                offset: Int = 0,
+                recordedThrough: Int64? = nil,
+                namesRecordedThrough: Int64? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
         self.kind = kind
         self.appIdentity = appIdentity
@@ -832,6 +852,8 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
         self.until = until
         self.limit = limit
         self.offset = offset
+        self.recordedThrough = recordedThrough
+        self.namesRecordedThrough = namesRecordedThrough
     }
 
     public func validate(payloadBytes: Int = 0, now: Date = Date()) throws {
@@ -857,6 +879,12 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
         }
         guard offset >= 0 && offset <= InsightsLimits.maxQueryOffset else {
             throw InsightsValidationError.invalidField("offset")
+        }
+        if let recordedThrough, recordedThrough < 0 {
+            throw InsightsValidationError.invalidField("recordedThrough")
+        }
+        if let namesRecordedThrough, namesRecordedThrough < 0 {
+            throw InsightsValidationError.invalidField("namesRecordedThrough")
         }
         if let appIdentity {
             guard !appIdentity.isEmpty, appIdentity.utf8.count <= InsightsLimits.maxPathLength else {
@@ -1193,11 +1221,28 @@ public struct InsightsReport: Codable, Sendable {
     /// helper from before that filter never sets it, which is how the app
     /// tells an unfiltered list from a narrowed one (#435).
     public let destinationKey: String?
+    /// True when the helper stopped reading before the end of the range, so
+    /// the rows may not be all there are (#574). A helper from before that
+    /// never sends it.
+    public let incomplete: Bool
+    /// The history this page was read from: the query's own when it sent
+    /// one, otherwise everything recorded when the page was read. The app
+    /// passes it back with the next page of the same list (#576). A helper
+    /// from before that never sets it.
+    public let recordedThrough: Int64?
+    /// The same for the DNS answers (`InsightsQuery.namesRecordedThrough`).
+    public let namesRecordedThrough: Int64?
+    /// How many history rows this page read, whether or not each became a
+    /// row in the reply. The next page starts that far on, through
+    /// `pageAdvance`, which keeps it between the rows sent and one page. Only
+    /// Suggestions sets it, because the helper drops the pairs no rule could
+    /// match (#777). A helper from before that never sends it.
+    public let rowsRead: Int?
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, generatedAt, rangeStart, rangeEnd, source, recordingEnabled,
              limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview,
-             destinationKey
+             destinationKey, incomplete, recordedThrough, namesRecordedThrough, rowsRead
     }
 
     public init(from decoder: Decoder) throws {
@@ -1219,6 +1264,10 @@ public struct InsightsReport: Codable, Sendable {
         findings = try c.decodeIfPresent([InsightsBehaviourFinding].self, forKey: .findings) ?? []
         overview = try c.decodeIfPresent(InsightsOverview.self, forKey: .overview)
         destinationKey = try c.decodeIfPresent(String.self, forKey: .destinationKey)
+        incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
+        recordedThrough = try c.decodeIfPresent(Int64.self, forKey: .recordedThrough)
+        namesRecordedThrough = try c.decodeIfPresent(Int64.self, forKey: .namesRecordedThrough)
+        rowsRead = try c.decodeIfPresent(Int.self, forKey: .rowsRead)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1240,6 +1289,10 @@ public struct InsightsReport: Codable, Sendable {
         try c.encode(findings, forKey: .findings)
         try c.encodeIfPresent(overview, forKey: .overview)
         try c.encodeIfPresent(destinationKey, forKey: .destinationKey)
+        try c.encode(incomplete, forKey: .incomplete)
+        try c.encodeIfPresent(recordedThrough, forKey: .recordedThrough)
+        try c.encodeIfPresent(namesRecordedThrough, forKey: .namesRecordedThrough)
+        try c.encodeIfPresent(rowsRead, forKey: .rowsRead)
     }
 
     public init(kind: InsightsQueryKind,
@@ -1257,9 +1310,17 @@ public struct InsightsReport: Codable, Sendable {
                 proposals: [InsightsProposedRule] = [],
                 findings: [InsightsBehaviourFinding] = [],
                 overview: InsightsOverview? = nil,
-                destinationKey: String? = nil) {
+                destinationKey: String? = nil,
+                incomplete: Bool = false,
+                recordedThrough: Int64? = nil,
+                namesRecordedThrough: Int64? = nil,
+                rowsRead: Int? = nil) {
         self.schemaVersion = InsightsLimits.schemaVersion
+        self.rowsRead = rowsRead
+        self.incomplete = incomplete
         self.destinationKey = destinationKey
+        self.recordedThrough = recordedThrough
+        self.namesRecordedThrough = namesRecordedThrough
         self.kind = kind
         self.generatedAt = generatedAt
         self.rangeStart = rangeStart
@@ -1275,6 +1336,15 @@ public struct InsightsReport: Codable, Sendable {
         self.proposals = proposals
         self.findings = findings
         self.overview = overview
+    }
+
+    /// How far the next page of this list starts past this one's offset:
+    /// the history rows the helper read when it says (#777), else the rows
+    /// it sent. Never fewer than the rows sent, never more than a page.
+    public var pageAdvance: Int {
+        let sent = apps.count + destinations.count + unresolved.count + proposals.count + findings.count
+        guard let rowsRead else { return sent }
+        return max(sent, min(rowsRead, limit))
     }
 
     /// Bounds only. Reading our own store back out must never re-judge the

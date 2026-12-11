@@ -11,7 +11,8 @@
 # and run through the prepared verdict path the extension uses. The default
 # allow needs both the system path and Apple's signature; every other process
 # keeps the default mode on port 53 too, so DNS stays a channel FreeSnitch
-# can ask about and block for apps (#30).
+# can ask about and block for apps (#30). Bonjour answers that come back
+# to the resolver as incoming multicast on 5353 get the same default (#431).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -102,8 +103,66 @@ struct Verify {
         let denySafari = Rule(processPath: safari, direction: .outgoing, action: .deny, scope: .process)
         check(verdict(onBehalf, [denySafari], .alert, sent: true) == .deny,
               "a deny rule for the app a lookup is made for still applies to it")
-        check(verdict(flow(path: resolver, direction: .incoming), [], .alert, sent: true) == .ask,
-              "incoming connections keep the normal default")
+
+        // Bonjour answers come back to the resolver as incoming multicast on
+        // 5353 (#431). They get the same default, rules still win, and only
+        // Apple's signed resolver gets it.
+        let bonjourReply = flow(path: resolver, ip: "192.168.1.23", port: 5353, direction: .incoming)
+        check(verdict(bonjourReply, [], .alert, sent: true) == .allow,
+              "a Bonjour answer arriving for the resolver is not asked about in Alert mode")
+        check(verdict(bonjourReply, [], .silentDeny, sent: true) == .allow,
+              "Silent deny with no rule for the resolver does not drop Bonjour answers for the whole Mac")
+        check(verdict(flow(path: resolver, ip: "fe80::1c2b:3a4d:5e6f:7081", port: 5353, direction: .incoming), [], .alert, sent: true) == .allow,
+              "an IPv6 link-local Bonjour answer is let through too")
+        let denyResolverIn = Rule(processPath: resolver, direction: .incoming, action: .deny, scope: .process)
+        check(verdict(bonjourReply, [denyResolverIn], .alert, sent: true) == .deny,
+              "an incoming deny rule the user wrote for the resolver still blocks Bonjour answers")
+        let askResolverIn = Rule(processPath: resolver, direction: .incoming, action: .ask, scope: .process)
+        check(verdict(bonjourReply, [askResolverIn], .silentAllow, sent: true) == .ask,
+              "an incoming ask rule the user wrote for the resolver still asks")
+        check(verdict(bonjourReply, [denyResolver], .alert, sent: true) == .allow,
+              "an outgoing-only deny rule for the resolver does not reach its incoming answers")
+        check(verdict(bonjourReply, [], .alert, sent: false) == .ask,
+              "an incoming flow at the resolver's path the extension did not vouch for is asked about like any app")
+        check(verdict(bonjourReply, [], .silentDeny, sent: false) == .deny,
+              "an incoming flow at the resolver's path the extension did not vouch for is blocked in Silent deny like any app")
+        let otherListener = flow(path: "/usr/libexec/rapportd", ip: "192.168.1.23", port: 5353, direction: .incoming)
+        check(verdict(otherListener, [], .alert, sent: false) == .ask,
+              "another process receiving on 5353 keeps the normal default")
+
+        // An app can hand the resolver its own encrypted DNS server
+        // (Network.framework's resolver configuration). The resolver sends
+        // that lookup and it is attributed to the app (#432). The default
+        // stays allow for it: the resolver's own encrypted lookups also go
+        // to servers no configuration lists (a designated resolver found by
+        // DDR, a DNS settings profile), and asking about those stalls DNS
+        // for the whole Mac. What the user wrote for the app still decides.
+        let appResolver = flow(path: safari, ip: "203.0.113.7", port: 443, host: "doh.example.net")
+        check(verdict(appResolver, [], .alert, sent: true) == .allow,
+              "an app's own encrypted resolver, reached through the system resolver, gets the resolver's default")
+        check(verdict(appResolver, [], .silentDeny, sent: true) == .allow,
+              "Silent deny does not cut an app's lookups through the system resolver either")
+        check(verdict(appResolver, [denySafari], .silentAllow, sent: true) == .deny,
+              "a deny rule for the app blocks its own encrypted resolver")
+        let denySafariResolver = Rule(processPath: safari, remoteHost: "doh.example.net", direction: .outgoing,
+                                      action: .deny, scope: .domain)
+        check(verdict(appResolver, [denySafariResolver], .alert, sent: true) == .deny,
+              "a deny rule for the app and that resolver's name blocks it")
+        check(verdict(flow(path: safari, ip: "203.0.113.8", port: 443, host: "www.example.net"),
+                      [denySafariResolver], .alert, sent: true) == .allow,
+              "that rule leaves the app's other lookups through the system resolver alone")
+        let denyResolverHost = Rule(remoteHost: "doh.example.net", direction: .outgoing, action: .deny, scope: .domain)
+        check(verdict(appResolver, [denyResolverHost], .alert, sent: true) == .deny,
+              "a deny rule for the resolver's name, for any app, blocks it")
+        let askSafari = Rule(processPath: safari, direction: .outgoing, action: .ask, scope: .process)
+        check(verdict(appResolver, [askSafari], .silentAllow, sent: true) == .ask,
+              "an ask rule for the app still asks about its own encrypted resolver")
+        check(verdict(appResolver, [], .alert, sent: false) == .ask,
+              "the same flow sent by the app itself is asked about like any of its connections")
+        // DDR: with 1.1.1.1 configured, the resolver may upgrade to an
+        // encrypted server at another address of the same operator.
+        check(verdict(flow(path: safari, ip: "1.0.0.1", port: 443), [], .alert, sent: true) == .allow,
+              "an encrypted resolver the Mac discovered at an address it was not configured with is let through")
 
         // Path AND signature (#30): the extension vouches only when both hold.
         check(!RuleMatcher.isSystemResolver(senderPath: resolver, passesRequirement: false),

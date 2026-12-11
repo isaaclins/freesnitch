@@ -860,7 +860,7 @@ mutate_and_expect_failure failed-removal-drops-reason \
   'unsavable: removesBootSnapshot ? self.state?.filterPersistenceUnsavable : nil' 'unsavable: nil'
 mutate_and_expect_failure removal-giveup-generic-message \
   Sources/GUI/App/SystemExtensionManager.swift \
-  'let message = removal' 'let message = state?.filterPersistenceUnsavable != nil'
+  'let message: PSLogMessage = removal' 'let message: PSLogMessage = state?.filterPersistenceUnsavable != nil'
 mutate_and_expect_failure removal-giveup-logs-without-filter \
   Sources/GUI/App/SystemExtensionManager.swift \
   'if removal && state?.filterPersistenceUnsavable == nil {' 'if false {'
@@ -884,7 +884,7 @@ mutate_and_expect_failure off-save-shows-banner \
   'if !filterOff.saveFailureShowsBanner {' 'if false {'
 mutate_and_expect_failure off-branch-falls-through \
   Sources/GUI/App/SystemExtensionManager.swift \
-  $'offDetail)\n            }\n            return' 'offDetail)\n            }'
+  $'saves the current rules again.")\n            }\n            return' $'saves the current rules again.")\n            }'
 mutate_and_expect_failure off-not-noticed \
   Sources/GUI/App/SystemExtensionManager.swift \
   'self.apply(self.filterOff.observed(configured: true, enabled: mgr.isEnabled,' 'self.apply(self.filterOff.observed(configured: true, enabled: true,'

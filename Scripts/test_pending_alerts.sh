@@ -18,6 +18,13 @@
 #     immediately with the fail-open default instead of queueing
 #   - an id that never existed is refused with its own specific outcome
 #   - with no app attached the list is empty and states the reason
+#
+# A second harness runs the app's own question queue (#511), compiled from
+# Sources/GUI/ViewModels/AlertQuestionQueue.swift: a repeat of an open question
+# is allowed, adds no question and is counted on it; answering it in the app,
+# from the command line, through registry overflow or not at all writes exactly
+# one repeats line with the right count (none without repeats); and the
+# queue-full and known-contact paths still write their own lines.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -103,6 +110,13 @@ struct PendingAlertHarness {
 
     static func heldRegistry() -> PendingAlertRegistry {
         PendingAlertRegistry { _, _ in }
+    }
+
+    /// An uptime clock the harness moves by hand, separately from the wall
+    /// clock it passes to each read, so sleep and clock changes can be replayed.
+    final class ManualUptime: @unchecked Sendable {
+        private(set) var now = SuspendingClock.now
+        func advance(_ seconds: Double) { now = now.advanced(by: .milliseconds(Int64(seconds * 1000))) }
     }
 
     static func main() {
@@ -235,15 +249,19 @@ struct PendingAlertHarness {
         // races the real clock.
         do {
             var scheduled: [(after: TimeInterval, fire: () -> Void)] = []
-            let registry = PendingAlertRegistry { after, fire in scheduled.append((after, fire)) }
+            let uptime = ManualUptime()
+            let registry = PendingAlertRegistry(scheduleExpiry: { after, fire in scheduled.append((after, fire)) },
+                                                uptime: { uptime.now })
             let now = Date()
             let alert = descriptor(askedAt: now, lifetime: 10)
             let log = ResolutionLog()
             _ = registry.register(alert, now: now, onResolve: log.append)
             equal(scheduled.map(\.after), [10], "the expiry timer is set for the alert's own deadline")
+            uptime.advance(9.9)
             equal(registry.pending(now: now.addingTimeInterval(9.9)).map(\.id), [alert.id],
                   "an alert is still answerable just before its deadline")
             equal(log.count, 0, "nothing resolves an alert before its deadline")
+            uptime.advance(0.1)
             registry.expireDueEntries(now: now.addingTimeInterval(10))
             equal(log.count, 1, "an unanswered alert is resolved exactly once at its deadline")
             equal(log.first?.kind, .expired, "the unanswered alert resolves as expired")
@@ -260,6 +278,54 @@ struct PendingAlertHarness {
                 exit(1)
             }
             pass("answering an expired alert reports that it expired")
+        }
+
+        // MARK: registry expiry ignores the wall clock and pauses in sleep (#559)
+        // The extension's ask timeout counts uptime, which stands still while
+        // the Mac sleeps and never jumps with the system clock. The registry
+        // has to count the same way, or a question is closed with an allow
+        // while its flow could still have been denied.
+        do {
+            let uptime = ManualUptime()
+            let registry = PendingAlertRegistry(scheduleExpiry: { _, _ in }, uptime: { uptime.now })
+            let asked = Date()
+            let alert = descriptor(askedAt: asked, lifetime: PendingAlertLimits.maxLifetime)
+            let log = ResolutionLog()
+            _ = registry.register(alert, now: asked, onResolve: log.append)
+
+            // Someone sets the clock an hour ahead five seconds in.
+            uptime.advance(5)
+            let jumped = asked.addingTimeInterval(3600)
+            equal(registry.pending(now: jumped).map(\.id), [alert.id],
+                  "a forward change of the wall clock does not expire a live question")
+            registry.expireDueEntries(now: jumped)
+            equal(log.count, 0, "nothing is resolved by the clock change")
+
+            // The Mac sleeps for ten minutes twenty seconds in: the wall clock
+            // moves on, uptime does not.
+            uptime.advance(15)
+            let woke = jumped.addingTimeInterval(600)
+            equal(registry.pending(now: woke).map(\.id), [alert.id],
+                  "a question on screen when the Mac went to sleep is still answerable after waking")
+            check(registry.pending(now: woke).first?.secondsRemaining(now: woke) == Int(PendingAlertLimits.maxLifetime) - 20,
+                  "after waking, freesnitch alerts shows the time actually left, not the wall clock's 0s")
+            equal(log.count, 0, "sleep does not use up the answer window")
+
+            // After waking it keeps exactly the window it had left.
+            uptime.advance(PendingAlertLimits.maxLifetime - 20 - 0.1)
+            equal(registry.pending(now: woke).count, 1, "the rest of the window is still there just before it ends")
+            uptime.advance(0.1)
+            equal(registry.pending(now: woke).count, 0, "the question expires once its uptime window ends")
+            equal(log.count, 1, "it is resolved exactly once")
+            equal(log.first?.kind, .expired, "it resolves as expired, so the fail-open default still applies")
+
+            // A backward change cannot hold a question past its window either.
+            let later = descriptor(askedAt: woke, lifetime: 10)
+            let laterLog = ResolutionLog()
+            _ = registry.register(later, now: woke, onResolve: laterLog.append)
+            uptime.advance(10)
+            registry.expireDueEntries(now: woke.addingTimeInterval(-3600))
+            equal(laterLog.first?.kind, .expired, "a backward change of the wall clock does not keep a question open")
         }
 
         // MARK: the expiry timer alone resolves an unanswered alert, once
@@ -550,7 +616,9 @@ struct PendingAlertHarness {
         do {
             // Replays the report: A is asked, B queues behind it ten seconds
             // later, nobody answers either.
-            let start = ContinuousClock.now
+            // Suspending clock, the one the extension's timeout counts on
+            // (#559): this line only compiles while the type uses it.
+            let start = SuspendingClock.now
             let a = UUID(), b = UUID()
             var deadlines = PendingAlertDeadlines()
             deadlines.start(a, at: start)
@@ -606,6 +674,274 @@ xcrun swiftc -O \
 
 "$TMP/build/run" | tee "$TMP/harness.log"
 
+# The app's own question queue (#511): the code that decides which connections
+# become a question, which are let through and counted, and which line each
+# closing writes. It is compiled from the real file and driven through every
+# path, so a change to how repeats are counted or logged fails here even when
+# the source text around it stays the same.
+cat > "$TMP/queue.swift" <<'SWIFT'
+import Foundation
+
+@main
+struct AlertQueueHarness {
+    static var failures = 0
+
+    static func check(_ condition: Bool, _ message: String) {
+        if condition {
+            print("alert queue harness: PASS: \(message)")
+        } else {
+            failures += 1
+            print("alert queue harness: FAIL: \(message)")
+        }
+    }
+
+    /// Every answer a flow got, in order.
+    final class Replies {
+        var answers: [(allow: Bool, remember: Bool)] = []
+        var reply: (Bool, Bool) -> Void { { [self] in answers.append(($0, $1)) } }
+    }
+
+    static func connection(_ app: String = "curl", host: String = "example.com",
+                           ip: String = "93.184.216.34", port: Int = 443) -> Connection {
+        Connection(pid: 42, processName: app, processPath: "/usr/bin/\(app)",
+                   remoteHost: host, remoteIP: ip, remotePort: port)
+    }
+
+    /// What AppState does with an arrival: let it through on the spot when
+    /// the queue says so.
+    static func present(_ c: Connection, into queue: inout [PendingConnectionAlert],
+                        knownContact: Bool = false, capacity: Int = 12,
+                        replies: Replies) -> (AlertArrival, [AlertLogLine]) {
+        let result = queue.admit(c, allowAsKnownContact: knownContact, capacity: capacity, reply: replies.reply)
+        if result.arrival.letThroughNow { replies.reply(true, false) }
+        return result
+    }
+
+    /// What AppState does with a closing: answer the flow, then log.
+    static func close(_ id: UUID, _ closing: AlertClosing,
+                      in queue: inout [PendingConnectionAlert]) -> [AlertLogLine]? {
+        guard let closed = queue.closeAlert(id: id, because: closing) else { return nil }
+        closed.answer()
+        return closed.logLines
+    }
+
+    static func resolution(_ kind: PendingAlertResolution.Kind, allow: Bool? = nil) -> PendingAlertResolution {
+        PendingAlertResolution(kind: kind, allow: allow, answeredBy: kind == .answered ? .cli : nil, at: Date())
+    }
+
+    static let repeatsLine = { (count: Int) in
+        "Allowed curl to reach example.com \(count) more times without asking, because the same question was already on screen."
+    }
+    static let unansweredLine = "Allowed curl to reach example.com, because nobody answered the question in time."
+
+    static func silent(_ line: AlertLogLine?, _ message: String) -> Bool {
+        line == AlertLogLine(level: "warning", message: message, namesHistory: true)
+    }
+
+    /// A question for curl -> example.com that let `repeats` repeats through.
+    static func waitingQuestion(repeats: Int, replies: Replies) -> (UUID, [PendingConnectionAlert]) {
+        var queue: [PendingConnectionAlert] = []
+        let (first, _) = present(connection(), into: &queue, replies: replies)
+        guard case .asked(let alert) = first else { return (UUID(), queue) }
+        for _ in 0..<repeats { _ = present(connection(), into: &queue, replies: replies) }
+        return (alert.id, queue)
+    }
+
+    static func main() {
+        // A first contact becomes a question and waits.
+        do {
+            let replies = Replies()
+            var queue: [PendingConnectionAlert] = []
+            let (arrival, lines) = present(connection(), into: &queue, replies: replies)
+            var askedID: UUID?
+            if case .asked(let alert) = arrival { askedID = alert.id }
+            check(askedID != nil && queue.count == 1 && queue.first?.id == askedID,
+                  "a first contact is queued as one question")
+            check(!arrival.letThroughNow && replies.answers.isEmpty && lines.isEmpty,
+                  "the asked flow waits for an answer and nothing is logged yet")
+
+            // The same app and destination again while it is open.
+            let (repeated, repeatLines) = present(connection(), into: &queue, replies: replies)
+            var repeatOf: UUID?
+            if case .repeatOf(let id) = repeated { repeatOf = id }
+            check(repeatOf == askedID, "the same app and destination is counted on the open question")
+            check(queue.count == 1, "a repeat adds no new question")
+            check(queue.first?.repeatsAllowed == 1, "a repeat raises repeatsAllowed on the open question to 1")
+            check(replies.answers.count == 1 && replies.answers.first?.allow == true
+                      && replies.answers.first?.remember == false,
+                  "the repeat is allowed at once, without remembering anything")
+            check(repeatLines.isEmpty, "a repeat writes no line of its own")
+            _ = present(connection(), into: &queue, replies: replies)
+            check(queue.first?.repeatsAllowed == 2 && queue.count == 1,
+                  "a second repeat raises the count to 2, still one question")
+
+            // A different port, a different host or a different app is its own question.
+            _ = present(connection(port: 80), into: &queue, replies: replies)
+            _ = present(connection(host: "example.org"), into: &queue, replies: replies)
+            _ = present(connection("wget"), into: &queue, replies: replies)
+            check(queue.count == 4 && queue.first?.repeatsAllowed == 2,
+                  "another port, host or app is a new question, not a repeat")
+        }
+
+        // Answered in the app.
+        do {
+            let replies = Replies()
+            var (id, queue) = waitingQuestion(repeats: 2, replies: replies)
+            let lines = close(id, .answeredHere(allow: false, remember: true), in: &queue)
+            check(queue.isEmpty, "answering in the app takes the question off the queue")
+            check(replies.answers.count == 3 && replies.answers.last?.allow == false
+                      && replies.answers.last?.remember == true,
+                  "answering in the app gives the flow that answer, once")
+            check(lines?.count == 1 && silent(lines?.first, repeatsLine(2)),
+                  "answering in the app logs exactly one line with the 2 repeats")
+            check(close(id, .answeredHere(allow: true, remember: false), in: &queue) == nil && replies.answers.count == 3,
+                  "a second answer to the same question does nothing")
+
+            let none = Replies()
+            var (quiet, quietQueue) = waitingQuestion(repeats: 0, replies: none)
+            check(close(quiet, .answeredHere(allow: true, remember: false), in: &quietQueue)?.isEmpty == true,
+                  "answering in the app with no repeats logs nothing")
+        }
+
+        // Answered from the command line.
+        do {
+            let closing = AlertClosing(helperResolution: resolution(.answered, allow: false))
+            check(closing == .answeredFromCommandLine(allow: false),
+                  "the helper's answered report closes the question as a command line answer")
+            let replies = Replies()
+            var (id, queue) = waitingQuestion(repeats: 3, replies: replies)
+            let lines = closing.flatMap { close(id, $0, in: &queue) }
+            check(replies.answers.last.map { !$0.allow && !$0.remember } == true,
+                  "a command line deny reaches the flow without a rule from the app")
+            check(lines?.filter { $0.namesHistory }.count == 1 && silent(lines?.first, repeatsLine(3)),
+                  "a command line answer logs exactly one repeats line, with the count 3")
+            check(lines?.last == AlertLogLine(level: "info",
+                                              message: "A connection alert was answered from the command line: deny.",
+                                              namesHistory: false),
+                  "a command line answer also says it came from the command line")
+
+            let none = Replies()
+            var (quiet, quietQueue) = waitingQuestion(repeats: 0, replies: none)
+            let quietLines = AlertClosing(helperResolution: resolution(.answered, allow: true))
+                .flatMap { close(quiet, $0, in: &quietQueue) }
+            check(quietLines == [AlertLogLine(level: "info",
+                                              message: "A connection alert was answered from the command line: allow.",
+                                              namesHistory: false)],
+                  "a command line answer with no repeats logs no repeats line")
+        }
+
+        // The helper's registry overflowed, so nobody can answer it there.
+        do {
+            let closing = AlertClosing(helperResolution: resolution(.overflow))
+            check(closing == .registryOverflow, "the helper's overflow report closes the question as an overflow")
+            let replies = Replies()
+            var (id, queue) = waitingQuestion(repeats: 1, replies: replies)
+            let lines = closing.flatMap { close(id, $0, in: &queue) }
+            check(replies.answers.last.map { $0.allow == PendingAlertRegistry.defaultDecision && !$0.remember } == true
+                      && PendingAlertRegistry.defaultDecision,
+                  "a registry overflow lets the flow through with the fail-open default")
+            check(lines?.count == 1 && silent(lines?.first, repeatsLine(1)),
+                  "a registry overflow logs exactly one line with the 1 repeat")
+
+            let none = Replies()
+            var (quiet, quietQueue) = waitingQuestion(repeats: 0, replies: none)
+            check(closing.flatMap { close(quiet, $0, in: &quietQueue) }?.isEmpty == true,
+                  "a registry overflow with no repeats logs nothing")
+        }
+
+        // Nobody answered in time.
+        do {
+            check(AlertClosing(helperResolution: resolution(.expired)) == .unanswered,
+                  "the helper's expiry report closes the question as unanswered")
+            check(AlertClosing(helperResolution: resolution(.withdrawn)) == nil,
+                  "the helper confirming the app's own withdrawal changes nothing")
+            let replies = Replies()
+            var (id, queue) = waitingQuestion(repeats: 2, replies: replies)
+            let lines = close(id, .unanswered, in: &queue)
+            check(replies.answers.last.map { $0.allow && !$0.remember } == true,
+                  "an unanswered question lets its flow through")
+            check(lines?.count == 2 && silent(lines?.first, repeatsLine(2)) && silent(lines?.last, unansweredLine),
+                  "an unanswered question logs one repeats line and one unanswered line")
+            let none = Replies()
+            var (quiet, quietQueue) = waitingQuestion(repeats: 0, replies: none)
+            let quietLines = close(quiet, .unanswered, in: &quietQueue)
+            check(quietLines?.count == 1 && silent(quietLines?.first, unansweredLine),
+                  "an unanswered question with no repeats logs only the unanswered line")
+        }
+
+        // The queue is full.
+        do {
+            let replies = Replies()
+            var queue: [PendingConnectionAlert] = []
+            for port in 1...3 { _ = present(connection(port: port), into: &queue, capacity: 3, replies: replies) }
+            let (arrival, lines) = present(connection(port: 4), into: &queue, capacity: 3, replies: replies)
+            var full = false
+            if case .queueFull = arrival { full = true }
+            check(full && arrival.letThroughNow && !arrival.changesQueue && queue.count == 3,
+                  "a new question beyond the capacity is let through, not queued")
+            check(replies.answers.count == 1 && replies.answers[0].allow && !replies.answers[0].remember,
+                  "the overflowing flow is allowed at once")
+            check(lines.count == 1 && silent(lines.first,
+                  "Allowed curl to reach example.com without asking, because 3 questions were already waiting."),
+                  "the queue-full path logs its own line, with the number waiting")
+            let (repeated, repeatLines) = present(connection(port: 2), into: &queue, capacity: 3, replies: replies)
+            var isRepeat = false
+            if case .repeatOf = repeated { isRepeat = true }
+            check(isRepeat && repeatLines.isEmpty && queue[1].repeatsAllowed == 1,
+                  "a repeat of a waiting question is still counted on it when the queue is full")
+        }
+
+        // A known contact never becomes a question.
+        do {
+            let replies = Replies()
+            var queue: [PendingConnectionAlert] = []
+            _ = present(connection(), into: &queue, replies: replies)
+            let (arrival, lines) = present(connection(), into: &queue, knownContact: true, replies: replies)
+            var known = false
+            if case .knownContact = arrival { known = true }
+            check(known && arrival.letThroughNow && !arrival.changesQueue
+                      && queue.count == 1 && queue[0].repeatsAllowed == 0,
+                  "a known contact is let through without touching the queue")
+            check(replies.answers.count == 1 && replies.answers[0].allow,
+                  "the known contact is allowed at once")
+            check(lines.count == 1 && silent(lines.first,
+                  "Allowed curl to reach example.com without asking, because this app already reaches it."),
+                  "the known-contact path logs its own line")
+        }
+
+        // A connection with no name or host still leaves a readable line.
+        do {
+            let line = AlertSilentAllow.unanswered.logLine(for: connection("", host: "", ip: ""))
+            check(line.message == "Allowed an app to reach a destination, because nobody answered the question in time.",
+                  "a line for a nameless connection still names the app and destination with a fallback")
+        }
+
+        if failures > 0 {
+            print("alert queue harness: \(failures) failure(s)")
+            exit(1)
+        }
+    }
+}
+SWIFT
+
+if xcrun swiftc -O \
+  -sdk "$(xcrun --show-sdk-path)" \
+  -target arm64-apple-macos13.0 \
+  -parse-as-library \
+  -o "$TMP/build/queue" \
+  "$ROOT"/Sources/Shared/*.swift \
+  "$ROOT/Sources/GUI/ViewModels/AlertQuestionQueue.swift" \
+  "$TMP/queue.swift" 2>"$TMP/queue-build.log"; then
+  if "$TMP/build/queue"; then
+    pass "the app's question queue counts and logs every path as expected"
+  else
+    fail "the app's question queue harness failed"
+  fi
+else
+  cat "$TMP/queue-build.log" >&2
+  fail "the question queue harness does not compile against AlertQuestionQueue.swift"
+fi
+
 harness_value() {
   sed -n "s/^harness-value $1=//p" "$TMP/harness.log"
 }
@@ -614,7 +950,7 @@ harness_value() {
 # actually hold the flow. Read both of those out of the real files rather than
 # trusting a constant that could drift.
 MAX_LIFETIME="$(harness_value maxLifetime)"
-EXTENSION_TIMEOUT="$(rg -o 'private let askTimeout: TimeInterval = ([0-9]+)' -r '$1' "$ROOT/Sources/NetExt/FilterDataProvider.swift" | sed -n 1p)"
+EXTENSION_TIMEOUT="$(rg -o 'private static let askTimeout: TimeInterval = ([0-9]+)' -r '$1' "$ROOT/Sources/NetExt/FilterDataProvider.swift" | sed -n 1p)"
 HELPER_TIMEOUT="$(rg -o 'static let askTimeout: TimeInterval = ([0-9]+)' -r '$1' "$ROOT/Sources/Helper/HelperService.swift" | sed -n 1p)"
 
 [[ -n "$MAX_LIFETIME" && -n "$EXTENSION_TIMEOUT" && -n "$HELPER_TIMEOUT" ]] \
@@ -653,24 +989,29 @@ require_text "$HELPER" "XPCPeerValidator.isCLI(connection)" \
 require_text "$HELPER" "storedProfile = updated.appendToActiveProfile(rule).profile" \
   "the helper stores a remembered CLI answer in the active profile"
 # Fail open is still the extension's answer to an unanswered flow.
-require_text "$PROVIDER" "workQueue.asyncAfter(deadline: .now() + askTimeout) { resumeOnce(NEFilterNewFlowVerdict.allow(), .unfiltered) }" \
+# (PausedFlowResumer settles the ask as `.unanswered` at the deadline;
+# Scripts/test_paused_flow_resume.sh runs that.)
+require_text "$PROVIDER" "case .unanswered: observe(.unfiltered)" \
+  "an unanswered flow is still recorded as let through, not decided"
+require_text "$PROVIDER" "let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()" \
   "an unanswered flow still resumes with the fail-open allow verdict"
 # The app is still the only process that answers the extension.
 require_text "$APP_STATE" "registerPendingAlertWithHelper(alert)" \
   "the app registers the alert it presents"
 require_text "$APP_STATE" "withdrawPendingAlertFromHelper(alert.id)" \
   "the app claims the registry entry when a human answers in the app"
-require_text "$APP_STATE" "guard finishAlert(id: alert.id, allow: allow, remember: remember) else { return }" \
+require_text "$APP_STATE" "guard closeAlert(id: alert.id, because: .answeredHere(allow: allow, remember: remember)) else { return }" \
   "the app answers each alert exactly once"
-require_text "$APP_STATE" "PendingAlertRegistry.defaultDecision" \
-  "the app applies the fail-open default when the registry cannot queue an alert"
-# A repeat of a question already on screen is allowed without asking, so it is
-# counted on that question and logged when the question closes (#245). Without
-# these it went through with no record at all.
-require_text "$APP_STATE" "pendingAlerts[waitingIndex].repeatsAllowed += 1" \
-  "a repeat of a waiting question is counted on that question"
-require_text "$APP_STATE" "recordSilentAllow(alert.connection, because: .sameQuestionOnScreen(alert.repeatsAllowed))" \
-  "closing a question logs the repeats it let through"
+# How repeats are counted and what each closing logs is run by the queue
+# harness above (#245, #511). These only check the app still goes through it.
+require_text "$APP_STATE" "let (arrival, lines) = queue.admit(c, allowAsKnownContact: knownContact," \
+  "the app sends every connection it is asked about through the queue the harness drives"
+require_text "$APP_STATE" "if arrival.letThroughNow { reply(true, false) }" \
+  "the app lets through on the spot exactly what the queue says"
+require_text "$APP_STATE" "guard let closing = AlertClosing(helperResolution: resolution) else { return }" \
+  "the app closes a registered question the way the harness maps the helper's report"
+require_text "$APP_STATE" "closed.logLines.forEach(appendAlertLog)" \
+  "the app writes the lines each closing returns"
 require_text "$ROOT/Sources/GUI/Views/ConnectionAlert.swift" "alert.repeatsAllowed" \
   "the alert shows how many repeats were let through while it waited"
 # A question nobody answers is closed by the app before the extension lets its
@@ -683,7 +1024,17 @@ require_text "$APP_STATE" "alertDeadlines.start(id, at: .now)" \
   "the app keeps its answer deadlines in the type the harness replays"
 require_text "$APP_STATE" "for id in alertDeadlines.due(at: now) {" \
   "the app closes exactly the questions whose deadline has passed"
-require_text "$APP_STATE" "guard finishAlert(id: id, allow: PendingAlertRegistry.defaultDecision, remember: false) else { return }" \
+# The app's window and the registry pause during sleep and ignore the wall
+# clock, like the extension's uptime-based ask timeout (#559).
+require_text "$APP_STATE" "try? await Task.sleep(for: .seconds(PendingAlertLimits.maxLifetime), clock: .suspending)" \
+  "the app's answer window waits on the suspending clock"
+require_text "$APP_STATE" "private func expireDueAlerts(now: SuspendingClock.Instant)" \
+  "the app checks its answer deadlines on the suspending clock"
+require_text "$ROOT/Sources/Shared/PendingAlerts.swift" "uptime: @escaping UptimeClock = { SuspendingClock.now }" \
+  "the helper's registry expires entries on the suspending clock by default"
+require_text "$ROOT/Sources/NetExt/PausedFlowResumer.swift" "DispatchTime.now().uptimeNanoseconds" \
+  "the extension's ask timeout still counts uptime, the clock the app and registry match"
+require_text "$APP_STATE" "closeAlert(id: id, because: .unanswered)" \
   "an unanswered question is closed with the fail-open allow and taken off the queue"
 # The next question then takes its place on its own, so the window ignores
 # answers for a moment after the question changes: a click or Return meant for
@@ -692,7 +1043,7 @@ require_text "$ROOT/Sources/GUI/Views/ConnectionAlert.swift" ".onChange(of: aler
   "the alert ignores answers for a moment after the question on screen changes"
 require_text "$ROOT/Sources/GUI/Views/ConnectionAlert.swift" ".disabled(!answerable)" \
   "the Allow and Deny buttons are off while answers are held"
-if grep -A3 -F "case .expired:" "$APP_STATE" | grep -Fq "expireUnansweredAlert(id: id)"; then
+if grep -A3 -F "case .unanswered:" "$APP_STATE" | grep -Fq "expireUnansweredAlert(id: id)"; then
   pass "the registry's expiry closes the question in the app too"
 else
   fail "the registry's expiry closes the question in the app too"

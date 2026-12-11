@@ -49,9 +49,10 @@ final class UninstallFlowModel: ObservableObject {
         case filterKept(String)
         /// The person cancelled the password prompt.
         case passwordCancelled
-        /// The privileged step failed. `step` says which one, so the headline
-        /// can name what is left; nil when the exit code was not a known step.
-        case helperKept(String, step: PrivilegedUninstall.Step?)
+        /// The step behind the password prompt failed: removing the firewall
+        /// rules, the command link or the data. The helper is untouched; it is
+        /// unregistered only after this step succeeds.
+        case cleanupFailed(String, step: PrivilegedUninstall.Step?)
         /// Everything is removed except the app bundle itself.
         case appKept(String)
     }
@@ -131,7 +132,7 @@ final class UninstallFlowModel: ObservableObject {
         guard case .failed(let failure) = phase else { return }
         switch failure {
         case .filterKept: begin()
-        case .passwordCancelled, .helperKept: finish()
+        case .passwordCancelled, .cleanupFailed: finish()
         case .appKept: quit()
         }
     }
@@ -197,8 +198,8 @@ final class UninstallFlowModel: ObservableObject {
                 case .failure(.cancelled):
                     self.phase = .failed(.passwordCancelled)
                 case .failure(.failed(let reason, let step)):
-                    self.state.appendLog(level: "error", message: String(localized: "Uninstall could not remove the helper and data: \(reason)"))
-                    self.phase = .failed(.helperKept(reason, step: step))
+                    self.state.appendLog(level: "error", message: String(localized: "Uninstall could not finish removing the firewall rules and data: \(reason)"))
+                    self.phase = .failed(.cleanupFailed(reason, step: step))
                 }
             }
         }
@@ -270,7 +271,7 @@ final class UninstallFlowModel: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + hold) {
                 if ending == "cancelled" { self.phase = .failed(.passwordCancelled); return }
                 if ending == "rules" {
-                    self.phase = .failed(.helperKept(PrivilegedUninstall.failureReason(
+                    self.phase = .failed(.cleanupFailed(PrivilegedUninstall.failureReason(
                         code: PrivilegedUninstall.Step.flushAnchor.rawValue,
                         message: ""), step: .flushAnchor))
                     return
@@ -436,6 +437,12 @@ struct UninstallFlowSheet: View {
                 }
             }
             .frame(width: 16)
+            // The symbol is the step's state; read as a word, not as the
+            // symbol's name ("Selected"), or not at all.
+            .accessibilityLabel(warning ? Text("Needs attention")
+                                : done ? Text("Done")
+                                : active ? Text("In progress")
+                                : Text("Not started"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundColor(done || active || warning ? .primary : .secondary)
                 if let note {
@@ -444,6 +451,8 @@ struct UninstallFlowSheet: View {
                 }
             }
         }
+        // One sentence per step: its state, its title and its note.
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -460,13 +469,16 @@ struct UninstallFlowSheet: View {
             failureHeadline(String(localized: "The password prompt was cancelled"))
             Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                 .fixedSize(horizontal: false, vertical: true)
-        case .helperKept(let reason, let step):
+        case .cleanupFailed(let reason, let step):
+            // `step` names what is left, so a failed data step no longer says
+            // the firewall rules stayed, and a failed flush no longer says
+            // FreeSnitch stopped filtering (#619).
             if let step {
                 failureHeadline(step.failureHeadline)
                 Text(step.failureBody)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                failureHeadline(String(localized: "FreeSnitch couldn’t remove its helper and firewall rules"))
+                failureHeadline(String(localized: "FreeSnitch couldn’t finish removing its firewall rules and data"))
                 Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -544,6 +556,7 @@ struct UninstallFlowSheet: View {
     private func headline(_ text: String, icon: String, tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: icon).foregroundColor(tint)
+                .accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .font(.headline)

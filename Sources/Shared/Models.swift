@@ -133,6 +133,10 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
     /// so it can only ever make a deny rule match: claiming another app's id
     /// can get a binary blocked, never let through.
     public var claimedBundleId: String?
+    /// The socket's own address, as `NetMonitor.normalizedAddress` spells
+    /// it. Nil when the source does not know it (the network extension, rows
+    /// saved before #469). Two sockets of one process can differ only here.
+    public var localAddress: String?
     public var localPort: Int
     public var remoteHost: String
     public var remoteIP: String
@@ -165,6 +169,7 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
         processBundleId: String? = nil,
         processTeamId: String? = nil,
         claimedBundleId: String? = nil,
+        localAddress: String? = nil,
         localPort: Int = 0,
         remoteHost: String = "",
         remoteIP: String = "",
@@ -189,6 +194,7 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
         self.processBundleId = processBundleId
         self.processTeamId = processTeamId
         self.claimedBundleId = claimedBundleId
+        self.localAddress = localAddress
         self.localPort = localPort
         self.remoteHost = remoteHost
         self.remoteIP = remoteIP
@@ -212,20 +218,27 @@ extension Connection {
     /// One row per socket: the latest. The helper saves every open connection
     /// again on each poll, under a new id and with the bytes that socket had
     /// moved by then, so summing saved rows counted one socket once per poll
-    /// (#466). Order follows the first row seen for each socket.
+    /// (#466). Two sockets that differ only in their local address stay two
+    /// (#469). Order follows the first row seen for each socket.
     public static func latestPerSocket(_ connections: [Connection]) -> [Connection] {
         struct Key: Hashable {
             let pid: Int32
+            let localAddress: String?
             let localPort: Int
             let remoteIP: String
             let remotePort: Int
             let protocolName: String
             let direction: RuleDirection
+            var withoutLocalAddress: Key {
+                Key(pid: pid, localAddress: nil, localPort: localPort, remoteIP: remoteIP,
+                    remotePort: remotePort, protocolName: protocolName, direction: direction)
+            }
         }
         var order: [Key] = []
         var latest: [Key: Connection] = [:]
         for connection in connections {
-            let key = Key(pid: connection.pid, localPort: connection.localPort, remoteIP: connection.remoteIP,
+            let key = Key(pid: connection.pid, localAddress: connection.localAddress,
+                          localPort: connection.localPort, remoteIP: connection.remoteIP,
                           remotePort: connection.remotePort, protocolName: connection.protocolName,
                           direction: connection.direction)
             guard let kept = latest[key] else {
@@ -238,12 +251,24 @@ extension Connection {
                 : connection.bytesIn + connection.bytesOut > kept.bytesIn + kept.bytesOut
             if newer { latest[key] = connection }
         }
-        return order.compactMap { latest[$0] }
+        // A row saved before #469 has no local address. When the same socket
+        // also has rows with one (it stayed open across the update), the old
+        // row is an earlier snapshot of it, not another socket.
+        let addressed = Set(order.compactMap { $0.localAddress == nil ? nil : $0.withoutLocalAddress })
+        return order
+            .filter { $0.localAddress != nil || !addressed.contains($0.withoutLocalAddress) }
+            .compactMap { latest[$0] }
     }
 }
 
 public struct Profile: Identifiable, Codable, Hashable, Sendable {
     public static let alwaysName = "always"
+
+    /// A profile name as messages show it: in quotes, the way the store's
+    /// refusals name it (#633, #758), with «» in Russian.
+    public static func quoted(_ name: String) -> String {
+        String(localized: "“\(name)”", comment: "A profile name in quotes")
+    }
     public static let defaultName = "default"
 
     public var id: UUID
@@ -319,7 +344,7 @@ public struct ProfileSwitchNotice: Codable, Hashable, Sendable {
 
     public var message: String {
         guard let pausedProfile, pausedRuleCount > 0 else { return String(localized: "\(activeRuleCount) rules active") }
-        return String(localized: "\(activeRuleCount) rules active, \(pausedRuleCount) \(pausedProfile) rules paused")
+        return String(localized: "\(activeRuleCount) rules active, \(pausedRuleCount) \(Profile.quoted(pausedProfile)) rules paused")
     }
 }
 
@@ -432,6 +457,34 @@ public struct MonitorSourceFailure: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Where the switch "Use FreeSnitch for this Mac's DNS" stands (#160).
+public struct SystemDNSStatus: Codable, Sendable, Equatable {
+    /// The user's setting.
+    public var enabled: Bool
+    /// The Mac's network services point at the proxy right now.
+    public var pointed: Bool
+    /// Services left alone, such as a VPN's.
+    public var skipped: [String]
+    /// Why the Mac is not pointed at the proxy although the setting is on,
+    /// or why its own servers came back.
+    public var problem: String?
+    /// Lookups that went to the network's DNS unencrypted in the last
+    /// `unencryptedWindowMinutes` minutes because the DNS over HTTPS server
+    /// could not answer them (#806). Nil from a helper that does not count.
+    public var unencryptedRecently: Int?
+    /// The DNS tab's sentence says "10 minutes": change both together.
+    public static let unencryptedWindowMinutes = 10
+
+    public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil,
+                unencryptedRecently: Int? = nil) {
+        self.enabled = enabled
+        self.pointed = pointed
+        self.skipped = skipped
+        self.problem = problem
+        self.unencryptedRecently = unencryptedRecently
+    }
+}
+
 public struct HelperStatus: Codable, Sendable {
     /// The build the helper process is actually running. Captured when the
     /// process started, so an in-place update cannot change it under a daemon
@@ -488,14 +541,39 @@ public struct HelperStatus: Codable, Sendable {
     /// The GUI shows that, but must not save it as the user's choice: the next
     /// reconnect would then turn enforcement on for real (#510).
     public var enforcementIsOnlyLeftover: Bool { pfctlActive && pfctlLeftover == true && !dnsProxyActive }
+    /// The 127.0.0.1 listeners that failed while pf still holds this
+    /// helper's rules, so enforcement reads as on but the DNS proxy is not
+    /// fully running (#500). A failed `127.0.0.1` listener is the only thing
+    /// that leaves the proxy not running with failures listed: a proxy that
+    /// was stopped on purpose starts a new generation with none. Empty when
+    /// pf is not loaded, when it only holds rules left over from an earlier
+    /// helper (#510), or from helpers that predate the list.
+    public var dnsProxyLostListeners: [DNSListenerFailure] {
+        guard pfctlActive, pfctlLeftover != true, !dnsProxyActive else { return [] }
+        return dnsProxyFailedListeners ?? []
+    }
     /// Whether the running pf ruleset sends packets through FreeSnitch's
     /// anchor. False when the anchor holds the rules but pf only attaches it
     /// after the next restart (#485). Nil while enforcement is off, when it
     /// could not be read, or from helpers that predate the check.
     public var pfAnchorAttached: Bool?
+    /// Lookups the DNS proxy has received since it started, so the app can
+    /// tell whether a VPN really passes lookups on to it (#437). Optional so
+    /// status payloads from older helpers still decode.
+    public var dnsQueries: Int?
+    /// "Use FreeSnitch for this Mac's DNS" (#160). Nil from a helper that
+    /// predates the switch, so the app can hide it there.
+    public var systemDNS: SystemDNSStatus?
     /// The anchor is loaded but packets do not pass through it yet.
     public var pfAnchorWaitsForRestart: Bool { pfctlActive && pfAnchorAttached == false }
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil) {
+    /// True when this helper answers `refreshBlocklistsOutcome` (#505). A
+    /// helper without that call drops it unanswered, so the app asks only a
+    /// helper that says it has it. Nil from helpers that predate it.
+    public var answersRefreshOutcome: Bool?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil) {
+        self.systemDNS = systemDNS
+        self.answersRefreshOutcome = answersRefreshOutcome
+        self.dnsQueries = dnsQueries
         self.connectionHistoryWriteFailure = connectionHistoryWriteFailure
         self.monitorSourceFailures = monitorSourceFailures
         self.pfctlLeftover = pfctlLeftover
@@ -551,13 +629,20 @@ public struct BlocklistInfo: Codable, Sendable, Identifiable, Hashable {
     public var enabled: Bool
     public var lastUpdated: Date?
     public var entryCount: Int
-    public init(id: UUID = UUID(), name: String, url: String, enabled: Bool = true, lastUpdated: Date? = nil, entryCount: Int = 0) {
+    /// Why the last download of this list failed, or nil once one succeeded.
+    /// Set by every download, not only "Refresh Lists": switching a list on,
+    /// a profile change and the helper's start and schedule download too, and
+    /// their failures used to reach only the log (#513). The saved entries
+    /// keep blocking while it is set. Absent from an older helper's answer.
+    public var lastRefreshError: String?
+    public init(id: UUID = UUID(), name: String, url: String, enabled: Bool = true, lastUpdated: Date? = nil, entryCount: Int = 0, lastRefreshError: String? = nil) {
         self.id = id
         self.name = name
         self.url = url
         self.enabled = enabled
         self.lastUpdated = lastUpdated
         self.entryCount = entryCount
+        self.lastRefreshError = lastRefreshError
     }
 }
 
@@ -626,6 +711,10 @@ public struct AppConstants {
     /// Emitted by the helper when the active profile changes, so a connected
     /// GUI resynchronizes from the helper-owned snapshot instead of guessing.
     public static let profilePolicyChangedLogMessage = "Active profile policy changed; resynchronizing."
+    /// Sent after every round of domain list downloads, whoever started it,
+    /// so the GUI shows the lists' new counts and failed downloads (#513).
+    /// The GUI keeps it out of the activity log: it comes every round.
+    public static let blocklistsDownloadedLogMessage = "Blocklists were downloaded; resynchronizing."
     /// Sent when rules learned the team that signs their app (#364), so the
     /// GUI hands the extension the policy that carries it.
     public static let ruleSigningTeamsLearnedLogMessage = "Rules learned the signing team of their app; resynchronizing."

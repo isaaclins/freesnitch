@@ -58,12 +58,6 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     static let noAnswer = String(localized: "macOS did not answer in time.")
     static let filterSettingsKept = String(localized: "macOS did not let FreeSnitch remove its network filter settings.")
 
-    private enum RequestKind {
-        case activation
-        case deactivation
-        case properties
-    }
-
     @Published var status: Status = .idle
     @Published var uninstallState: UninstallState = .idle
     /// macOS wants the person to allow removing the extension before it
@@ -77,7 +71,10 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     private let extensionIdentifier = AppConstants.bundleIdNetExt
     private let log = OSLog(subsystem: AppConstants.bundleIdGUI, category: "sysext")
     private var bridge: AppCommunicationBridge?
-    private var requestKind: RequestKind = .activation
+    /// The system extension request an answer from macOS must belong to. An
+    /// answer to an older one, like a launch activation approved after the
+    /// uninstall sent its deactivation, is ignored (#395).
+    private var requests = SystemExtensionRequests()
     /// Tells a timeout from an earlier attempt apart from the current one.
     private var deactivationAttempt = 0
     private var filterConfigurationActive = false
@@ -118,6 +115,12 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// no rules. Turning the filter off in System Settings afterwards means
     /// not filtering, not that failure (#382).
     private var abandonedTurnOnShown = false
+    /// The status shows a turn-on that failed while the extension was
+    /// running (the filter configuration couldn't be loaded or saved, or the
+    /// helper gave no rules), whoever asked for it. Turning the filter on in
+    /// System Settings then runs the turn-on again; a failed activation of
+    /// the extension itself still doesn't (#383, #390).
+    private var turnOnFailureShown = false
     /// Bounded, spaced automatic recovery from an extension that is holding a
     /// policy it will not let the helper replace (#70).
     private var snapshotRecovery = FilterRestartRecovery()
@@ -184,12 +187,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .saveCurrentRules:
             // Turned on outside the app: turn it on as activation at launch
             // does, so the current rules are saved again and the firewall
-            // shows as active once that save went through (#361). A build
-            // without the extension only saves the rules, as before, and so
-            // does any state but "not filtering": an activation waiting for
-            // approval or running turns the filter on and reports the state
-            // itself, and after a failed activation the status stays failed
-            // until the extension really connects (#383).
+            // shows as active once that save went through (#361). After a
+            // turn-on that failed with the extension running, it runs the
+            // turn-on again (#390). A build without the extension only saves
+            // the rules, as before, and so does any other state: an
+            // activation waiting for approval or running turns the filter on
+            // and reports the state itself, and after a failed activation the
+            // status stays failed until the extension really connects (#383).
             if hasEmbeddedExtension && settingsTurnOnMayRun {
                 enableFilter(fromSettings: true)
             } else {
@@ -198,14 +202,15 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         }
     }
 
-    /// Shown as not filtering, or an earlier turn-on from System Settings
-    /// failed (the helper gave no rules): turning it on there runs the
-    /// turn-on, so a failed one can be tried again. A failed activation is
-    /// not, it stays failed until the extension connects (#383).
+    /// Shown as not filtering, or an earlier turn-on failed with the
+    /// extension running (from System Settings or after activation): turning
+    /// it on there runs the turn-on, so a failed one can be tried again
+    /// (#390). A failed activation is not, it stays failed until the
+    /// extension connects (#383).
     private var settingsTurnOnMayRun: Bool {
         switch status {
         case .idle: return true
-        case .failed: return turnOnFromSettings
+        case .failed: return turnOnFromSettings || turnOnFailureShown
         default: return false
         }
     }
@@ -254,26 +259,34 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             status = .unsupported
             return
         case .unreadable(let error):
-            fail(String(localized: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again."))
+            fail(String(localized: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again."),
+                 logged: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again.")
             return
         }
         status = .activating
         // A failure from here on is the activation's, not a System Settings
         // turn-on's (#383).
         turnOnFromSettings = false
-        requestKind = .activation
-        let request = OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
-        request.delegate = self
-        OSSystemExtensionManager.shared.submitRequest(request)
+        submit(.activationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main), kind: .activation)
     }
 
     func deactivate() {
         disableFilter()
         // Unreadable may still be a firewall build: ask macOS anyway (#602).
         guard embeddedExtension != .absent else { return }
-        requestKind = .deactivation
-        let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
-        request.delegate = self
+        submit(.deactivationRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main), kind: .deactivation)
+    }
+
+    /// Sends a system extension request. From here on only its answers count.
+    ///
+    /// Each request gets its own delegate, so every answer arrives with the
+    /// request it belongs to whatever object macOS hands back. The request
+    /// holds its delegate weakly: the tracker keeps the current one alive, and
+    /// a replaced one is released or its answers are ignored.
+    private func submit(_ request: OSSystemExtensionRequest, kind: SystemExtensionRequests.Kind) {
+        let answers = SystemExtensionRequestAnswers(manager: self)
+        requests.submitted(answers, kind: kind)
+        request.delegate = answers
         OSSystemExtensionManager.shared.submitRequest(request)
     }
 
@@ -304,6 +317,16 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         }
         uninstallState = .deactivating
         uninstallNeedsApproval = false
+        // The deactivation only goes out once the filter settings are removed.
+        // Until then the launch activation would still be the request answers
+        // count for, and an approval landing in that window turned the filter
+        // on again in the middle of the uninstall. From here no answer to it
+        // counts (#684). One still waiting means nothing filters yet, so the
+        // status says so instead of waiting for an answer that is ignored, and
+        // a failed uninstall leaves it reading "not filtering", which is true.
+        if requests.withdraw() == .activation, status == .activating || status == .needsApproval {
+            status = .idle
+        }
         startDeactivationTimeout(after: Self.deactivationAnswerTimeout)
         // An unreadable bundle may still have staged an extension, so only a
         // build known to be monitor-only skips macOS's answer (#602).
@@ -333,11 +356,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                 self.uninstallState = .failed(Self.filterSettingsKept)
                 return
             }
-            self.requestKind = .deactivation
-            let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: self.extensionIdentifier,
-                                                                       queue: .main)
-            request.delegate = self
-            OSSystemExtensionManager.shared.submitRequest(request)
+            self.submit(.deactivationRequest(forExtensionWithIdentifier: self.extensionIdentifier, queue: .main),
+                        kind: .deactivation)
         }
     }
 
@@ -404,10 +424,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// Asks the system whether a record for the extension still exists, so the
     /// UI can report what macOS holds rather than what we requested.
     private func checkExtensionPresence() {
-        requestKind = .properties
-        let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main)
-        request.delegate = self
-        OSSystemExtensionManager.shared.submitRequest(request)
+        submit(.propertiesRequest(forExtensionWithIdentifier: extensionIdentifier, queue: .main), kind: .properties)
     }
 
     /// Opens the System Settings location where a staged system extension is
@@ -425,6 +442,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     private func enableFilter(fromSettings: Bool = false) {
         turnOnFromSettings = fromSettings
         abandonedTurnOnShown = false
+        turnOnFailureShown = false
         // A snapshot kept for a retry is never the policy activation saves:
         // only the helper's fresh answer below may enable the filter.
         dropScheduledSave()
@@ -532,8 +550,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                         if removalQueued && self.state?.filterPersistenceUnsavable == nil {
                             // A removal while the filter isn't in use: no banner
                             // was shown for it, so none for this (#349).
-                            os_log("Loading the filter configuration to remove the saved boot policy failed: %{public}@",
-                                   log: self.log, type: .info, loadError.sentence)
+                            PSLog.info(self.log, "Loading the filter configuration to remove the saved boot policy failed: \(loadError.sentence)")
                         } else {
                             // While the newest rules are over the limit, the pending
                             // save is the removal: keep the over-limit banner (#340).
@@ -541,7 +558,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                                           unsavable: self.unsavableLogged ? self.state?.filterPersistenceUnsavable : nil)
                         }
                         if failActivation {
-                            self.fail(String(localized: "filter load: \(loadError.localizedDescription)"))
+                            self.failTurnOn(String(localized: "filter load: \(loadError.localizedDescription)"),
+                                            logged: "filter load: \(error: loadError)")
                         }
                     }
                     self.carryOut(next, removal: removalQueued)
@@ -551,8 +569,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                     // load no longer matters and must not raise a warning or
                     // fail an activation that has not run yet.
                     self.endPersistenceTurn()
-                    os_log("A cancelled boot policy load failed: %{public}@", log: self.log, type: .info,
-                           loadError?.sentence ?? "")
+                    PSLog.info(self.log, "A cancelled boot policy load failed: \(loadError?.sentence ?? "")")
                     self.carryOut(next, removal: removalQueued)
                     return
                 case .stop(.noConfiguration):
@@ -640,13 +657,11 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                         if let saveError {
                             if changedOutside && result.runAgainNow {
                                 // Saved again below onto what the user set.
-                                os_log("The filter settings changed outside FreeSnitch during a boot policy save; saving the rules again onto them: %{public}@",
-                                       log: self.log, type: .info, saveError.sentence)
+                                PSLog.info(self.log, "The filter settings changed outside FreeSnitch during a boot policy save; saving the rules again onto them: \(saveError.sentence)")
                             } else if removesBootSnapshot && self.state?.filterPersistenceUnsavable == nil {
                                 // A removal while the filter isn't in use: no
                                 // banner was shown for it, so none for this.
-                                os_log("Removing the saved boot policy failed: %{public}@", log: self.log, type: .info,
-                                       saveError.sentence)
+                                PSLog.info(self.log, "Removing the saved boot policy failed: \(saveError.sentence)")
                             } else if result.reportFailure {
                                 // A failed removal is still about rules that
                                 // can't be kept: keep that reason and banner.
@@ -656,11 +671,11 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 // The filter was turned on, off or removed
                                 // meanwhile; this save no longer matters and
                                 // must not bring the warning back.
-                                os_log("A cancelled boot policy save failed: %{public}@", log: self.log, type: .info,
-                                       saveError.sentence)
+                                PSLog.info(self.log, "A cancelled boot policy save failed: \(saveError.sentence)")
                             }
                             if result.failActivation && completion == .failed {
-                                self.fail(String(localized: "filter save: \(saveError.localizedDescription)"))
+                                self.failTurnOn(String(localized: "filter save: \(saveError.localizedDescription)"),
+                                                logged: "filter save: \(error: saveError)")
                             }
                         } else {
                             if result.removedSavedPolicy {
@@ -669,10 +684,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 // can be kept is saved.
                                 let reason = self.state?.filterPersistenceUnsavable ?? "The current rules could not be saved for the next start."
                                 if save.hadSavedPolicy {
-                                    let message = "Removed the saved rules for the next start. \(reason) "
-                                        + "After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules."
                                     self.state?.appendLog(level: "info", message: String(localized: "Removed the saved rules for the next start. \(self.state?.filterPersistenceUnsavable ?? String(localized: "The current rules could not be saved for the next start.")) After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules."))
-                                    os_log("%{public}@", log: self.log, type: .info, message)
+                                    // The reason can hold an error's text (#617).
+                                    PSLog.info(self.log, "Removed the saved rules for the next start. \(reason) After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules.")
                                 }
                                 if completion == .active || self.filterConfigurationActive {
                                     self.recordFilterDiagnostic(state: "degraded", detail: "The content filter is enabled, but no valid boot policy could be persisted. Future starts will fail open.")
@@ -758,27 +772,23 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .now:
             schedulePersistence(immediate: true)
         case .retry(let delay):
-            os_log("Retrying the boot policy save in %{public}.0f s (attempt %{public}ld)", log: log, type: .info,
-                   delay, persistenceCycle.retry.attempts)
+            PSLog.info(log, "Retrying the boot policy save in \(public: String(format: "%.0f", delay)) s (attempt \(public: persistenceCycle.retry.attempts))")
             schedulePersistence(immediate: false, after: delay)
         case .retriesUsedUp:
             let retries = persistenceCycle.retry.delays.count
             if removal && state?.filterPersistenceUnsavable == nil {
                 // The filter isn't in use, so no banner was shown for this
                 // removal: keep it out of the activity log (#349).
-                os_log("The older saved rules could not be removed after %{public}ld retries. FreeSnitch tries again with the next rule change or when the app restarts.",
-                       log: log, type: .info, retries)
+                PSLog.info(log, "The older saved rules could not be removed after \(public: retries) retries. FreeSnitch tries again with the next rule change or when the app restarts.")
                 return
             }
-            let message = removal
-                ? "The older saved rules could still not be removed after \(retries) retries. "
-                    + "FreeSnitch tries again with the next rule change or when the app restarts."
-                : "The current rules are still not saved for the next start after \(retries) retries. "
-                    + "FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
+            let message: PSLogMessage = removal
+                ? "The older saved rules could still not be removed after \(public: retries) retries. FreeSnitch tries again with the next rule change or when the app restarts."
+                : "The current rules are still not saved for the next start after \(public: retries) retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
             state?.appendLog(level: "error", message: removal
                 ? String(localized: "The older saved rules could still not be removed after \(retries) retries. FreeSnitch tries again with the next rule change or when the app restarts.")
                 : String(localized: "The current rules are still not saved for the next start after \(retries) retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."))
-            os_log("%{public}@", log: log, type: .error, message)
+            PSLog.error(log, message)
         }
     }
 
@@ -809,11 +819,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         if !filterOff.saveFailureShowsBanner {
             // Nothing restarts with these rules while the filter is off, so
             // the banner's warning does not apply; keep it in the log only.
-            let offDetail = "Persisted boot policy \(operation) failed while the filter is off: \(error.sentence) "
-                + "Turning the filter on saves the current rules again."
             if writeLog {
                 state?.appendLog(level: "error", message: String(localized: "Persisted boot policy \(operation) failed while the filter is off: \(error.sentence) Turning the filter on saves the current rules again."))
-                os_log("%{public}@", log: log, type: .error, offDetail)
+                PSLog.error(log, "Persisted boot policy \(public: operation) failed while the filter is off: \(error.sentence) Turning the filter on saves the current rules again.")
             }
             return
         }
@@ -824,7 +832,12 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             ? String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones.")
             : String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.")
         state?.recordFilterPersistenceFailure(shown, unsavable: unsavable, writeLog: writeLog)
-        if writeLog { os_log("%{public}@", log: log, type: .error, detail) }
+        if writeLog {
+            let consequence = unsavable == nil
+                ? "If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones."
+                : "FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules."
+            PSLog.error(log, "Persisted boot policy \(public: operation) failed: \(error.sentence) Live filtering remains unchanged. \(public: consequence)")
+        }
     }
 
     private func disableFilter() {
@@ -941,8 +954,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             // Shown in the banner, whose Send Rules Again tries again; it
             // goes away once rules get through.
             state?.recordFilterRecovery(String(localized: "FreeSnitch lost its connection to the network extension. Send Rules Again, quit and reopen FreeSnitch, or turn the filter off and on to get rule changes and alerts back."))
-            os_log("FreeSnitch lost its connection to the network extension and stopped trying to reconnect.",
-                   log: log, type: .error)
+            PSLog.error(log, "FreeSnitch lost its connection to the network extension and stopped trying to reconnect.")
         case .retry(let delay):
             let registration = ipcRegistration
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -1051,7 +1063,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             + SharedRuleBridge.snapshotRecoveryExhaustedRemediationEnglish
         recordFilterDiagnostic(state: "degraded", detail: detail)
         state?.recordFilterRecovery(String(localized: "The network extension filter could not be restarted (\(reason)). \(SharedRuleBridge.snapshotRecoveryExhaustedRemediation)"))
-        os_log("%{public}@", log: log, type: .error, detail)
+        PSLog.error(log, "The network extension filter could not be restarted (\(public: operation): \(error.localizedDescription)). \(public: SharedRuleBridge.snapshotRecoveryExhaustedRemediationEnglish)")
         done()
     }
 
@@ -1085,10 +1097,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
            persistenceCycle.abandonEnableIfIdle() {
             let reason = snapshotStatus.message ?? String(localized: "the helper returned no authoritative policy")
             let message = String(localized: "filter snapshot unavailable: \(reason)", comment: "Shown after \"The network extension failed:\"")
+            // The wording stays readable in the system log; only the reason,
+            // which is the helper's text, is private (#761).
+            let logged: PSLogMessage = "filter snapshot unavailable: \(reason)"
             if turnOnFromSettings {
-                reportAbandonedSettingsTurnOn(message)
+                reportAbandonedSettingsTurnOn(message, logged: logged)
             } else {
-                failAbandonedTurnOn(message)
+                failAbandonedTurnOn(message, logged: logged)
             }
             return
         }
@@ -1107,7 +1122,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// again meanwhile: then the filter is off as the user set it, and the
     /// app says not filtering instead of a failed turn-on (#382). Read in its
     /// turn on the preferences line, so it sees every earlier save.
-    private func reportAbandonedSettingsTurnOn(_ message: String) {
+    private func reportAbandonedSettingsTurnOn(_ message: String, logged: PSLogMessage) {
         turnOnFromSettings = false
         filterPreferences.run { [weak self] done in
             NEFilterManager.shared().loadFromPreferences { error in
@@ -1121,7 +1136,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                     guard !self.persistenceCycle.enableRequested else { return }
                     if FilterOffState.abandonedTurnOnFailed(fromSettings: true, readFailed: error != nil,
                                                             configured: configured, enabled: enabled) {
-                        self.failAbandonedTurnOn(message)
+                        self.failAbandonedTurnOn(message, logged: logged)
                         return
                     }
                     self.apply(self.filterOff.observed(configured: configured, enabled: enabled, fromOutside: true))
@@ -1135,24 +1150,70 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         }
     }
 
-    private func failAbandonedTurnOn(_ message: String) {
-        fail(message)
+    private func failAbandonedTurnOn(_ message: String, logged: PSLogMessage) {
+        failTurnOn(message, logged: logged)
         abandonedTurnOnShown = true
     }
 
-    private func fail(_ message: String) {
+    /// Turning the filter on failed while the extension was running. Turning
+    /// it on in System Settings afterwards tries again (#390).
+    private func failTurnOn(_ message: String, logged: PSLogMessage? = nil) {
+        fail(message, logged: logged)
+        turnOnFailureShown = true
+        filterOff.turnOnFailed()
+    }
+
+    /// `logged` is the system log's line; without it the shown message,
+    /// which can hold an error's text, is logged as private (#617).
+    private func fail(_ message: String, logged: PSLogMessage? = nil) {
+        turnOnFailureShown = false
         status = .failed(message)
         state?.appendLog(level: "error", message: message)
-        os_log("%{public}@", log: log, type: .error, message)
+        PSLog.error(log, logged ?? .private(message))
     }
 }
 
-extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             didFinishWithResult result: OSSystemExtensionRequest.Result) {
+/// The delegate of one system extension request. It passes each answer on
+/// together with itself, which is how the manager tells which request an
+/// answer belongs to (#395).
+private final class SystemExtensionRequestAnswers: NSObject, OSSystemExtensionRequestDelegate {
+    private weak var manager: SystemExtensionManager?
+
+    init(manager: SystemExtensionManager) {
+        self.manager = manager
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        manager?.answer(from: self, didFinishWithResult: result)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        manager?.answer(from: self, didFailWithError: error)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        manager?.answer(from: self, foundProperties: properties)
+    }
+
+    func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        manager?.answerNeedsUserApproval(from: self)
+    }
+
+    func request(_ request: OSSystemExtensionRequest,
+                 actionForReplacingExtension existing: OSSystemExtensionProperties,
+                 withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
+        return .replace
+    }
+}
+
+extension SystemExtensionManager {
+    /// `request` is the delegate the answer came through, one per request.
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers,
+                                        didFinishWithResult result: OSSystemExtensionRequest.Result) {
         Task { @MainActor in
-            if self.requestKind == .properties { return }
-            guard self.requestKind == .activation else {
+            // An answer to a request sent before the current one is stale.
+            guard let kind = self.requests.kind(answering: request), kind != .properties else { return }
+            guard kind == .activation else {
                 if result == .completed {
                     self.filterConfigurationActive = false
                     self.status = .idle
@@ -1184,16 +1245,21 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers, didFailWithError error: Error) {
         Task { @MainActor in
+            // A replaced request can fail late (macOS may cancel it): that is
+            // not the current request's answer.
+            guard let kind = self.requests.kind(answering: request) else { return }
             let missing = (error as? OSSystemExtensionError)?.code == .extensionNotFound
-            switch self.requestKind {
+            switch kind {
             case .activation:
                 if (error as? OSSystemExtensionError)?.code == .unsupportedParentBundleLocation {
                     // Said plainly: macOS's own text doesn't say which folder (#412).
-                    self.fail(String(localized: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there."))
+                    self.fail(String(localized: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there."),
+                              logged: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there.")
                 } else {
-                    self.fail(String(localized: "Extension activation failed: \(error.localizedDescription)"))
+                    self.fail(String(localized: "Extension activation failed: \(error.localizedDescription)"),
+                              logged: "Extension activation failed: \(error: error)")
                 }
             case .deactivation:
                 if missing {
@@ -1215,10 +1281,10 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             foundProperties properties: [OSSystemExtensionProperties]) {
+    nonisolated fileprivate func answer(from request: SystemExtensionRequestAnswers,
+                                        foundProperties properties: [OSSystemExtensionProperties]) {
         Task { @MainActor in
-            guard self.requestKind == .properties else { return }
+            guard self.requests.kind(answering: request) == .properties else { return }
             let records = properties.filter { $0.bundleIdentifier == self.extensionIdentifier }
             if records.isEmpty {
                 self.uninstallState = .removed
@@ -1235,9 +1301,10 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
         }
     }
 
-    nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+    nonisolated fileprivate func answerNeedsUserApproval(from request: SystemExtensionRequestAnswers) {
         Task { @MainActor in
-            guard self.requestKind != .deactivation else {
+            guard let kind = self.requests.kind(answering: request), kind != .properties else { return }
+            guard kind != .deactivation else {
                 self.uninstallNeedsApproval = true
                 // Waiting on the person now: give them a longer limit, but
                 // never none, or the window-less brew run would wait forever.
@@ -1253,12 +1320,6 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
             self.state?.appendLog(level: "info",
                                   message: String(localized: "Approve FreeSnitch in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering."))
         }
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest,
-                             actionForReplacingExtension existing: OSSystemExtensionProperties,
-                             withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        return .replace
     }
 }
 

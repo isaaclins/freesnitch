@@ -195,7 +195,9 @@ final class FilterDataProvider: NEFilterDataProvider {
     private var snapshotStatus = SharedRuleBridge.SnapshotStatus.unavailable(
         "Network extension has not received a rule snapshot from the GUI."
     )
-    private let workQueue = DispatchQueue(label: "io.isaaclins.freesnitch.netext.work")
+    private let workQueue: DispatchQueue
+    /// When paused flows are resumed, and with what (#483).
+    private let pausedFlows: PausedFlowResumer<FilterDataProvider>
     /// Serial, so watermark writes land in the order the policies were
     /// accepted. Never on the verdict or XPC reply path (#213).
     private let watermarkQueue = DispatchQueue(label: "io.isaaclins.freesnitch.netext.watermark", qos: .utility)
@@ -215,7 +217,8 @@ final class FilterDataProvider: NEFilterDataProvider {
     private let observationSignalLock: UnsafeMutablePointer<os_unfair_lock_s>
     private var observationDrainScheduled = false
     private var observationStopped = false
-    private let askTimeout: TimeInterval = 60
+    /// Longest a flow is held for the user's answer before it is let through.
+    private static let askTimeout: TimeInterval = 60
     /// Accounting for flows whose destination is unknown when the verdict is
     /// required. Held at a stable address, taken with trylock only, and never
     /// held across a log call, so the verdict path can never wait on it.
@@ -234,6 +237,10 @@ final class FilterDataProvider: NEFilterDataProvider {
     private var lateDestinationTracker = LateDestinationTracker()
 
     override init() {
+        let workQueue = DispatchQueue(label: "io.isaaclins.freesnitch.netext.work")
+        self.workQueue = workQueue
+        self.pausedFlows = PausedFlowResumer(scheduler: DispatchPausedFlowScheduler(queue: workQueue),
+                                             resumeFloor: Self.resumeFloor, askTimeout: Self.askTimeout)
         self.observationSignalLock = .allocate(capacity: 1)
         self.observationSignalLock.initialize(to: os_unfair_lock_s())
         self.destinationAccountingLock = .allocate(capacity: 1)
@@ -245,6 +252,7 @@ final class FilterDataProvider: NEFilterDataProvider {
         // destination" triggered by the first event.
         self.lastDestinationLogNanos = DispatchTime.now().uptimeNanoseconds
         super.init()
+        pausedFlows.resumer = self
     }
 
     deinit {
@@ -370,8 +378,9 @@ final class FilterDataProvider: NEFilterDataProvider {
         // path read above, without another one.
         let senderToken = socketFlow.sourceProcessAuditToken ?? socketFlow.sourceAppAuditToken
         let sentByOtherProcess = senderToken != socketFlow.sourceAppAuditToken
-        let sentByResolver = conn.direction == .outgoing
-            && (sentByOtherProcess || conn.processPath == RuleMatcher.systemResolverPath)
+        // An incoming flow (a Bonjour answer on 5353, #431) is checked the
+        // same way: its token names the process it arrived for.
+        let sentByResolver = (sentByOtherProcess || conn.processPath == RuleMatcher.systemResolverPath)
             && systemResolverIdentity.isSystemResolver(processAuditToken: senderToken)
         let context = VerdictContext(flow: socketFlow, prepared: policy.prepared, mode: snapshot.mode,
                                      sentByResolver: sentByResolver, destinationKnown: destinationKnown,
@@ -412,18 +421,15 @@ final class FilterDataProvider: NEFilterDataProvider {
         let observedAt: Date
     }
 
-    private enum PlannedVerdict {
-        case now(NEFilterNewFlowVerdict)
-        /// Paused while the user is asked; `promptAndResume` resumes it.
-        case asking
-    }
+    /// `.asking`: paused while the user is asked; `promptAndResume` resumes it.
+    private typealias PlannedVerdict = PausedFlowPlan<NEFilterNewFlowVerdict>
 
     /// The rules' verdict for a connection whose identity is as known as it
     /// will get. Records the flow and counts the rule that decided it.
     /// `notBefore` is for a flow already paused: any resume, the user's answer
     /// included, waits until then (see `decideOnceIdentityKnown`).
     private func decide(_ conn: Connection, identity: FlowIdentity, context: VerdictContext,
-                        notBefore: DispatchTime? = nil) -> PlannedVerdict {
+                        notBefore: UInt64? = nil) -> PlannedVerdict {
         let observedAt = context.observedAt
         let version = identity.metadata?.version
         let observe: (FlowDecision) -> Void = { [weak self] decision in
@@ -469,38 +475,31 @@ final class FilterDataProvider: NEFilterDataProvider {
 
     /// Decides a paused flow once the bundle identity of its process is known
     /// or `identityWait` has passed, whichever comes first, and resumes it.
+    /// `pausedFlows` keeps any resume, the user's answer included, at least
+    /// `resumeFloor` after this call: `resumeFlow` is only valid once
+    /// `handleNewFlow` has returned the pause, and a read finishing within
+    /// microseconds of it could otherwise resume the flow first (#483).
     private func decideOnceIdentityKnown(_ conn: Connection, context: VerdictContext) {
-        // `resumeFlow` is only valid once `handleNewFlow` has returned the
-        // pause, and nothing here can see that moment. A read finishing within
-        // microseconds of the pause could otherwise resume the flow first, and
-        // a resume macOS ignores would leave the flow held with no deadline
-        // left. So no waited flow is resumed sooner than `resumeFloor` after
-        // it was paused.
-        let earliest = DispatchTime.now() + resumeFloor
-        bundleIdentifierCache.whenIdentityKnown(forExecutablePath: conn.processPath,
-                                                auditToken: context.flow.sourceAppAuditToken,
-                                                timeout: identityWait, queue: workQueue) { [weak self] identity, timedOut in
-            guard let self else { return }
-            if timedOut { self.noteIdentityWaitTimedOut(conn) }
+        pausedFlows.decideOnceIdentityKnown(context.flow, waitForIdentity: { done in
+            bundleIdentifierCache.whenIdentityKnown(forExecutablePath: conn.processPath,
+                                                    auditToken: context.flow.sourceAppAuditToken,
+                                                    timeout: identityWait, queue: workQueue) { [weak self] identity, timedOut in
+                if timedOut { self?.noteIdentityWaitTimedOut(conn) }
+                done(identity)
+            }
+        }, decide: { [weak self] (identity: FlowIdentity, earliest) -> PausedFlowPlan<NEFilterVerdict> in
+            // Gone with the extension: nothing is left to resume the flow.
+            guard let self else { return .asking }
             switch self.decide(Self.connection(conn, with: identity.metadata), identity: identity, context: context,
                                notBefore: earliest) {
-            case .now(let verdict): self.resume(context.flow, with: verdict, notBefore: earliest)
-            case .asking: break
+            case .now(let verdict): return .now(verdict)
+            case .asking: return .asking
             }
-        }
+        })
     }
 
     /// See `decideOnceIdentityKnown`.
-    private let resumeFloor: TimeInterval = 0.02
-
-    /// Resumes a paused flow, but not before `notBefore` when one is given.
-    private func resume(_ flow: NEFilterFlow, with verdict: NEFilterNewFlowVerdict, notBefore: DispatchTime?) {
-        guard let notBefore, DispatchTime.now() < notBefore else {
-            resumeFlow(flow, with: verdict)
-            return
-        }
-        workQueue.asyncAfter(deadline: notBefore) { [weak self] in self?.resumeFlow(flow, with: verdict) }
-    }
+    private static let resumeFloor: TimeInterval = 0.02
 
     /// Only touched on `workQueue`.
     private var identityWaitTimeoutLogged = false
@@ -752,33 +751,35 @@ final class FilterDataProvider: NEFilterDataProvider {
     /// resumed no sooner than `resumeFloor` from now, so it can never beat
     /// the `.pause()` its caller is about to return.
     private func promptAndResume(flow: NEFilterFlow, conn: Connection, observe: @escaping (FlowDecision) -> Void,
-                                 notBefore: DispatchTime? = nil) -> PlannedVerdict {
+                                 notBefore: UInt64? = nil) -> PlannedVerdict {
         let destinationKnown = !conn.remoteIP.isEmpty || !conn.remoteHost.isEmpty
         guard let data = try? JSONEncoder().encode(conn) else {
             observe(.unfiltered)
             return .now(reportingLateDestination(reportingBytes(.allow()), for: flow, port: conn.remotePort,
                                                  destinationKnown: destinationKnown))
         }
-        let notBefore = notBefore ?? DispatchTime.now() + resumeFloor
-        var settled = false
-        let lock = NSLock()
-        let resumeOnce: (NEFilterNewFlowVerdict, FlowDecision) -> Void = { [weak self] verdict, decision in
-            lock.lock(); defer { lock.unlock() }
-            guard let self, !settled else { return }
-            settled = true
-            // Every outcome but a block lets the flow through, so its bytes
-            // are reported (#467). A dropped flow moves nothing.
-            let reported = decision == .blocked ? verdict : self.reportingBytes(verdict)
-            self.resume(flow, with: self.reportingLateDestination(reported, for: flow, port: conn.remotePort,
-                                                                  destinationKnown: destinationKnown),
-                        notBefore: notBefore)
-            observe(decision)
-        }
-
-        let asked = IPCConnection.shared.promptUser(flowJSON: data) { allow, _ in
-            resumeOnce(allow ? NEFilterNewFlowVerdict.allow() : NEFilterNewFlowVerdict.drop(),
-                       allow ? .allowed : .blocked)
-        }
+        // `verdict` runs once, for whichever comes first: the answer, the
+        // allow when the call to the GUI fails (#643), or the timeout's
+        // allow, so a GUI that never answers cannot hold the flow.
+        let asked = pausedFlows.askAndResume(flow, notBefore: notBefore, ask: { answer in
+            IPCConnection.shared.promptUser(flowJSON: data,
+                                            responseHandler: { allow, _ in answer(AskOutcome(userAllowed: allow)) },
+                                            onFailure: { answer(.unanswered) })
+        }, verdict: { [weak self] (outcome: AskOutcome) -> NEFilterVerdict in
+            let letThrough = outcome.letsFlowThrough
+            let verdict: NEFilterNewFlowVerdict = letThrough ? .allow() : .drop()
+            switch outcome {
+            case .allowed: observe(.allowed)
+            case .blocked: observe(.blocked)
+            case .unanswered: observe(.unfiltered)
+            }
+            guard let self else { return verdict }
+            // A flow let through has its bytes reported (#467). A dropped
+            // flow moves nothing.
+            let reported = letThrough ? self.reportingBytes(verdict) : verdict
+            return self.reportingLateDestination(reported, for: flow, port: conn.remotePort,
+                                                 destinationKnown: destinationKnown)
+        })
         if !asked {
             // No GUI connected: fail open so the user's network keeps working.
             // Nothing was asked, so nothing else can resume this flow.
@@ -786,8 +787,6 @@ final class FilterDataProvider: NEFilterDataProvider {
             return .now(reportingLateDestination(reportingBytes(.allow()), for: flow, port: conn.remotePort,
                                                  destinationKnown: destinationKnown))
         }
-        // Safety net: never hold a flow forever if the GUI never answers.
-        workQueue.asyncAfter(deadline: .now() + askTimeout) { resumeOnce(NEFilterNewFlowVerdict.allow(), .unfiltered) }
         return .asking
     }
 
@@ -821,7 +820,9 @@ final class FilterDataProvider: NEFilterDataProvider {
     }
 
     private func isLoopback(_ ip: String) -> Bool {
-        ip.hasPrefix("127.") || ip == "::1" || ip == "localhost"
+        // The same check the address feeds use, so ::ffff:127.0.0.1 is
+        // loopback here too (#636).
+        IPBlocklistPolicy.isLoopback(ip)
     }
 
     /// DHCP and DHCPv6 remain exempt for every policy state, as they are in
@@ -1147,16 +1148,27 @@ final class FilterDataProvider: NEFilterDataProvider {
                 // live XPC update changes only this in-memory policy and never
                 // waits on disk, XPC, or another transport.
                 return status
-            case .rejectedOlder(let currentGeneration), .rejectedConflict(let currentGeneration):
+            case .rejectedOlder(let currentGeneration):
                 let status = SharedRuleBridge.SnapshotStatus.invalid(
-                    "Network extension rejected an invalid live snapshot at generation \(received.generation); current generation is \(currentGeneration). \(SharedRuleBridge.snapshotRejectionRemediation)",
+                    "Network extension rejected an older live rule snapshot (generation \(received.generation); current generation \(currentGeneration)). \(SharedRuleBridge.snapshotRejectionRemediation)",
                     generation: currentGeneration,
                     epoch: current?.epoch,
                     rejection: .olderGeneration
                 )
                 snapshotStatus = status
                 snapshotLock.unlock()
-                PSLog.error(PSLog.netext, "\(public: status.message ?? "Network extension rejected an invalid live snapshot.")")
+                PSLog.error(PSLog.netext, "\(public: status.message ?? "Network extension rejected an older live rule snapshot.")")
+                return status
+            case .rejectedConflict(let currentGeneration):
+                let status = SharedRuleBridge.SnapshotStatus.invalid(
+                    "Network extension rejected an invalid split-brain snapshot: generation \(received.generation) has different policy content than current generation \(currentGeneration). \(SharedRuleBridge.snapshotRejectionRemediation)",
+                    generation: currentGeneration,
+                    epoch: current?.epoch,
+                    rejection: .conflictingContent
+                )
+                snapshotStatus = status
+                snapshotLock.unlock()
+                PSLog.error(PSLog.netext, "\(public: status.message ?? "Network extension rejected an invalid split-brain snapshot.")")
                 return status
             case .rejectedOlderSession(let currentEpoch):
                 let status = SharedRuleBridge.SnapshotStatus.invalid(
@@ -1194,6 +1206,12 @@ final class FilterDataProvider: NEFilterDataProvider {
         defer { snapshotLock.unlock() }
         return snapshotStatus
     }
+}
+
+/// The provider's own `resumeFlow(_:with:)` is what `pausedFlows` calls.
+extension FilterDataProvider: FlowResuming {
+    typealias Flow = NEFilterFlow
+    typealias Verdict = NEFilterVerdict
 }
 
 /// Bounded executable-path to bundle-identifier cache for the verdict path.
@@ -1640,35 +1658,14 @@ final class BundleIdentifierCache: @unchecked Sendable {
     /// signed bundle id comes from the code signature, not from this file.
     static let maxInfoPlistBytes = 1 << 20
 
-    struct BoundedReadFailure: Error { let message: String }
-
-    /// Reads a regular file of at most `limit` bytes. A file that is larger,
-    /// or is not a regular file (a FIFO would block the read forever), is
-    /// refused after reading at most `limit + 1` bytes.
-    static func readBoundedFile(atPath path: String, limit: Int) -> Result<Data, BoundedReadFailure> {
-        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else {
-            return .failure(BoundedReadFailure(message: "reading Info.plist failed (\(String(cString: strerror(errno))))"))
+    /// The extension's log text for a refused Info.plist read. These lines
+    /// are what users and bug reports quote, so they stay word for word.
+    static func infoPlistReadFailureMessage(_ failure: BoundedFileRead.Failure) -> String {
+        switch failure {
+        case .failed(let reason): return "reading Info.plist failed (\(reason))"
+        case .notRegularFile: return "Info.plist is not a regular file"
+        case .tooLarge(let limit): return "Info.plist is larger than \(limit / 1024) KB and was not read"
         }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var info = stat()
-        guard fstat(fd, &info) == 0 else {
-            return .failure(BoundedReadFailure(message: "reading Info.plist failed (\(String(cString: strerror(errno))))"))
-        }
-        guard info.st_mode & S_IFMT == S_IFREG else {
-            return .failure(BoundedReadFailure(message: "Info.plist is not a regular file"))
-        }
-        let tooLarge = BoundedReadFailure(message: "Info.plist is larger than \(limit / 1024) KB and was not read")
-        guard info.st_size <= off_t(limit) else { return .failure(tooLarge) }
-        let data: Data
-        do {
-            // One byte past the limit: a file that grew after fstat is caught too.
-            data = try handle.read(upToCount: limit + 1) ?? Data()
-        } catch {
-            return .failure(BoundedReadFailure(message: "reading Info.plist failed (\(error.localizedDescription))"))
-        }
-        guard data.count <= limit else { return .failure(tooLarge) }
-        return .success(data)
     }
 
     /// The plist read, reached only from `resolveQueue`. Its bundle identifier
@@ -1677,11 +1674,11 @@ final class BundleIdentifierCache: @unchecked Sendable {
     static func readBundleMetadata(atAppPath appPath: String) -> AppBundleMetadataRead {
         let plist = AppBundleIdentity.infoPlistPath(forAppPath: appPath)
         let data: Data
-        switch readBoundedFile(atPath: plist, limit: maxInfoPlistBytes) {
+        switch BoundedFileRead.read(atPath: plist, limit: maxInfoPlistBytes) {
         case .success(let read):
             data = read
-        case .failure(let reason):
-            return .failed(reason.message)
+        case .failure(let failure):
+            return .failed(infoPlistReadFailureMessage(failure))
         }
         let dict: [String: Any]
         do {

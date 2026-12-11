@@ -156,21 +156,47 @@ public enum IPBlocklistFeedParser {
     public static func entries(from text: String, limit: Int = IPBlocklistLimits.maxEntriesPerFeed) -> [String] {
         var out: [String] = []
         out.reserveCapacity(min(limit, 50_000))
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            if out.count >= limit { break }
-            var line = rawLine
-            if line.hasSuffix("\r") { line = line.dropLast() }
-            guard line.count <= IPBlocklistLimits.maxLineLength else { continue }
+        // One line at a time (#545): splitting the body first would hold an
+        // array of every line, which for a body of tiny lines costs many
+        // times the body before the entry limit is ever looked at.
+        FeedText.forEachLine(in: text) { line in
+            if out.count >= limit { return false }
+            guard line.count <= IPBlocklistLimits.maxLineLength else { return true }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
+            if trimmed.isEmpty { return true }
             if trimmed.hasPrefix("#") || trimmed.hasPrefix(";") || trimmed.hasPrefix("!")
-                || trimmed.hasPrefix("//") || trimmed.hasPrefix("[") { continue }
+                || trimmed.hasPrefix("//") || trimmed.hasPrefix("[") { return true }
             // Spamhaus writes "1.2.3.0/24 ; SBL123", FireHOL writes bare
             // networks. The address is the first token either way.
-            guard let token = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" }).first else { continue }
+            guard let token = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" }).first else { return true }
             out.append(String(token))
+            return true
         }
         return out
+    }
+}
+
+/// Walks a downloaded list body line by line without first building an array
+/// of its lines, so memory stays flat however many lines the body has.
+public enum FeedText {
+    /// Calls `body` with each line, without its line ending, in order, until
+    /// it returns false. Lines end at a line feed, with or without a carriage
+    /// return before it. The search runs over the UTF-8 bytes: Swift treats
+    /// "\r\n" as one Character, so a Character search for "\n" never finds the
+    /// end of a Windows-style line and reads the whole body as one line.
+    public static func forEachLine(in text: String, _ body: (Substring) -> Bool) {
+        let utf8 = text.utf8
+        var start = utf8.startIndex
+        while start < utf8.endIndex {
+            let end = utf8[start...].firstIndex(of: UInt8(ascii: "\n")) ?? utf8.endIndex
+            var lineEnd = end
+            if lineEnd > start {
+                let last = utf8.index(before: lineEnd)
+                if utf8[last] == UInt8(ascii: "\r") { lineEnd = last }
+            }
+            if !body(text[start..<lineEnd]) { return }
+            start = end < utf8.endIndex ? utf8.index(after: end) : end
+        }
     }
 }
 
@@ -659,7 +685,12 @@ public struct IPBlocklistPolicy: Sendable {
         if let ipv4 = address.ipv4 {
             return (0x7F00_0000...0x7FFF_FFFF).contains(ipv4)
         }
-        return address.ipv6?.upper == 0 && address.ipv6?.lower == 1
+        guard let ipv6 = address.ipv6, ipv6.upper == 0 else { return false }
+        if ipv6.lower == 1 { return true }
+        // An IPv4-mapped address (::ffff:a.b.c.d) is the IPv4 address wearing
+        // IPv6 syntax, so ::ffff:127.0.0.0/104 is loopback like 127.0.0.0/8
+        // (#636).
+        return ipv6.lower >> 32 == 0x0000_ffff && (ipv6.lower >> 24) & 0xff == 0x7f
     }
 
     /// What the UI is allowed to claim. With enforcement off the answer is

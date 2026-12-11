@@ -11,6 +11,9 @@ struct SettingsView: View {
     /// anything to apply.
     @State private var savedDoH = ""
     @State private var dohError: String?
+    /// Moves on every status refresh while the DNS tab is open, so "lookups
+    /// arrived lately" is read again even when the count didn't change (#437).
+    @State private var dnsTick = Date()
     /// The resolvers macOS uses and the VPNs connected, kept current (#424).
     @ObservedObject private var network = VPNMonitor.shared
     private var systemResolvers: [String] { network.systemResolvers }
@@ -214,6 +217,15 @@ struct SettingsView: View {
                                 .textSelection(.enabled)
                         }
                     }
+                    if state.enforcementFailure == nil, EnforcementControl.showsDNSProxyLost(state) {
+                        Label(DNSProxyLostMessage.warning(state.dnsProxyLostListeners), systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(EnforcementControl.dnsProxyLostDetail(state.dnsProxyLostListeners))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                     if state.enforcementEnabled, !state.enforcementChangePending, state.pfAnchorWaitsForRestart {
                         Label(EnforcementControl.restartNotice, systemImage: "arrow.clockwise.circle")
                             .font(.caption).foregroundStyle(.orange)
@@ -255,6 +267,7 @@ struct SettingsView: View {
     private var dnsProxyStatus: String {
         guard state.helperConnected else { return String(localized: "Unavailable while the helper is not connected") }
         if state.dnsProxyEnabled { return String(localized: "Running on port \(String(state.dnsProxyPort))") }
+        if EnforcementControl.showsDNSProxyLost(state) { return DNSProxyLostMessage.status(state.dnsProxyLostListeners) }
         return state.enforcementEnabled ? String(localized: "Not running") : String(localized: "Off, because enforcement is off")
     }
 
@@ -267,6 +280,24 @@ struct SettingsView: View {
     /// server set to one of those reaches it.
     private var routesThroughProxy: Bool {
         systemResolvers.contains(where: DNSProxyAddress.reachesProxy)
+    }
+
+    /// Tailscale takes every lookup and its settings say it passes the ones
+    /// outside the tailnet on to the network's DNS server, the proxy (#437).
+    private var reachesProxyThroughVPN: Bool {
+        VPNStatus.forwardsToProxy(network.vpns, networkResolvers: network.networkResolvers)
+    }
+
+    /// Lookups have reached the proxy lately: a sign the setting above
+    /// works, which no setting can give (an exit node or the tailnet's own
+    /// DNS servers send them elsewhere). Not proof: see VPNStatus.dnsSummary.
+    /// nil while FreeSnitch hasn't watched the count across a status yet,
+    /// so the tab says it is checking instead of "no lookups" (#729).
+    private var lookupsArrive: Bool? {
+        // Reading dnsTick only makes SwiftUI redraw on every refresh, so the
+        // line turns back to "No" once the two minutes pass.
+        _ = dnsTick
+        return DemoMode.isOn ? DemoMode.lookupsArrive : state.dnsLookupArrivals.lookupsArrive(at: Date())
     }
 
     /// A DNS server set to one of this Mac's own network addresses. Before
@@ -293,13 +324,24 @@ struct SettingsView: View {
         return result
     }
 
+    /// Lookups reach the proxy, directly or passed on by Tailscale. For the
+    /// Network Settings button only: pointed at this Mac with the proxy off,
+    /// Tailscale's lookups outside the tailnet fail too.
+    private var usesProxy: Bool { routesThroughProxy || reachesProxyThroughVPN }
+
     private var dnsUsage: (status: String, detail: String) {
         guard state.helperConnected else {
             return (String(localized: "Unknown", comment: "Whether this Mac uses the DNS proxy"), String(localized: "The helper is not connected."))
         }
+        // Pointed at this Mac with a listener lost, the one that survived
+        // still answers, so the "nothing is listening" message below would be
+        // wrong (#500).
+        if EnforcementControl.showsDNSProxyLost(state), routesThroughProxy {
+            return DNSProxyLostMessage.usage(routesThroughProxy: true, failures: state.dnsProxyLostListeners)
+        }
         // Pointed at this Mac with nothing listening, every lookup fails. That
         // is the one state here that breaks the network, so it comes first.
-        if !state.dnsProxyEnabled, routesThroughProxy {
+        if !state.dnsProxyEnabled, routesThroughProxy || reachesProxyThroughVPN {
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement on, or set the DNS server back in System Settings > Network."))
         }
@@ -313,15 +355,33 @@ struct SettingsView: View {
                     String(localized: "The upstream applies only while enforcement is on. Turn it on in General."))
         }
         guard state.dnsProxyEnabled else {
+            if EnforcementControl.showsDNSProxyLost(state) {
+                return DNSProxyLostMessage.usage(routesThroughProxy: false, failures: state.dnsProxyLostListeners)
+            }
             return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"), String(localized: "Enforcement is on, but the DNS proxy is not running."))
         }
         // A VPN that brings its own DNS outranks the network's DNS server,
         // so the general advice below would send the user to a setting that
         // changes nothing while it is connected (#424).
-        let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy)
+        // Read once: it depends on the time, and the label and the sentence
+        // below must agree.
+        let lookupsArrive = self.lookupsArrive
+        let vpnDNS = VPNStatus.dnsSummary(network.vpns, routesThroughProxy: routesThroughProxy,
+                                          networkResolvers: network.networkResolvers,
+                                          lookupsArrive: lookupsArrive)
+        if routesThroughProxy, state.systemDNS?.pointed == true {
+            return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
+                    String(localized: "FreeSnitch set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+        }
         if routesThroughProxy {
             return (String(localized: "Yes", comment: "Whether this Mac uses the DNS proxy"),
                     String(localized: "This Mac's DNS server is FreeSnitch, which filters lookups and forwards the rest over HTTPS. \(vpnDNS ?? String(localized: "A DNS profile, VPN or DNS app can still take some or all lookups elsewhere."))"))
+        }
+        if let vpnDNS, reachesProxyThroughVPN, lookupsArrive != false {
+            if lookupsArrive == nil {
+                return (String(localized: "Checking", comment: "Whether this Mac uses the DNS proxy, before FreeSnitch has watched lookups arrive"), vpnDNS)
+            }
+            return (String(localized: "Probably, except tailnet names", comment: "Whether this Mac uses the DNS proxy"), vpnDNS)
         }
         // Only a VPN that takes every lookup replaces the advice below. A
         // split-DNS one takes just its domains, so the rest still bypass
@@ -332,9 +392,54 @@ struct SettingsView: View {
         let servers = systemResolvers.isEmpty
             ? String(localized: "the resolver your network or a DNS app provides")
             : systemResolvers.joined(separator: ", ")
+        if let systemDNS = state.systemDNS {
+            let advice = systemDNS.pointed
+                ? String(localized: "FreeSnitch set this Mac's DNS server to itself, but a DNS profile, VPN or DNS app takes the lookups first.")
+                : systemDNS.enabled
+                ? String(localized: "Use FreeSnitch for this Mac's DNS is on, but it has not changed this Mac's DNS servers. The reason is shown below.")
+                : String(localized: "To send them through FreeSnitch, turn on Use FreeSnitch for this Mac's DNS below. A DNS profile, VPN or DNS app takes priority over that.")
+            return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
+                    String(localized: "This Mac sends its lookups to \(servers) directly.") + " " + advice
+                    + (vpnDNS.map { " " + $0 } ?? ""))
+        }
         return (String(localized: "No", comment: "Whether this Mac uses the DNS proxy"),
                 String(localized: "This Mac sends its lookups to \(servers) directly. FreeSnitch does not change your network settings. To send them through FreeSnitch, set the DNS server to 127.0.0.1 in System Settings > Network > your network > Details > DNS. A DNS profile, VPN or DNS app takes priority over that. Set it back before you turn enforcement off or remove FreeSnitch, or this Mac cannot look up names.")
                 + (vpnDNS.map { " " + $0 } ?? ""))
+    }
+
+    /// "Use FreeSnitch for this Mac's DNS" (#160). Shown only with a helper
+    /// that has the switch.
+    private func systemDNSSection(_ systemDNS: SystemDNSStatus) -> some View {
+        Section {
+            Toggle("Use FreeSnitch for this Mac's DNS", isOn: Binding(
+                get: { systemDNS.enabled },
+                set: { state.setSystemDNS($0) }))
+                .disabled(!state.helperConnected || state.systemDNSChangePending)
+            Text(systemDNSCaption(systemDNS))
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let problem = state.systemDNSFailure ?? systemDNS.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if systemDNS.enabled, let unencrypted = systemDNS.unencryptedRecently, unencrypted > 0 {
+                // The caption says this can happen; this says it did (#806).
+                Label(String(localized: "\(unencrypted) lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer them.",
+                             comment: "The number counts DNS lookups."),
+                      systemImage: "lock.open.fill")
+                    .font(.caption).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func systemDNSCaption(_ systemDNS: SystemDNSStatus) -> String {
+        var text = String(localized: "While enforcement is on, FreeSnitch sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority.")
+        if systemDNS.enabled, systemDNS.pointed, !systemDNS.skipped.isEmpty {
+            text += " " + String(localized: "Not changed: \(systemDNS.skipped.joined(separator: ", ")).")
+        }
+        return text
     }
 
     /// "Tailscale", one name per connected VPN. The tunnel interface is
@@ -477,8 +582,8 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 // Network Settings can't take DNS back from a VPN that
                 // brings its own, so the button would lead nowhere (#424).
-                if state.dnsProxyEnabled != routesThroughProxy || (!routesThroughProxy && !ownNetworkResolvers.isEmpty),
-                   routesThroughProxy || VPNStatus.dnsOwner(network.vpns) == nil {
+                if state.dnsProxyEnabled != usesProxy || (!routesThroughProxy && !ownNetworkResolvers.isEmpty),
+                   usesProxy || VPNStatus.dnsOwner(network.vpns) == nil {
                     Button("Open Network Settings…") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension") {
                             NSWorkspace.shared.open(url)
@@ -488,9 +593,38 @@ struct SettingsView: View {
                 Text("The DNS proxy runs inside the privileged helper and filters domain lookups against the enabled blocklists. It reports as running only once the helper confirms it.")
                     .font(.caption).foregroundColor(.secondary)
             }
+            if let systemDNS = state.systemDNS {
+                systemDNSSection(systemDNS)
+            }
         }
         .formStyle(.grouped)
+        // The helper's status is otherwise only fetched on connect and after
+        // a change, so the proxy's lookup count would stand still and the
+        // Tailscale line could never see lookups arrive (#437). Ask again
+        // while this tab is open; the task ends when it closes.
+        //
+        // This is the whole status, not only the lookup count, and that is
+        // deliberate (#732). Adopting it again is harmless: an answer that
+        // lands while an enforcement change is in flight is dropped
+        // (EnforcementToggle.statusArrived, changePending), the mode picker
+        // only ever moves to what the helper reports, and a snapshot fetch
+        // already running is not started twice (EnforcedModeSync,
+        // fetchInFlight). The helper also handles this connection's calls one
+        // at a time, so a status asked after a change describes the result.
+        // While connected nothing else polls the status, so this also lets an
+        // open Settings window catch a helper that changed on its own.
+        .task {
+            while !Task.isCancelled {
+                if !DemoMode.isOn, state.helperConnected { state.helper.refreshStatus() }
+                dnsTick = Date()
+                try? await Task.sleep(nanoseconds: Self.dnsStatusInterval)
+            }
+        }
     }
+
+    /// How often the DNS tab asks the helper for its status: well inside the
+    /// two-minute window, so arriving lookups show within seconds.
+    static let dnsStatusInterval: UInt64 = 10_000_000_000
 
     /// Deliberate removal, deliberately its own tab. It must not sit next to
     /// the helper's Repair action in General: repair and uninstall are

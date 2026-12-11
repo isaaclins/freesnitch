@@ -123,7 +123,17 @@ struct DomainExportHarness {
             queries.append(query)
             do {
                 try query.validate()
-                return (try store.report(for: query), nil)
+                let report = try store.report(for: query)
+                // Connections that happened before the export started but
+                // arrive while it pages: the busiest app of all (#576).
+                if queries.count == 1 {
+                    try store.record((0..<9).map { index in
+                        observation(app: "Late", bundle: "com.example.late", path: "/Applications/Late.app",
+                                    host: "late.example.com", ip: "203.0.113.\(index + 1)",
+                                    at: now.addingTimeInterval(-30 + Double(index)))
+                    })
+                }
+                return (report, nil)
             } catch {
                 return (nil, error.localizedDescription)
             }
@@ -137,6 +147,12 @@ struct DomainExportHarness {
         check(Set(queries.map(\.since)).count == 1 && Set(queries.map(\.until)).count == 1,
               "every page asks for the same range")
         check(queries.allSatisfy { $0.limit == 2 }, "every page uses the requested size")
+        check(queries.first?.recordedThrough == nil
+              && Set(queries.dropFirst().map(\.recordedThrough)).count == 1
+              && queries.dropFirst().allSatisfy { $0.recordedThrough != nil },
+              "every page after the first reads the history the first one read")
+        check(!export.apps.contains { $0.summary.appIdentity == "com.example.late" },
+              "connections recorded mid-export don't shift the pages")
         let sync = export.apps.first { $0.summary.appIdentity == "dev.sync" }
         check(sync?.destinations.count == 5, "every destination of one app across pages is exported")
         check(export.complete, "a store that fits is marked complete")

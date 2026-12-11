@@ -27,7 +27,8 @@ struct HelperBanner: View {
                                      needsRepair: state.helperNeedsRepair,
                                      versionState: state.helperVersionState,
                                      repairState: state.helperRepairState,
-                                     repairRunning: state.helperRepairRunning) {
+                                     repairRunning: state.helperRepairRunning,
+                                     updateRestartRunning: state.helperUpdateRestartRunning) {
                 banner(info)
             }
             if let info = BannerInfo(extensionStatus: systemExtension.status,
@@ -77,8 +78,12 @@ private struct BannerAction {
     let run: @MainActor (AppState, SystemExtensionManager) -> Void
 
     /// Repair Helper, or a disabled "Repairing…" while an attempt is still
-    /// running, so a second click can't start another one (#216).
-    static func repair(running: Bool) -> BannerAction {
+    /// running, so a second click can't start another one (#216), or a
+    /// disabled "Restarting…" while the automatic update restart runs (#547).
+    static func repair(running: Bool, updateRestarting: Bool = false) -> BannerAction {
+        if updateRestarting && !running {
+            return BannerAction(title: String(localized: "Restarting…"), isEnabled: false) { _, _ in }
+        }
         if running {
             return BannerAction(title: String(localized: "Repairing…"), isEnabled: false) { _, _ in }
         }
@@ -115,7 +120,8 @@ private struct BannerInfo {
           needsRepair: Bool,
           versionState: HelperVersionState,
           repairState: HelperRepairState,
-          repairRunning: Bool) {
+          repairRunning: Bool,
+          updateRestartRunning: Bool = false) {
         // An attempt that holds the gate counts as running even when an
         // automatic update message replaced its state meanwhile (#216).
         let repairInProgress = repairRunning || repairState == .inProgress
@@ -133,7 +139,7 @@ private struct BannerInfo {
             case .idle:
                 detail = String(localized: "The helper process is running v\(helperVersion), but the installed app is v\(appVersion), so helper-side fixes are not active and traffic may not be filtered. Repair Helper restarts it for you; macOS will ask you to authorize it.")
             }
-            action = .repair(running: repairInProgress)
+            action = .repair(running: repairInProgress, updateRestarting: updateRestartRunning)
             return
         }
 

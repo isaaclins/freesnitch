@@ -47,6 +47,12 @@ import Foundation
     func enableBlocklist(idString: String, enabled: Bool, reply: @escaping (Bool, String?) -> Void)
     func listBlocklists(reply: @escaping (Data) -> Void)
     func refreshBlocklists(reply: @escaping (Bool, String?) -> Void)
+    /// The same refresh, answered with an encoded `BlocklistRefreshOutcome`
+    /// so the app can say what failed in its own language (#505). A helper
+    /// without it drops the call unanswered, so the app asks only a helper
+    /// whose status sets `answersRefreshOutcome`, and any other one gets
+    /// `refreshBlocklists` and its English text.
+    @objc optional func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void)
     /// One bounded page of a blocklist's entries, searched in the helper.
     /// Optional so an older helper simply does not answer it rather than
     /// breaking the connection (#79).
@@ -104,6 +110,12 @@ import Foundation
     /// rule. An id that expired, was already answered, or never existed comes
     /// back with its specific state, not a generic failure.
     @objc optional func answerPendingAlert(request: Data, reply: @escaping (Data, String?) -> Void)
+
+    /// "Use FreeSnitch for this Mac's DNS" (#160). Saved in the helper; while
+    /// it and enforcement are on, the Mac's network DNS points at the proxy.
+    /// Optional because older helpers do not have it; the status says whether
+    /// one does (`HelperStatus.systemDNS`).
+    @objc optional func setSystemDNSEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
 
     func getInsightsRecordingEnabled(reply: @escaping (Bool) -> Void)
     func setInsightsRecordingEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)

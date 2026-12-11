@@ -98,9 +98,9 @@ struct Verify {
             try store.deleteBlocklist(id: big.id)
             expect(entries(path, big.id) == 0, "a deleted list's names stayed in the database")
             expect(editRecords(path, big.id) == 0, "a deleted list's edit record stayed in the database")
-            expect(store.blocklistEdits(id: big.id) == BlocklistEdits(), "a deleted list still reads edits")
+            expect((try? store.blocklistEdits(id: big.id)) == BlocklistEdits(), "a deleted list still reads edits")
             expect(entries(path, keep.id) == keepEntries, "deleting one list touched another list's names")
-            expect(store.blocklistEdits(id: keep.id).added.contains("kept-extra.example"),
+            expect((try? store.blocklistEdits(id: keep.id))?.added.contains("kept-extra.example") == true,
                    "deleting one list touched another list's edits")
 
             // 2. Repeated create/delete cycles do not grow what is kept.
@@ -122,7 +122,7 @@ struct Verify {
             let url = "https://lists.example/hosts.txt"
             let remote = try store.addCustomBlocklist(name: "Remote", url: url, enabled: true, profileName: profile)
             let stored = try store.storeBlocklistDownload(id: remote.id, fromURL: url,
-                                                          domains: domains("remote", 300), at: Date())
+                                                          sourceDomains: Set(domains("remote", 300)), at: Date())
             expect(stored, "the download should be stored while the list exists")
             _ = try store.addBlocklistEntries(id: remote.id, domains: ["by-hand.example"])
             expect(entries(path, remote.id) == 301, "the downloaded list should hold its names")
@@ -130,7 +130,7 @@ struct Verify {
             expect(entries(path, remote.id) == 0, "a deleted downloaded list's names stayed")
             expect(editRecords(path, remote.id) == 0, "a deleted downloaded list's edit record stayed")
             let late = try store.storeBlocklistDownload(id: remote.id, fromURL: url,
-                                                        domains: domains("late", 300), at: Date())
+                                                        sourceDomains: Set(domains("late", 300)), at: Date())
             expect(!late, "a download finishing after the delete must not be stored")
             expect(entries(path, remote.id) == 0, "a download finishing after the delete stored names")
             do {
@@ -166,7 +166,7 @@ struct Verify {
                "the cleanup removed a setting that is not a blocklist's")
         if let keepID {
             expect(entries(path, keepID) == keepBefore, "the cleanup removed a real list's names")
-            expect(reopened.blocklistEdits(id: keepID).added.contains("kept-extra.example"),
+            expect((try? reopened.blocklistEdits(id: keepID))?.added.contains("kept-extra.example") == true,
                    "the cleanup removed a real list's edits")
         } else {
             failures.append("the kept list disappeared")

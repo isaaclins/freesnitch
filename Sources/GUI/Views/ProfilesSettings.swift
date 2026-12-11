@@ -44,7 +44,7 @@ struct ProfilesSettingsView: View {
         .sheet(item: $renamingProfile) { profile in renameSheet(profile) }
         // A profile carries its own rules and its own networks, so deleting it
         // says what goes with it (#115).
-        .confirmationDialog("Delete the profile \(pendingProfileDeletion ?? "")?",
+        .confirmationDialog("Delete the profile “\(pendingProfileDeletion ?? "")”?",
                             isPresented: Binding(get: { pendingProfileDeletion != nil },
                                                  set: { if !$0 { pendingProfileDeletion = nil } }),
                             titleVisibility: .visible) {
@@ -67,7 +67,7 @@ struct ProfilesSettingsView: View {
         }
         // Removing a list takes it away from every profile at once, so it says
         // so before it happens (#101).
-        .confirmationDialog("Remove \(pendingBlocklistRemoval?.name ?? "this blocklist")?",
+        .confirmationDialog(pendingBlocklistRemoval.map { Text("Remove \u{201C}\($0.name)\u{201D}?") } ?? Text("Remove this blocklist?"),
                             isPresented: Binding(get: { pendingBlocklistRemoval != nil },
                                                  set: { if !$0 { pendingBlocklistRemoval = nil } }),
                             titleVisibility: .visible) {
@@ -98,8 +98,8 @@ struct ProfilesSettingsView: View {
             // The network's profile is not in force even though the user
             // chose it for this network, so this is said where they look (#269).
             noticeText(pending.profileName.isEmpty
-                       ? String(localized: "FreeSnitch could not switch to this network's profile: \(pending.problem). It keeps trying, and \(profileClient.activeProfileName) stays active until it works.")
-                       : String(localized: "FreeSnitch could not switch to \(pending.profileName) on this network: \(pending.problem). It keeps trying, and \(profileClient.activeProfileName) stays active until it works."),
+                       ? String(localized: "FreeSnitch could not switch to this network's profile: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works.")
+                       : String(localized: "FreeSnitch could not switch to \(Profile.quoted(pending.profileName)) on this network: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works."),
                        tint: .orange)
         }
         if let message = profileClient.errorMessage {
@@ -316,7 +316,7 @@ struct ProfilesSettingsView: View {
     /// profile with only the shared number in it (#137).
     private func summary(_ profile: Profile) -> String {
         let always = profileClient.snapshot?.alwaysRuleCount ?? 0
-        let own = state.rules.filter { $0.profile == profile.name && $0.enabled }.count
+        let own = state.displayedRules.filter { $0.profile == profile.name && $0.enabled }.count
         // Whole sentences, so a translation never has to agree with a
         // fragment it cannot see.
         switch (always == 1, own) {
@@ -351,12 +351,23 @@ struct ProfilesSettingsView: View {
                         .toggleStyle(.checkbox)
                         .labelsHidden()
                         .disabled(!profileClient.isAvailable)
+                        .accessibilityLabel(Text(verbatim: blocklist.name))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(blocklist.name).lineLimit(1)
                             Text(blocklist.url.isEmpty ? String(localized: "Typed by you") : blocklist.url)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            // Whichever download failed, not only Refresh
+                            // Lists: switching the list on, Reset and the
+                            // helper's start download too (#513).
+                            if profile.blocklistIDs.contains(blocklist.id), let failure = blocklist.failureLine {
+                                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                    .lineLimit(2)
+                                    .help(failure)
+                            }
                         }
                         Spacer(minLength: 6)
                         // A list added from a URL has nothing in it until the
@@ -418,14 +429,14 @@ struct ProfilesSettingsView: View {
             sectionHeader("Networks") {
                 // Bordered, not borderless: these do something, and borderless
                 // text in a header reads as a link (#104).
-                Button("Use \(profile.name) here") {
+                Button("Use \(Profile.quoted(profile.name)) here") {
                     profileClient.bindCurrentNetwork(toProfile: profile.name)
                 }
                 .controlSize(.small)
                 .disabled(!profileClient.isAvailable || profileClient.snapshot?.currentGatewayMAC == nil)
                 .help(profileClient.snapshot?.currentGatewayMAC == nil
                       ? "FreeSnitch cannot see this network's gateway yet."
-                      : "Switch to \(profile.name) automatically on this network.")
+                      : "Switch to \(Profile.quoted(profile.name)) automatically on this network.")
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(gatewayLabel).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -639,7 +650,7 @@ struct RuleAppliesToPicker: View {
             Picker("Applies to", selection: $profileName) {
                 Text("Always").tag(Profile.alwaysName)
                 ForEach(options, id: \.self) { name in
-                    Text(name == activeProfileName ? "Only in \(name), which is active" : "Only in \(name)")
+                    Text(name == activeProfileName ? "Only in “\(name)”, which is active" : "Only in “\(name)”")
                         .tag(name)
                 }
             }
@@ -664,9 +675,9 @@ struct RuleAppliesToPicker: View {
             return String(localized: "Applies in every profile. Almost every rule belongs here.")
         }
         if profileName == activeProfileName {
-            return String(localized: "Applies only while \(profileName) is the active profile, which it is now.")
+            return String(localized: "Applies only while \(Profile.quoted(profileName)) is the active profile, which it is now.")
         }
-        return String(localized: "Applies only while \(profileName) is the active profile. \(activeProfileName) is active, so this rule stays dormant for now.")
+        return String(localized: "Applies only while \(Profile.quoted(profileName)) is the active profile. \(Profile.quoted(activeProfileName)) is active, so this rule stays dormant for now.")
     }
 }
 
@@ -711,7 +722,25 @@ struct BlocklistRefreshStatus: View {
 extension BlocklistInfo {
     var countLabel: String {
         if entryCount > 0 { return "\(entryCount)" }
-        return lastUpdated == nil && !url.isEmpty ? String(localized: "Not downloaded yet") : "0"
+        if lastUpdated == nil && !url.isEmpty {
+            return lastRefreshError == nil ? String(localized: "Not downloaded yet") : String(localized: "Download failed")
+        }
+        return "0"
+    }
+
+    /// What the last failed download means for this list, or nil when the
+    /// last download worked (#513). The list keeps its saved names, so the
+    /// line says how many; a list that never downloaded is still empty. It
+    /// says nothing about blocking: that depends on enforcement and on which
+    /// profile is active, which the rest of the page already says.
+    var failureLine: String? {
+        guard let error = lastRefreshError else { return nil }
+        // In the app's language, like an address feed's reason (#505).
+        let reason = DomainListFailure(helperText: error).localizedReason
+        if entryCount == 0 {
+            return String(localized: "Couldn't download, so the list is still empty: \(reason)")
+        }
+        return String(localized: "Couldn't download, so the list keeps its last saved names (\(entryCount)): \(reason)")
     }
 }
 

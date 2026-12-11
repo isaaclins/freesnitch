@@ -189,18 +189,24 @@ public enum RuleTransportBoundary {
 
     private static func rejectionReason(forRemoteHost raw: String?) -> String? {
         guard let value = raw, !value.isEmpty else { return nil }
+        // `.example.com` means the same as `*.example.com` (#199), so both
+        // spellings get the same check (#488).
         let base: String
+        let isDomainPattern: Bool
         if value.hasPrefix("*.") {
             base = String(value.dropFirst(2))
+            isDomainPattern = true
         } else if value.hasPrefix(".") {
             base = String(value.dropFirst())
+            isDomainPattern = true
         } else {
             base = value
+            isDomainPattern = false
         }
         guard !base.isEmpty, PFHostValidator.kind(for: base) != nil else {
             return PFHostValidator.rejectionReason(for: base)
         }
-        if value.hasPrefix("*.") && PFHostValidator.kind(for: base) != .hostname {
+        if isDomainPattern && PFHostValidator.kind(for: base) != .hostname {
             return "wildcard remoteHost patterns must target a hostname"
         }
         return nil

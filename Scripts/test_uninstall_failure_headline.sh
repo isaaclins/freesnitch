@@ -85,6 +85,6 @@ swiftc "$TMP/step.swift" "$TMP/main.swift" -o "$TMP/verify" 2>"$TMP/build.log" \
 VIEW="$ROOT/Sources/GUI/Views/UninstallView.swift"
 grep -q 'failureHeadline(step.failureHeadline)' "$VIEW" || fail "UninstallView does not use the failed step's headline"
 grep -q 'Text(step.failureBody)' "$VIEW" || fail "UninstallView does not use the failed step's body"
-grep -q 'case helperKept(String, step: PrivilegedUninstall.Step?)' "$VIEW" || fail "helperKept does not carry the failed step"
+grep -q 'case cleanupFailed(String, step: PrivilegedUninstall.Step?)' "$VIEW" || fail "cleanupFailed does not carry the failed step"
 grep -q 'step: Step(rawValue: code)' "$SRC" || fail "PrivilegedUninstall.run does not report the failed step"
 printf 'uninstall failure headline: view wiring PASS\n'

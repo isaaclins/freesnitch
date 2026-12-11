@@ -162,10 +162,12 @@ else
 fi
 
 add_body="$(awk '/func addRule\(_ rule: Rule, completion:/,/^    }$/' "$CLIENT")"
-if grep -q 'remoteObjectProxyWithErrorHandler' <<<"$add_body" && ! grep -q 'remote else' <<<"$add_body"; then
+# The dropped connection itself is driven over real XPC in
+# test_rule_save_dropped_connection.sh; this only pins that the app uses it.
+if grep -q 'RuleSaveRequest.addRule(' <<<"$add_body" && ! grep -q 'remote else' <<<"$add_body"; then
   pass "a helper that goes away mid-save reports an error instead of never answering"
 else
-  fail "addRule uses a proxy that swallows transport errors"
+  fail "addRule no longer saves through RuleSaveRequest, which reports a dropped connection"
 fi
 
 if grep -q 'unsavedRememberedAnswers' "$WINDOWS"; then

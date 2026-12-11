@@ -56,20 +56,6 @@ func freePort() -> UInt16 {
     return UInt16(bigEndian: addr.sin_port)
 }
 
-/// Whether something already holds 127.0.0.1:`port` for this socket type.
-func isBound(_ port: UInt16, _ type: Int32) -> Bool {
-    let fd = socket(AF_INET, type, 0)
-    defer { close(fd) }
-    var addr = sockaddr_in()
-    addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-    addr.sin_port = port.bigEndian
-    let rc = withUnsafePointer(to: &addr) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
-    }
-    return rc != 0 && errno == EADDRINUSE
-}
-
 func query(id: UInt16, name: String, type: UInt16 = 1) -> Data {
     var d = Data([UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0])
     for label in name.split(separator: ".") {
@@ -226,15 +212,40 @@ struct Verify {
         let resolvedLock = NSLock(); var resolved: [String: [String]] = [:]
         proxy.onResolve = { name, ips in resolvedLock.lock(); resolved[name] = ips; resolvedLock.unlock() }
         let proxyPort = freePort()
+        // Listeners bind asynchronously. Wait for the proxy to say that UDP
+        // and TCP on 127.0.0.1 are accepting before any query goes out. The
+        // port is never probed: a probe that binds it can take it from a
+        // listener that is still starting (#716). A listener that fails or
+        // never comes up ends the run here with one clear failure, instead of
+        // every check behind it timing out.
+        let primary = "\(NWEndpoint.Host.ipv4(.loopback))"
+        let listenLock = NSLock()
+        var up: Set<String> = [], listenFailure: String?
+        let listening = DispatchSemaphore(value: 0)
+        proxy.onListenerState = { transport, address, failure in
+            guard address == primary else { return }
+            listenLock.lock(); defer { listenLock.unlock() }
+            guard listenFailure == nil, up.count < 2 else { return }
+            if let failure {
+                listenFailure = "the \(transport) listener failed: \(failure)"
+                listening.signal()
+            } else {
+                up.insert(transport)
+                if up.count == 2 { listening.signal() }
+            }
+        }
         try proxy.start(port: proxyPort)
         defer { proxy.stop() }
-        // Listeners bind asynchronously. Wait until both 127.0.0.1 sockets
-        // are taken, so no query goes out before the proxy can receive it.
-        let readyBy = Date().addingTimeInterval(10)
-        while !(isBound(proxyPort, SOCK_DGRAM) && isBound(proxyPort, SOCK_STREAM)) && Date() < readyBy {
-            usleep(10_000)
+        let cameUp = listening.wait(timeout: .now() + 10) == .success
+        listenLock.lock()
+        let why = listenFailure ?? (cameUp ? nil : "no \(["udp", "tcp"].filter { !up.contains($0) }.joined(separator: " or ")) listener was accepting after 10 seconds")
+        listenLock.unlock()
+        if let why {
+            print("  FAIL the proxy is listening on 127.0.0.1 port \(proxyPort): \(why)")
+            print("dns doh response: the proxy never started listening, no query was sent")
+            exit(1)
         }
-        checks.expect(isBound(proxyPort, SOCK_DGRAM) && isBound(proxyPort, SOCK_STREAM), "the proxy is listening on 127.0.0.1")
+        checks.expect(true, "the proxy is listening on 127.0.0.1 (udp and tcp)")
         let deadPort = freePort()
 
         var nextID: UInt16 = 0x1200

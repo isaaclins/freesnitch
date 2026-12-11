@@ -43,12 +43,12 @@ enum HelperRecovery {
     static let kickstartCommand = AppConstants.helperKickstartCommand
 
     static func staleHelperMessage(helper: String, app: String) -> String {
-        String(localized: "The helper process is running v\(helper) while the installed app is v\(app). Automatic replacement is disabled because unregistering an enabled helper can remove the service. Run `\(kickstartCommand)` in Terminal. This works while launchd still has the helper service registered.")
+        String(localized: "The helper process is running v\(helper) while the installed app is v\(app). Automatic replacement is disabled because unregistering an enabled helper can remove the service. Run “\(kickstartCommand)” in Terminal. This works while launchd still has the helper service registered.")
     }
 
     /// Shown while the installed app asks the running helper to restart itself.
     static func restartingMessage(helper: String, app: String) -> String {
-        String(localized: "The helper process is running v\(helper) while the installed app is v\(app). FreeSnitch asked it to restart with `\(kickstartCommand)`; the registration is left untouched. If this message stays, run that command in Terminal.")
+        String(localized: "The helper process is running v\(helper) while the installed app is v\(app). FreeSnitch asked it to restart with “\(kickstartCommand)”; the registration is left untouched. If this message stays, run that command in Terminal.")
     }
 
     static func registrationErrorDetails(_ error: Error) -> String {
@@ -103,9 +103,18 @@ final class HelperClient: NSObject, ObservableObject {
     }
 
     private var connection: NSXPCConnection?
+    /// The connection whose own status reply said its helper answers
+    /// `refreshBlocklistsOutcome` (#505). Tied to that connection, so a
+    /// helper replaced by an older one is never asked on the strength of the
+    /// previous one's answer: a reconnect starts without it until the new
+    /// helper's status says so.
+    private var refreshOutcomeConnection: NSXPCConnection?
     private var pollTimer: Timer?
     private var repairGate = HelperRepairGate() {
-        didSet { state?.helperRepairRunning = repairGate.isHeld }
+        didSet {
+            state?.helperRepairRunning = repairGate.isHeld
+            state?.helperUpdateRestartRunning = repairGate.isAutomaticRestartRunning
+        }
     }
     private var repairConfirmationID = UUID()
     private var enabledButSilentSince: Date?
@@ -269,32 +278,67 @@ final class HelperClient: NSObject, ObservableObject {
     /// is shown instead.
     private func requestUpdateRestart(helper: String, installed: String) {
         guard !didRequestUpdateRestart else { return }
+        // A Repair Helper attempt is restarting the helper already; a second
+        // kickstart on top would overlap it and both would report into the
+        // banner (#547). Skipping doesn't use up the one automatic attempt.
+        guard let restart = repairGate.beginAutomaticRestart(state: repairState) else { return }
         didRequestUpdateRestart = true
         guard let proxy = remote, proxy.restartForUpdate != nil else {
+            _ = repairGate.endAutomaticRestart(restart)
             repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
             return
         }
         repairState = .manualRequired(HelperRecovery.restartingMessage(helper: helper, app: installed))
         state?.appendLog(level: "info", message: String(localized: "Helper is running v\(helper) but v\(installed) is installed; asking it to restart with launchctl kickstart -k."))
+        // A reply that never arrives (the connection dropped) must not keep
+        // Repair Helper waiting for good. The reply cancels this, so it never
+        // cuts into the re-check that follows a reply.
+        let replyTimeout = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, self.repairGate.endAutomaticRestart(restart) else { return }
+                self.state?.appendLog(level: "error", message: String(localized: "The helper did not answer the update restart within 15 seconds; Repair Helper is available again."))
+                if self.hasVersionMismatch {
+                    self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: replyTimeout)
         proxy.restartForUpdate? { [weak self] ok, message in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.repairGate.ownsAutomaticRestart(restart) else { return }
+                replyTimeout.cancel()
                 guard ok else {
+                    _ = self.repairGate.endAutomaticRestart(restart)
                     self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
                     self.state?.appendLog(level: "error", message: String(localized: "The helper refused the update restart: \(message ?? String(localized: "no reason given"))."))
                     return
                 }
                 // Give launchd time to bring the installed binary back, then
-                // re-check. Still stale means the manual command is required.
+                // re-check.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                     Task { @MainActor in
-                        self.reconnectAndPing(force: true)
-                        if self.hasVersionMismatch {
-                            self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
-                        }
+                        guard self.repairGate.ownsAutomaticRestart(restart) else { return }
+                        self.recheckAfterUpdateRestart(restart, helper: helper, installed: installed)
                     }
                 }
             }
+        }
+    }
+
+    /// Asks the restarted helper for its version and decides from that answer
+    /// alone (#727). The version state read right after sending the ping is
+    /// still the one from before the restart, so it can't tell whether the
+    /// restart worked. The installed build answering ends the restart in
+    /// `ping()` and clears the banner; any other answer, or none within a few
+    /// seconds, means the manual command is required.
+    private func recheckAfterUpdateRestart(_ restart: UUID, helper: String, installed: String) {
+        let conclude: @MainActor () -> Void = { [weak self] in
+            guard let self, self.repairGate.endAutomaticRestart(restart) else { return }
+            self.repairState = .manualRequired(HelperRecovery.staleHelperMessage(helper: helper, app: installed))
+        }
+        reconnectAndPing(force: true) { _ in conclude() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            Task { @MainActor in conclude() }
         }
     }
 
@@ -389,12 +433,12 @@ final class HelperClient: NSObject, ObservableObject {
                 guard let self, self.repairConfirmationID == confirmationID else { return }
                 guard case .inProgress = self.repairState else { return }
                 if self.hasVersionMismatch {
-                    self.repairState = .manualRequired(String(localized: "The registered helper did not reconnect with the expected build. Run `\(HelperRecovery.kickstartCommand)` while launchd still has the service registered."))
+                    self.repairState = .manualRequired(String(localized: "The registered helper did not reconnect with the expected build. Run “\(HelperRecovery.kickstartCommand)” while launchd still has the service registered."))
                     return
                 }
                 switch self.installState {
                 case .enabled:
-                    self.repairState = .manualRequired(String(localized: "SMAppService registered the helper, but it did not reconnect. Registration exists, so run `\(HelperRecovery.kickstartCommand)` in Terminal."))
+                    self.repairState = .manualRequired(String(localized: "SMAppService registered the helper, but it did not reconnect. Registration exists, so run “\(HelperRecovery.kickstartCommand)” in Terminal."))
                 case .requiresApproval:
                     self.repairState = .manualRequired(String(localized: "The helper is registered but still requires approval in System Settings under General > Login Items & Extensions. Registration must happen before the kickstart command can work."))
                 case .notRegistered, .notFound:
@@ -443,7 +487,7 @@ final class HelperClient: NSObject, ObservableObject {
                     if case .mismatch(let helper, let app) = previous {
                         fallback = HelperRecovery.staleHelperMessage(helper: helper, app: app)
                     } else {
-                        fallback = String(localized: "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeSnitch only restarts it. Run `\(HelperRecovery.kickstartCommand)` in Terminal if this keeps happening.")
+                        fallback = String(localized: "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeSnitch only restarts it. Run “\(HelperRecovery.kickstartCommand)” in Terminal if this keeps happening.")
                     }
                     self.finishRepairFailure(String(localized: "The privileged restart did not complete: \(reason) \(fallback)"))
                 }
@@ -467,6 +511,7 @@ final class HelperClient: NSObject, ObservableObject {
             Task { @MainActor in
                 guard let self, self.connection === conn else { return }
                 self.connection = nil
+                self.refreshOutcomeConnection = nil
                 self.setConnected(false)
             }
         }
@@ -521,7 +566,7 @@ final class HelperClient: NSObject, ObservableObject {
             return
         }
         guard proxy.handleProfileCommand != nil else {
-            completion(Data(), String(localized: "The running helper is too old to manage profiles. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            completion(Data(), String(localized: "The running helper is too old to manage profiles. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             return
         }
         proxy.handleProfileCommand?(request: request, reply: completion)
@@ -567,7 +612,8 @@ final class HelperClient: NSObject, ObservableObject {
         pollTimer = timer
     }
 
-    private func reconnectAndPing(force: Bool = false) {
+    private func reconnectAndPing(force: Bool = false,
+                                  answered: (@MainActor (String) -> Void)? = nil) {
         // A connection made before the daemon existed stays invalid forever, so
         // rebuild it rather than pinging a dead proxy.
         if force || connection == nil || installState == .enabled {
@@ -576,7 +622,7 @@ final class HelperClient: NSObject, ObservableObject {
             connection = conn
             conn.resume()
         }
-        ping()
+        ping(answered: answered)
     }
 
     var remote: HelperProtocol? {
@@ -609,11 +655,14 @@ final class HelperClient: NSObject, ObservableObject {
         }
     }
 
-    func ping() {
+    /// `answered` runs after this client has acted on a non-empty version
+    /// reply, with that version. It never runs when nothing answers.
+    func ping(answered: (@MainActor (String) -> Void)? = nil) {
         remote?.getVersion { [weak self] version in
             Task { @MainActor in
                 guard let self else { return }
                 guard !version.isEmpty else { self.setConnected(false); return }
+                defer { answered?(version) }
                 self.helperVersion = version
                 // The helper reports the build its process is running; compare
                 // it against the build installed on disk, which is what an
@@ -631,6 +680,9 @@ final class HelperClient: NSObject, ObservableObject {
                     return
                 }
                 self.versionState = .matching(version)
+                // The installed build answered, so an automatic restart still
+                // waiting to re-check is over and has nothing left to report.
+                self.repairGate.endAnyAutomaticRestart()
                 self.repairConfirmationID = UUID()
                 self.repairState = .idle
                 self.needsRepair = false
@@ -643,11 +695,20 @@ final class HelperClient: NSObject, ObservableObject {
 
     /// One status round trip. Called on every ping and after an enforcement
     /// change, because the enforcement toggle shows what the helper reports,
-    /// not what the GUI last asked for (#80).
+    /// not what the GUI last asked for (#80). Safe to call at any time, also
+    /// on a timer (the DNS tab, #732): every adoption below either ignores
+    /// answers that arrive during a change or only moves toward what the
+    /// helper reports.
     func refreshStatus() {
+        let asked = connection
         remote?.getStatus { [weak self] data in
             let status = try? FreeSnitchWireCodec.decode(HelperStatus.self, from: data)
             Task { @MainActor in
+                // Only a reply on the connection still in use speaks for the
+                // helper behind it.
+                if let self, let asked, self.connection === asked {
+                    self.refreshOutcomeConnection = status?.answersRefreshOutcome == true ? asked : nil
+                }
                 self?.status = status
                 if let status {
                     self?.state?.helperOtherCopyPath = AppBundleIdentity.otherCopy(
@@ -712,31 +773,31 @@ final class HelperClient: NSObject, ObservableObject {
             Task { @MainActor in completion(snapshot, error) }
         }
         let work = DispatchWorkItem {
-            finish(nil, String(localized: "The helper did not return an authoritative rule snapshot within 5 seconds. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(nil, String(localized: "The helper did not return an authoritative rule snapshot within 5 seconds. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
         }
         timeoutWork = work
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: work)
 
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
-            finish(nil, String(localized: "Could not read the authoritative rule snapshot: \(error.sentence) Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(nil, String(localized: "Could not read the authoritative rule snapshot: \(error.sentence) Run “\(AppConstants.helperKickstartCommand)”, then retry."))
         }) as? HelperProtocol else {
-            finish(nil, String(localized: "The privileged helper is unavailable. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(nil, String(localized: "The privileged helper is unavailable. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             return
         }
         guard proxy.getAuthoritativeSnapshot != nil else {
-            finish(nil, String(localized: "The running helper does not support authoritative rule snapshots. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(nil, String(localized: "The running helper does not support authoritative rule snapshots. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             return
         }
         proxy.getAuthoritativeSnapshot?(reply: { data in
             guard !data.isEmpty else {
-                finish(nil, String(localized: "The helper returned an empty authoritative rule snapshot. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+                finish(nil, String(localized: "The helper returned an empty authoritative rule snapshot. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
                 return
             }
             do {
                 try RuleTransportBoundary.validateSnapshotBytes(data)
                 finish(try SharedRuleBridge.decode(data), nil)
             } catch {
-                finish(nil, String(localized: "The helper returned an invalid authoritative rule snapshot: \(error.sentence) Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+                finish(nil, String(localized: "The helper returned an invalid authoritative rule snapshot: \(error.sentence) Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             }
         })
     }
@@ -864,7 +925,7 @@ final class HelperClient: NSObject, ObservableObject {
             return
         }
         guard proxy.queryInsights != nil else {
-            finish(nil, String(localized: "The running helper is too old to answer Insights queries. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(nil, String(localized: "The running helper is too old to answer Insights queries. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             return
         }
         proxy.queryInsights?(request: data, reply: { payload, message in
@@ -912,27 +973,11 @@ final class HelperClient: NSObject, ObservableObject {
         // `remote` swallows transport errors, so a helper that went away
         // mid-call left this completion uncalled and a remembered alert answer
         // looked saved (#246). The error is reported instead, exactly once.
-        let lock = NSLock()
-        var finished = false
-        let finish: (Bool, String?) -> Void = { ok, message in
-            lock.lock()
-            guard !finished else {
-                lock.unlock()
-                return
-            }
-            finished = true
-            lock.unlock()
+        RuleSaveRequest.addRule(data, over: connection, describe: { error in
+            String(localized: "Could not reach the FreeSnitch helper: \(error.sentence)")
+        }, completion: { ok, message in
             Task { @MainActor in completion(ok, message) }
-        }
-        guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
-            finish(false, String(localized: "Could not reach the FreeSnitch helper: \(error.sentence)"))
-        }) as? HelperProtocol else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
-            return
-        }
-        proxy.addRule(ruleJSON: data) { ok, message in
-            finish(ok, message)
-        }
+        })
     }
 
     func reloadRules(_ rules: [Rule], completion: @MainActor @escaping (Bool, String?) -> Void) {
@@ -990,18 +1035,18 @@ final class HelperClient: NSObject, ObservableObject {
         // A helper from an older build does not know this request and drops
         // it without answering, so the import must not wait forever (#247).
         let work = DispatchWorkItem {
-            finish(false, String(localized: "The helper did not answer the import within 30 seconds. The import may still have finished, so check the rule list before importing again. If nothing changed, the helper may be an older version. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(false, String(localized: "The helper did not answer the import within 30 seconds. The import may still have finished, so check the rule list before importing again. If nothing changed, the helper may be an older version. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
         }
         timeoutWork = work
         DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: work)
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
-            finish(false, String(localized: "Could not import the rules: \(error.sentence) Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(false, String(localized: "Could not import the rules: \(error.sentence) Run “\(AppConstants.helperKickstartCommand)”, then retry."))
         }) as? HelperProtocol else {
             finish(false, String(localized: "The FreeSnitch helper is not connected."))
             return
         }
         guard proxy.replaceRules != nil else {
-            finish(false, String(localized: "The running helper does not support atomic rule replacement. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            finish(false, String(localized: "The running helper does not support atomic rule replacement. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             return
         }
         proxy.replaceRules?(rulesJSON: data, expectedRemovedIDsJSON: removedData) { ok, message in
@@ -1029,7 +1074,7 @@ final class HelperClient: NSObject, ObservableObject {
             timeoutWork?.cancel()
             Task { @MainActor in completion(rules, error) }
         }
-        let retry = String(localized: "Run `\(AppConstants.helperKickstartCommand)`, then retry.")
+        let retry = String(localized: "Run “\(AppConstants.helperKickstartCommand)”, then retry.")
         let work = DispatchWorkItem {
             finish(nil, String(localized: "The helper did not return the rules within 5 seconds. \(retry)"))
         }
@@ -1086,9 +1131,36 @@ final class HelperClient: NSObject, ObservableObject {
             completion(false, String(localized: "The FreeSnitch helper is not connected."))
             return
         }
+        // A helper that has the outcome call says which lists failed, so the
+        // message is built here in the app's language (#505). Any other
+        // helper gets the call every version has and answers in English: an
+        // NSXPC proxy claims every optional method of the local interface,
+        // and a helper without this one drops the request without ever
+        // answering, which would leave Refresh Lists running for good.
+        if Self.helperAnswersRefreshOutcome(current: connection, confirmed: refreshOutcomeConnection), let outcome = proxy.refreshBlocklistsOutcome {
+            outcome { data, message in
+                Task { @MainActor in
+                    guard let result = try? FreeSnitchWireCodec.decode(BlocklistRefreshOutcome.self, from: data) else {
+                        completion(false, message ?? String(localized: "The helper did not say why the download failed."))
+                        return
+                    }
+                    completion(result.isComplete, result.localizedFailureMessage)
+                }
+            }
+            return
+        }
         proxy.refreshBlocklists { ok, message in
             Task { @MainActor in completion(ok, message) }
         }
+    }
+
+    /// Only a helper whose status, on this very connection, said it has
+    /// `refreshBlocklistsOutcome` is asked for it. The version label is no
+    /// proof: two builds can carry the same one, and a helper without the
+    /// call would leave the app waiting.
+    nonisolated static func helperAnswersRefreshOutcome(current: AnyObject?, confirmed: AnyObject?) -> Bool {
+        guard let current else { return false }
+        return current === confirmed
     }
 
     /// The IP and CIDR feeds and what they block now (#209). A helper too old
@@ -1153,7 +1225,7 @@ final class HelperClient: NSObject, ObservableObject {
             }
         }
         if !sent {
-            completion(nil, String(localized: "The running helper is too old to manage IP feeds. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            completion(nil, String(localized: "The running helper is too old to manage IP feeds. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
         }
     }
 
@@ -1175,7 +1247,7 @@ final class HelperClient: NSObject, ObservableObject {
             return
         }
         guard proxy.queryBlocklistEntries != nil else {
-            completion(nil, String(localized: "The running helper is too old to list blocklist entries. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+            completion(nil, String(localized: "The running helper is too old to list blocklist entries. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
             return
         }
         guard let payload = try? FreeSnitchWireCodec.encode(query.bounded()) else {
@@ -1244,6 +1316,32 @@ final class HelperClient: NSObject, ObservableObject {
 
     private static let enforcementTimeout: TimeInterval = 12
 
+    /// Flips "Use FreeSnitch for this Mac's DNS" (#160). Answers exactly once:
+    /// with the helper's reply, a transport failure, or after the same wait
+    /// as an enforcement change, since pointing the Mac at the proxy first
+    /// waits for the proxy to answer a test lookup.
+    func setSystemDNSEnabled(_ enabled: Bool, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        let lock = NSLock()
+        var finished = false
+        let finish: (Bool, String?) -> Void = { ok, message in
+            lock.lock()
+            if finished { lock.unlock(); return }
+            finished = true
+            lock.unlock()
+            Task { @MainActor in completion(ok, message) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.enforcementTimeout) {
+            finish(false, String(localized: "The helper did not answer within \(Int(Self.enforcementTimeout)) seconds."))
+        }
+        guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
+            finish(false, String(localized: "The change never reached the helper: \(error.localizedDescription)"))
+        }) as? HelperProtocol, let set = proxy.setSystemDNSEnabled else {
+            finish(false, String(localized: "The FreeSnitch helper is not connected."))
+            return
+        }
+        set(enabled) { ok, message in finish(ok, message) }
+    }
+
     /// The helper rolled back, so the UI must not keep claiming enforcement.
     private func failEnforcement(request: UUID, enabled: Bool, message: String) {
         guard enforcementRequestID == request else { return }
@@ -1287,6 +1385,9 @@ final class HelperEventReceiver: NSObject, HelperClientProtocol {
 
     func notifyLog(level: String, message: String) {
         Task { @MainActor in
+            // A round of list downloads finished (#513). It comes after every
+            // round, so it is not an activity log line.
+            if ProfileClient.shared.takeBlocklistDownloadSignal(message) { return }
             self.state?.appendLog(level: level, message: message,
                                   namesHistory: RecentActivityHistoryDelete.namesHistory(helperLevel: level))
             // A profile switch changes which rules are enforced. Refresh from

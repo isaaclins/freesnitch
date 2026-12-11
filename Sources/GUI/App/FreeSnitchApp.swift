@@ -50,6 +50,12 @@ struct FreeSnitchApp: App {
                 Button("Find") { delegate.windowManager?.focusSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
+            // View > Hide Map, the menu twin of the Monitor's toolbar button
+            // (#475), the way Finder pairs its sidebar button with View >
+            // Hide Sidebar so it works without the mouse.
+            CommandGroup(after: .sidebar) {
+                MonitorMapCommand(delegate: delegate)
+            }
             // The CLI was only findable by reading the repository (#423).
             // Help is where a Mac app keeps the way in to what it can do
             // beyond its windows.
@@ -57,6 +63,42 @@ struct FreeSnitchApp: App {
                 Button("Command-Line Tool…") { delegate.windowManager?.showCommandLineSettings() }
                 Link("Command-Line Guide", destination: CommandLineTool.guideURL)
             }
+        }
+    }
+}
+
+/// View > Hide Map / Show Map. It flips the same setting as the toolbar
+/// button, so the two always agree, and like that button it only does
+/// something on the page that has the map.
+///
+/// Control-Command-M: Finder's Hide Sidebar is Control-Command-S, and plain
+/// Command-M (Minimize) and Option-Command-M (Minimize All) are taken.
+struct MonitorMapCommand: View {
+    /// Observed because the window manager, and with it the model, only
+    /// exists once the app has finished launching.
+    @ObservedObject var delegate: AppDelegate
+
+    static let shortcut = KeyboardShortcut("m", modifiers: [.control, .command])
+
+    var body: some View {
+        if let model = delegate.windowManager?.mainModel {
+            MapToggle(model: model)
+        } else {
+            Button("Hide Map") {}
+                .keyboardShortcut(Self.shortcut)
+                .disabled(true)
+        }
+    }
+
+    private struct MapToggle: View {
+        @ObservedObject var model: MainWindowModel
+
+        var body: some View {
+            Button(model.isMonitorMapVisible ? LocalizedStringKey("Hide Map") : LocalizedStringKey("Show Map")) {
+                model.isMonitorMapVisible.toggle()
+            }
+            .keyboardShortcut(MonitorMapCommand.shortcut)
+            .disabled(!model.page.hasMap)
         }
     }
 }
@@ -99,7 +141,7 @@ struct SettingsSceneRedirect: NSViewRepresentable {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     let state: AppState
     let systemExtension: SystemExtensionManager
     var menubar: MenubarController!
@@ -121,7 +163,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// window, starts nothing else, removes the filter and the extension, and
     /// exits 0 once macOS confirmed the extension is stopped, 1 otherwise.
     /// `open -W` does not pass that status or the error text on, so the cask
-    /// reads the extension list itself afterwards and decides from that.
+    /// reads the extension list itself afterwards and decides from that, and
+    /// reads the reason from the file it passes as `--removal-report` (#396).
     /// Homebrew removes the helper, the pf anchor and the app itself (#391).
     static let removeNetworkExtensionArgument = "--remove-network-extension"
     private var removalAnswer: AnyCancellable?
@@ -136,6 +179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return
                 case .failed(let reason):
                     FileHandle.standardError.write(Data("FreeSnitch could not remove its network extension: \(reason)\n".utf8))
+                    if let report = RemovalReport.path(in: CommandLine.arguments) {
+                        RemovalReport.write(reason, to: report)
+                    }
                     exit(1)
                 case .notInstalled, .pendingReboot, .removed:
                     exit(0)
@@ -153,10 +199,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Opened from the disk image or Downloads: offer to move into
         // Applications first, because nothing else can work from there (#370).
         if InstallLocation.offerMoveAtLaunch() { return }
+        // The View menu's map command waits for this (#475).
+        objectWillChange.send()
         windowManager = WindowManager(state: state, systemExtension: systemExtension)
         menubar = MenubarController(state: state, systemExtension: systemExtension, windows: windowManager)
         menubar.install()
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" {
+        if DemoMode.isOn {
             // The demo shows sample data only. It never registers the helper
             // and never talks to one, so on a Mac where FreeSnitch is installed
             // the owner's real traffic cannot end up in a screenshot, and the
@@ -172,6 +220,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             state.monitorSourceFailures = DemoMode.monitorSourceFailures
             state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
+            state.dnsProxyLostListeners = DemoMode.dnsListenerLost
+            state.systemDNS = DemoMode.systemDNS
+            if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] != nil {
+                state.showDemoEnforcement()
+                state.dnsProxyEnabled = true
+            }
             if DemoMode.showsVPN {
                 // The DNS pane only reaches its VPN answer with the proxy up.
                 state.showDemoEnforcement()
@@ -195,7 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // no-op unless this build embeds one. The monitor-only build does
         // not, so no extension approval prompt appears.
         LegacyPureSnitch.offerRemovalAtLaunch { [systemExtension] in
-            if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] != "1" {
+            if !DemoMode.isOn {
                 systemExtension.activate()
             }
         }
@@ -203,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A menu-bar-only app that shows nothing on first launch reads as
         // broken. Open the monitor once so the helper-approval banner is
         // actually seen.
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] != "1",
+        if !DemoMode.isOn,
            !UserDefaults.standard.bool(forKey: "PSDidFirstRun") {
             UserDefaults.standard.set(true, forKey: "PSDidFirstRun")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -211,7 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1" {
+        if DemoMode.isOn {
             // Light and dark screenshots without switching the whole Mac.
             switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
             case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -223,6 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] {
                 case "monitor": self.windowManager.showNetworkMonitor()
                 case "rules": self.windowManager.showRulesManager()
+                // A rule for Apple's shared web process, named for what it
+                // covers rather than after the process (#159), for review.
+                // The rule itself is seeded with the others in `seedDemoState`.
+                case "rules-webcontent": self.windowManager.showRulesManager()
                 case "insights": self.windowManager.showInsights()
                 // Insights' Silent Allow banner, for review (#434).
                 case "insights-silent-allow":
@@ -256,6 +314,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "alert": self.seedDemoAlert()
                 // An address macOS reported without a port, as for ping (#223).
                 case "alert-noport": self.seedDemoAlert(port: 0)
+                // A page loaded through Apple's shared web process, which
+                // cannot be tied to one app (#159).
+                case "alert-webcontent": self.seedDemoAlert(webContent: true)
                 // A remembered answer the helper did not save (#246), on its
                 // own and on top of the next question.
                 case "alert-unsaved": self.seedDemoUnsavedAnswer()
@@ -268,6 +329,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let alert = self.state.pendingAlerts.first {
                         self.state.resolveAlert(alert, allow: false, remember: true)
                     }
+                // Two questions in a row: answering the first brings up the
+                // next, the case VoiceOver has to hear again (#394).
+                case "alert-queue":
+                    self.seedDemoAlert()
+                    if var next = self.state.pendingAlerts.first?.connection {
+                        next.remoteHost = "cdn.discordapp.com"
+                        self.state.pendingAlerts.append(AppState.PendingAlert(connection: next) { _, _ in })
+                    }
                 case "alert-unsaved-next":
                     self.seedDemoUnsavedAnswer()
                     self.seedDemoAlert()
@@ -277,16 +346,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func seedDemoAlert(port: Int = 443) {
+    private static let demoWebKitNetworkingPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
+
+    private func seedDemoAlert(port: Int = 443, webContent: Bool = false) {
         // Built here rather than picked out of `state.connections`: a running
         // helper replaces that list with live data, so the demo alert appeared
         // or did not depending on what the Mac happened to be doing.
         let now = Date()
         let connection = Connection(pid: 4242,
-                                    processName: "Discord",
-                                    processPath: "/Applications/Discord.app",
-                                    processBundleId: "com.hnc.Discord",
-                                    remoteHost: port > 0 ? "gateway.discord.gg" : "",
+                                    processName: webContent ? "com.apple.WebKit.Networking" : "Discord",
+                                    processPath: webContent ? Self.demoWebKitNetworkingPath : "/Applications/Discord.app",
+                                    processBundleId: webContent ? "com.apple.WebKit.Networking" : "com.hnc.Discord",
+                                    remoteHost: port == 0 ? "" : webContent ? "securepubads.g.doubleclick.net" : "gateway.discord.gg",
                                     remoteIP: "162.159.128.233",
                                     remotePort: port,
                                     direction: .outgoing,
@@ -336,6 +407,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.mode = .alert
         state.showDemoEnforcement()
         if DemoMode.showsPFLeftover { state.showDemoPFLeftover() }
+        if DemoMode.showsHelperUpdateRestart { state.showDemoHelperUpdateRestart() }
         state.currentIn = 332_000
         state.currentOut = 2_180_000
         state.deniedCount = 3
@@ -429,8 +501,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Rule(processBundleId: "com.hnc.Discord", processPath: "/Applications/Discord.app", processName: "Discord", remoteHost: "science.discord.com", direction: .outgoing, action: .deny, scope: .domain, priority: 95, profile: "default", notes: "Block telemetry", hitCount: 211),
             Rule(remoteHost: "*.doubleclick.net", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Ad/tracker", hitCount: 3771),
             Rule(remoteHost: "*.facebook.com", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Tracker", hitCount: 845),
-            Rule(processBundleId: "com.anthropic.claudefordesktop", processPath: "/Applications/Claude.app", processName: "Claude", remoteHost: "api.anthropic.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-40), hitCount: 1204),
-            Rule(processBundleId: "dev.zed.Zed", processPath: "/Applications/Zed.app", processName: "Zed", remoteHost: "*.zed.dev", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", temporary: true, expiresAt: now.addingTimeInterval(3600), hitCount: 12),
+            Rule(processBundleId: "com.anthropic.claudefordesktop", processTeamId: "Q6L2SF6YDW", processPath: "/Applications/Claude.app", processName: "Claude", remoteHost: "api.anthropic.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-40), hitCount: 1204),
+            Rule(processBundleId: "dev.zed.Zed", processTeamId: "MQ55VZLNZQ", processPath: "/Applications/Zed.app", processName: "Zed", remoteHost: "*.zed.dev", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", temporary: true, expiresAt: now.addingTimeInterval(3600), hitCount: 12),
             Rule(processBundleId: "com.apple.Safari", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/Applications/Safari.app", processName: "Safari", remoteHost: "github.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-300), hitCount: 640),
             Rule(processBundleId: "com.apple.mail", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Mail.app", processName: "Mail", remoteHost: "*.mail.me.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 2210),
             Rule(processBundleId: "com.apple.mail", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Mail.app", processName: "Mail", remoteHost: "outlook.office365.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 388),
@@ -439,6 +511,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "*.whatsapp.net", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 902),
             Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "157.240.0.0/16", remoteIP: "157.240.0.0/16", direction: .outgoing, action: .ask, scope: .ip, priority: 40, profile: "default", hitCount: 0)
         ]
+        if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] == "rules-webcontent" {
+            state.rules.append(Rule(processPath: Self.demoWebKitNetworkingPath, processName: "com.apple.WebKit.Networking",
+                                    remoteHost: "*.doubleclick.net", direction: .outgoing, action: .deny, scope: .domain,
+                                    priority: 60, profile: "default", hitCount: 74))
+        }
+
+        // Rules of a profile that isn't active, so the Rules window shows
+        // them as not in force and the Profiles counts include them.
+        state.adoptDemoRulesInEveryProfile(state.rules + [
+            Rule(processBundleId: "com.microsoft.teams2", processPath: "/Applications/Microsoft Teams.app", processName: "Microsoft Teams", remoteHost: "*.teams.microsoft.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0),
+            Rule(processBundleId: "com.tinyspeck.slackmacgap", processPath: "/Applications/Slack.app", processName: "Slack", remoteHost: "*.slack.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0)
+        ])
 
         // Synthetic blocklists. They are seeded straight into the profile
         // snapshot, which is where every screen reads them from (#135).
@@ -452,9 +536,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             BlocklistInfo(name: "Anudeep", url: "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt", enabled: true, entryCount: 42258),
             BlocklistInfo(name: "KADhosts", url: "https://raw.githubusercontent.com/PolishFiltersTeam/KADhosts/master/KADhosts.txt", enabled: true, entryCount: 48346),
             BlocklistInfo(name: "OISD", url: "https://big.oisd.nl/hosts", enabled: true, entryCount: 57167),
-            BlocklistInfo(name: "HaGeZi Multi Light", url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/hosts/light.txt", enabled: true, entryCount: 60913),
+            BlocklistInfo(name: "HaGeZi Multi Light", url: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/light.txt", enabled: true, entryCount: 60913),
             BlocklistInfo(name: "1Host Lite", url: "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt", enabled: true, entryCount: 94647),
-            BlocklistInfo(name: "HaGeZi Threat", url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/hosts/tif.txt", enabled: true, entryCount: 301675)
+            BlocklistInfo(name: "HaGeZi Threat", url: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/tif.txt", enabled: true, entryCount: 301675)
         ]
 
         seedDemoProfiles(blocklists: blocklists)

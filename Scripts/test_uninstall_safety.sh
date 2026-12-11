@@ -147,7 +147,14 @@ fi
 exit 0
 STUB
 
-  chmod +x "$stubs/pfctl" "$stubs/systemextensionsctl" "$stubs/launchctl" "$stubs/csrutil"
+  # Records how it was asked to escalate and never runs anything.
+  cat >"$stubs/sudo" <<'STUB'
+#!/usr/bin/env bash
+printf 'sudo %s\n' "$*" >>"$STUB_LOG"
+exit "${FAKE_SUDO_STATUS:-0}"
+STUB
+
+  chmod +x "$stubs/pfctl" "$stubs/systemextensionsctl" "$stubs/launchctl" "$stubs/csrutil" "$stubs/sudo"
 }
 
 # Runs the uninstall script against one fake root and publishes its combined
@@ -170,6 +177,9 @@ run_uninstall() {
     FREESNITCH_SYSTEMEXTENSIONSCTL="$stubs/systemextensionsctl" \
     FREESNITCH_LAUNCHCTL="$stubs/launchctl" \
     FREESNITCH_CSRUTIL="$stubs/csrutil" \
+    FREESNITCH_SUDO="${FAKE_SUDO:+$stubs/sudo}" \
+    FREESNITCH_UNINSTALL_TEST_EUID="${FAKE_EUID:-}" \
+    FAKE_SUDO_STATUS="${FAKE_SUDO_STATUS:-0}" \
     STUB_LOG="$STUB_LOG" \
     FAKE_SIP="${FAKE_SIP:-enabled}" \
     FAKE_EXT_PRESENT="${FAKE_EXT_PRESENT:-0}" \
@@ -235,6 +245,43 @@ test_refuses_unexpected_path() {
   set -e
   (( status != 0 )) || fail "a system path was accepted as the test root"
   expect_contains "$output" "refusing a system path as the test root" "test root guard message"
+}
+
+# --- 1b. run as another user, it gets root before the first check (#802) ---
+#
+# The support folder is root only (0700), so a non-root run saw the database
+# and Insights as "already absent" and skipped removing them. It has to run
+# itself again through sudo before it looks at anything.
+
+test_asks_for_root_first() {
+  local root; root="$(make_fake_root needs-root)"
+  local db="$root/Library/Application Support/FreeSnitch/freesnitch.sqlite"
+  # What a non-root user sees of the real folder.
+  chmod 000 "$root/Library/Application Support/FreeSnitch"
+
+  FAKE_SUDO=1 FAKE_EUID=501 run_uninstall needs-root --yes --remove-database
+  local log; log="$(cat "$WORK/needs-root/stub.log")"
+  (( RUN_STATUS == 0 )) || fail "the hand-off to sudo failed: $RUN_OUTPUT"
+  expect_contains "$log" "sudo -- /bin/bash $UNINSTALL --yes --remove-database" \
+    "a non-root run did not run itself again through sudo with the same options"
+  [[ "$(head -n 1 <<<"$log")" == sudo* ]] || fail "something ran before the sudo hand-off: $log"
+  expect_absent "$RUN_OUTPUT" "already absent" "a non-root run reported a root-only file as absent"
+  expect_absent "$RUN_OUTPUT" "uninstall complete" "a non-root run reported the uninstall as done"
+
+  # Cancelling the password prompt stops it with nothing touched.
+  FAKE_SUDO=1 FAKE_EUID=501 FAKE_SUDO_STATUS=1 run_uninstall needs-root --yes --remove-database
+  (( RUN_STATUS != 0 )) || fail "a refused sudo still counted as success"
+  log="$(cat "$WORK/needs-root/stub.log")"
+  expect_absent "$log" "pfctl" "pf was touched although sudo was refused"
+  chmod 700 "$root/Library/Application Support/FreeSnitch"
+  [[ -f "$db" ]] || fail "the database was removed although sudo was refused"
+  [[ -d "$root/Applications/FreeSnitch.app" ]] || fail "the app was removed although sudo was refused"
+
+  # Already root: no second hand-off.
+  FAKE_SUDO=1 FAKE_EUID=0 FAKE_EXT_PRESENT=0 run_uninstall needs-root --yes --remove-database
+  log="$(cat "$WORK/needs-root/stub.log")"
+  expect_absent "$log" "sudo " "a root run asked for sudo again"
+  expect_contains "$RUN_OUTPUT" "Removed $db" "a root run did not remove the database"
 }
 
 # --- 2. it refuses to remove the app while the helper still runs ------------
@@ -624,6 +671,7 @@ test_never_touched_the_real_system() {
 }
 
 test_refuses_unexpected_path
+test_asks_for_root_first
 test_refuses_while_helper_runs
 test_sip_refusal_is_honest
 test_stopped_extension_record

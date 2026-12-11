@@ -22,7 +22,9 @@ final class WindowManager {
     /// One window, five pages. Retained rather than weak so closing it and
     /// re-opening from the menu bar returns to the page you left.
     private var mainWindow: NSWindow?
-    private let mainModel: MainWindowModel
+    /// Read by the View menu's map command (#475), which has no window of
+    /// its own to hold the model.
+    let mainModel: MainWindowModel
     /// The uninstall outlives every view that shows it. Held here so a step
     /// that is already under way survives the sheet being closed (#133).
     let uninstallModel: UninstallFlowModel
@@ -290,6 +292,9 @@ final class WindowManager {
         alertWindow = window
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        // Never drawn, but VoiceOver names the window by it when the alert
+        // takes focus; without one it said only "dialog".
+        window.title = String(localized: "Connection Alert")
         window.isReleasedWhenClosed = false
         window.level = .floating
         // The preference is the only thing that decides this. Hardcoding

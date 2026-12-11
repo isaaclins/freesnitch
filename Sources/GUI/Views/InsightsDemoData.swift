@@ -9,49 +9,80 @@ import Foundation
 /// never reaches it.
 enum InsightsDemoData {
     static var isEnabled: Bool {
-        ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
+        DemoMode.isOn
+    }
+
+    /// `FREESNITCH_DEMO_INSIGHTS_INCOMPLETE=1`: the helper stopped reading the
+    /// range before its end, for reviewing what the Changed list says then
+    /// (#574).
+    static var findingsIncomplete: Bool {
+        isEnabled && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_INCOMPLETE"] == "1"
     }
 
     private static let now = Date()
 
-    static let apps: [InsightsAppSummary] = [
-        app("company.thebrowser.Browser", "Arc", "/Applications/Arc.app", 24, 18_400, 2_968_000_000, 50_800_000, blocked: 730),
-        app("com.apple.dt.Xcode", "Xcode", "/Applications/Xcode.app", 6, 1_340, 2_272_000_000, 12_900_000),
-        app("com.apple.Music", "Music", "/System/Applications/Music.app", 4, 4_820, 1_240_000_000, 6_200_000),
-        app("com.hnc.Discord", "Discord", "/Applications/Discord.app", 4, 9_120, 864_000_000, 102_300_000, blocked: 412),
-        app("com.apple.Safari", "Safari", "/Applications/Safari.app", 31, 12_600, 762_000_000, 51_800_000),
-        app("com.anthropic.claudefordesktop", "Claude", "/Applications/Claude.app", 3, 2_210, 322_000_000, 58_000_000),
-        app("com.apple.mail", "Mail", "/System/Applications/Mail.app", 5, 3_480, 278_000_000, 36_000_000),
-        app("net.whatsapp.WhatsApp", "WhatsApp", "/Applications/WhatsApp.app", 3, 6_100, 80_000_000, 30_000_000),
-        app("dev.zed.Zed", "Zed", "/Applications/Zed.app", 2, 412, 51_500_000, 6_700_000)
+    /// Each demo app and the destinations it reached, busiest first as the
+    /// helper returns them. The app rows are summed from these, so an app's
+    /// destination, connection, byte and blocked counts always match what
+    /// selecting it shows (#450).
+    private static let catalogue: [(identity: String, name: String, path: String, rows: [Row])] = [
+        ("company.thebrowser.Browser", "Arc", "/Applications/Arc.app", [
+            Row("www.youtube.com", "142.250.203.110", 9_400, 2_940_000_000, 48_000_000, otherApps: 1, allowed: 9_400),
+            Row("fonts.gstatic.com", "2a00:1450:4001:82f::2003", 2_100, 22_800_000, 1_900_000, otherApps: 2, allowed: 2_100),
+            Row("stats.g.doubleclick.net", "142.250.27.154", 610, 0, 1_200, otherApps: 3, blocked: 610),
+            Row(nil, "203.0.113.42", 340, 5_400_000, 900_000, otherApps: 0, allowed: 220, blocked: 120)
+        ]),
+        ("com.apple.dt.Xcode", "Xcode", "/Applications/Xcode.app", [
+            Row("github.com", "140.82.121.4", 980, 286_000_000, 31_000_000, otherApps: 4, allowed: 980),
+            // No decisions: recorded before decisions were kept, so the demo
+            // shows that state too (#447).
+            Row("developer.apple.com", "17.253.27.204", 360, 74_000_000, 5_200_000, otherApps: 2),
+            Row("download.developer.apple.com", "17.253.27.205", 120, 1_912_000_000, 600_000, otherApps: 0, allowed: 120)
+        ]),
+        ("com.apple.Music", "Music", "/System/Applications/Music.app", [
+            Row("aod.itunes.apple.com", "17.253.53.207", 3_910, 1_210_000_000, 4_000_000, otherApps: 0, allowed: 3_910),
+            Row("play.itunes.apple.com", "17.253.53.208", 640, 21_400_000, 1_400_000, otherApps: 0, allowed: 640),
+            Row("is1-ssl.mzstatic.com", "17.253.53.210", 210, 8_600_000, 800_000, otherApps: 2, unfiltered: 210)
+        ]),
+        ("com.hnc.Discord", "Discord", "/Applications/Discord.app", [
+            Row("gateway.discord.gg", "162.159.128.233", 7_800, 768_000_000, 95_000_000, otherApps: 0, allowed: 7_800),
+            Row("cdn.discordapp.com", "162.159.130.234", 1_320, 96_000_000, 7_300_000, otherApps: 0, allowed: 908, blocked: 412),
+            Row("science.discord.com", "162.159.135.232", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412)
+        ]),
+        ("com.apple.Safari", "Safari", "/Applications/Safari.app", [
+            Row("www.apple.com", "17.253.144.10", 4_200, 412_000_000, 21_000_000, otherApps: 1, allowed: 4_200),
+            Row("en.wikipedia.org", "185.15.59.224", 3_900, 248_000_000, 16_400_000, otherApps: 0, allowed: 3_900),
+            Row("www.google.com", "142.250.203.100", 2_860, 102_000_000, 14_300_000, otherApps: 2, allowed: 2_860),
+            Row("www.googletagmanager.com", "142.250.203.104", 640, 0, 100_000, otherApps: 1, blocked: 640)
+        ]),
+        ("com.anthropic.claudefordesktop", "Claude", "/Applications/Claude.app", [
+            Row("claude.ai", "160.79.104.10", 1_890, 298_000_000, 54_000_000, otherApps: 2, allowed: 1_890),
+            Row("api.anthropic.com", "160.79.104.11", 320, 24_000_000, 4_000_000, otherApps: 0, allowed: 320)
+        ]),
+        ("com.apple.mail", "Mail", "/System/Applications/Mail.app", [
+            Row("imap.gmail.com", "142.250.27.108", 2_310, 231_000_000, 4_000_000, otherApps: 0, allowed: 2_310),
+            Row("smtp.gmail.com", "142.250.27.109", 640, 2_000_000, 31_000_000, otherApps: 0, allowed: 640),
+            Row("p42-imap.mail.me.com", "17.42.251.41", 530, 45_000_000, 1_000_000, otherApps: 0, allowed: 530)
+        ]),
+        ("net.whatsapp.WhatsApp", "WhatsApp", "/Applications/WhatsApp.app", [
+            Row("web.whatsapp.com", "157.240.17.52", 5_420, 22_000_000, 18_000_000, otherApps: 0, allowed: 5_420),
+            Row("mmg.whatsapp.net", "157.240.17.60", 636, 57_900_000, 11_900_000, otherApps: 0, allowed: 636),
+            Row("crashlogs.whatsapp.net", "157.240.17.61", 44, 100_000, 100_000, otherApps: 0, allowed: 44)
+        ]),
+        ("dev.zed.Zed", "Zed", "/Applications/Zed.app", [
+            Row("api.zed.dev", "104.21.40.51", 316, 43_200_000, 5_780_000, otherApps: 0, allowed: 316),
+            Row(nil, "198.51.100.77", 96, 8_300_000, 920_000, otherApps: 0, allowed: 96)
+        ])
     ]
 
+    /// Busiest first, as the helper orders them.
+    static let apps: [InsightsAppSummary] = catalogue
+        .map { app($0.identity, $0.name, $0.path, $0.rows) }
+        .sorted { $0.connectionCount != $1.connectionCount ? $0.connectionCount > $1.connectionCount : $0.appIdentity < $1.appIdentity }
+
     static func destinations(for appIdentity: String) -> [InsightsDestinationSummary] {
-        switch appIdentity {
-        case "company.thebrowser.Browser":
-            return [
-                destination(appIdentity, domain: "www.youtube.com", ip: "142.250.203.110", count: 9_400, bytesIn: 2_940_000_000, bytesOut: 48_000_000, otherApps: 1, allowed: 9_400),
-                destination(appIdentity, domain: "fonts.gstatic.com", ip: "2a00:1450:4001:82f::2003", count: 2_100, bytesIn: 22_800_000, bytesOut: 1_900_000, otherApps: 2, allowed: 2_100),
-                destination(appIdentity, domain: "stats.g.doubleclick.net", ip: "142.250.27.154", count: 610, bytesIn: 0, bytesOut: 1_200, otherApps: 3, blocked: 610),
-                destination(appIdentity, domain: nil, ip: "203.0.113.42", count: 340, bytesIn: 5_400_000, bytesOut: 900_000, otherApps: 0, allowed: 220, blocked: 120)
-            ]
-        case "com.apple.Music":
-            return [
-                destination(appIdentity, domain: "aod.itunes.apple.com", ip: "17.253.53.207", count: 3_910, bytesIn: 1_210_000_000, bytesOut: 4_000_000, otherApps: 0, allowed: 3_910),
-                destination(appIdentity, domain: "play.itunes.apple.com", ip: "17.253.53.208", count: 640, bytesIn: 21_400_000, bytesOut: 1_400_000, otherApps: 0, allowed: 640),
-                destination(appIdentity, domain: "is1-ssl.mzstatic.com", ip: "17.253.53.210", count: 210, bytesIn: 8_600_000, bytesOut: 800_000, otherApps: 2, unfiltered: 210)
-            ]
-        case "com.hnc.Discord":
-            return [
-                destination(appIdentity, domain: "gateway.discord.gg", ip: "162.159.128.233", count: 7_800, bytesIn: 768_000_000, bytesOut: 95_000_000, otherApps: 0, allowed: 7_800),
-                destination(appIdentity, domain: "cdn.discordapp.com", ip: "162.159.130.234", count: 1_320, bytesIn: 96_000_000, bytesOut: 7_300_000, otherApps: 0, allowed: 908, blocked: 412)
-            ]
-        default:
-            return [
-                destination(appIdentity, domain: "github.com", ip: "140.82.121.4", count: 980, bytesIn: 286_000_000, bytesOut: 31_000_000, otherApps: 4, allowed: 980),
-                destination(appIdentity, domain: "developer.apple.com", ip: "17.253.27.204", count: 360, bytesIn: 74_000_000, bytesOut: 5_200_000, otherApps: 2)
-            ]
-        }
+        guard let entry = catalogue.first(where: { $0.identity == appIdentity }) else { return [] }
+        return entry.rows.map { destination(appIdentity, $0) }
     }
 
     /// The apps behind one destination, as the helper's narrowed `.apps`
@@ -60,15 +91,16 @@ enum InsightsDemoData {
                      connections: Int = 0) -> [InsightsAppSummary] {
         switch key {
         case "203.0.113.42":
-            return [reaching(apps[0], 340, 6_300_000)]
+            return [reaching(app(named: "company.thebrowser.Browser"), 340, 6_300_000)]
         case "198.51.100.77":
-            return [reaching(apps[8], 96, 9_220_000)]
+            return [reaching(app(named: "dev.zed.Zed"), 96, 9_220_000)]
         case "192.0.2.51":
             let curl = InsightsAppSummary(appIdentity: "/usr/bin/curl", displayName: "curl",
                                           processBundleId: nil, processPath: "/usr/bin/curl",
                                           destinationCount: 1, connectionCount: 7,
                                           bytesIn: 90_000, bytesOut: 20_000, lastSeen: now)
-            return [reaching(apps[3], 38, 980_000), reaching(apps[7], 15, 350_000), curl]
+            return [reaching(app(named: "com.hnc.Discord"), 38, 980_000),
+                    reaching(app(named: "net.whatsapp.WhatsApp"), 15, 350_000), curl]
         default:
             // An Apps-tab destination: the app it belongs to, then as many
             // others as its "also contacted by" note says.
@@ -127,35 +159,62 @@ enum InsightsDemoData {
                                  connectionCount: 44, versionKnown: false)
     ]
 
-    private static func app(_ identity: String, _ name: String, _ path: String,
-                            _ destinations: Int, _ connections: Int,
-                            _ bytesIn: Int64, _ bytesOut: Int64, blocked: Int = 0) -> InsightsAppSummary {
-        InsightsAppSummary(appIdentity: identity, displayName: name,
-                           processBundleId: identity.contains(".") ? identity : nil,
-                           processPath: path,
-                           destinationCount: destinations, connectionCount: connections,
-                           bytesIn: bytesIn, bytesOut: bytesOut, lastSeen: now,
-                           decisions: InsightsDecisionCounts(allowed: connections - blocked, blocked: blocked, unfiltered: 0))
+    private static func app(named identity: String) -> InsightsAppSummary {
+        apps.first { $0.appIdentity == identity } ?? apps[0]
     }
 
-    private static func destination(_ identity: String, domain: String?, ip: String?,
-                                    count: Int, bytesIn: Int64, bytesOut: Int64,
-                                    otherApps: Int, allowed: Int = 0, blocked: Int = 0,
-                                    unfiltered: Int = 0) -> InsightsDestinationSummary {
-        // A row with no decisions at all stands for one recorded before
-        // decisions were kept, so the demo shows that state too (#447).
-        let decisions = allowed + blocked + unfiltered == 0
-            ? nil
-            : InsightsDecisionCounts(allowed: allowed, blocked: blocked, unfiltered: unfiltered)
-        return InsightsDestinationSummary(appIdentity: identity,
-                                   destinationKey: domain ?? ip ?? "",
-                                   resolvedDomain: domain,
-                                   remoteIP: ip,
-                                   connectionCount: count,
-                                   bytesIn: bytesIn,
-                                   bytesOut: bytesOut,
-                                   otherAppCount: otherApps,
+    /// One demo destination row. A row with no decisions at all stands for one
+    /// recorded before decisions were kept (#447).
+    private struct Row {
+        let domain: String?
+        let ip: String
+        let count: Int
+        let bytesIn: Int64
+        let bytesOut: Int64
+        let otherApps: Int
+        let decisions: InsightsDecisionCounts?
+
+        init(_ domain: String?, _ ip: String, _ count: Int, _ bytesIn: Int64, _ bytesOut: Int64,
+             otherApps: Int, allowed: Int = 0, blocked: Int = 0, unfiltered: Int = 0) {
+            self.domain = domain
+            self.ip = ip
+            self.count = count
+            self.bytesIn = bytesIn
+            self.bytesOut = bytesOut
+            self.otherApps = otherApps
+            self.decisions = allowed + blocked + unfiltered == 0
+                ? nil
+                : InsightsDecisionCounts(allowed: allowed, blocked: blocked, unfiltered: unfiltered)
+        }
+    }
+
+    /// The app row the helper would return for these destinations: their
+    /// count and the sums of their connections, bytes and decisions.
+    private static func app(_ identity: String, _ name: String, _ path: String, _ rows: [Row]) -> InsightsAppSummary {
+        let decided = rows.compactMap(\.decisions)
+        return InsightsAppSummary(appIdentity: identity, displayName: name,
+                                  processBundleId: identity.contains(".") ? identity : nil,
+                                  processPath: path,
+                                  destinationCount: rows.count,
+                                  connectionCount: rows.reduce(0) { $0 + $1.count },
+                                  bytesIn: rows.reduce(0) { $0 + $1.bytesIn },
+                                  bytesOut: rows.reduce(0) { $0 + $1.bytesOut },
+                                  lastSeen: now,
+                                  decisions: InsightsDecisionCounts(allowed: decided.reduce(0) { $0 + $1.allowed },
+                                                                    blocked: decided.reduce(0) { $0 + $1.blocked },
+                                                                    unfiltered: decided.reduce(0) { $0 + $1.unfiltered }))
+    }
+
+    private static func destination(_ identity: String, _ row: Row) -> InsightsDestinationSummary {
+        InsightsDestinationSummary(appIdentity: identity,
+                                   destinationKey: row.domain ?? row.ip,
+                                   resolvedDomain: row.domain,
+                                   remoteIP: row.ip,
+                                   connectionCount: row.count,
+                                   bytesIn: row.bytesIn,
+                                   bytesOut: row.bytesOut,
+                                   otherAppCount: row.otherApps,
                                    lastSeen: now,
-                                   decisions: decisions)
+                                   decisions: row.decisions)
     }
 }

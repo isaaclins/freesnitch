@@ -12,7 +12,20 @@ final class AppState: ObservableObject {
     @Published var mode: AppMode = AppPreferences.string(forKey: AppPreferences.Key.mode)
         .flatMap(AppMode.init(rawValue:)) ?? .silentAllow
     @Published var connections: [Connection] = []
+    /// The policy in force: the Always rules and the active profile's. This
+    /// is what the extension enforces and what the Network Monitor judges by.
     @Published var rules: [Rule] = []
+    /// Every profile's rules, read from the helper for the Rules window and
+    /// the Profiles counts. Display only: nothing is enforced from it.
+    /// Nil until a read has succeeded, or when the newest read failed.
+    @Published private(set) var rulesInEveryProfile: [Rule]?
+    /// The reads behind `rulesInEveryProfile`. Not published, so starting a
+    /// read on every policy sync redraws nothing.
+    private var everyProfileReads = RulesInEveryProfile()
+    /// What the Rules window lists. Rules of a profile that isn't active are
+    /// shown as not in force; showing only `rules` left every other profile
+    /// looking empty.
+    var displayedRules: [Rule] { everyProfileReads.displayed(inForce: rules) }
     @Published var profiles: [Profile] = []
     /// The profile the helper says is active, mirrored here so the views that
     /// already observe AppState redraw when it changes.
@@ -56,6 +69,9 @@ final class AppState: ObservableObject {
     @Published var helperRepairState: HelperRepairState = .idle
     /// A Repair Helper attempt still holds the gate, so another click would do nothing (#216).
     @Published var helperRepairRunning: Bool = false
+    /// The automatic restart after an in-place update is under way, so Repair
+    /// Helper waits for it to report back (#547).
+    @Published var helperUpdateRestartRunning: Bool = false
     @Published var helperNeedsRepair: Bool = false
     /// The other FreeSnitch copy the helper is running from, when the helper
     /// reports one that isn't this app (#418). Nil when they match or when the
@@ -63,6 +79,15 @@ final class AppState: ObservableObject {
     @Published var helperOtherCopyPath: String?
     @Published var pfctlEnabled: Bool = false
     @Published var dnsProxyEnabled: Bool = false
+    /// "Use FreeSnitch for this Mac's DNS" as the helper reports it (#160).
+    /// Nil while no helper that has the switch is connected.
+    @Published var systemDNS: SystemDNSStatus?
+    /// The switch was flipped and the helper has not answered yet.
+    @Published var systemDNSChangePending = false
+    /// Why the last flip did not take.
+    @Published var systemDNSFailure: String?
+    /// When lookups last reached the DNS proxy, from the helper's count (#437).
+    @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
     /// assumes it should be on.
     @Published var dnsProxyPort: Int = Int(AppConstants.dnsProxyPort)
@@ -181,6 +206,7 @@ final class AppState: ObservableObject {
     /// The last snapshot failure written to the log. The ping retries every
     /// few seconds, and the same failure is logged once, not on every retry.
     private var lastSnapshotFailure: String?
+    private var lastEveryProfileFailure: String?
     /// Prepared by the helper from retained Insights history. This cache is
     /// memory-only on the alert path; an unavailable or stale classifier asks.
     private var contactCache = InsightsContactCache()
@@ -217,6 +243,24 @@ final class AppState: ObservableObject {
         applyEnforcementToggle()
     }
 
+    /// The helper runs the build from before an in-place update and the
+    /// automatic restart is still waiting to report back (#547).
+    func showDemoHelperUpdateRestart() {
+        let helper = "1.1.0 (40)", installed = "1.2.0 (41)"
+        helperVersionState = .mismatch(helper: helper, app: installed)
+        helperRepairState = .manualRequired(HelperRecovery.restartingMessage(helper: helper, app: installed))
+        helperNeedsRepair = true
+        helperUpdateRestartRunning = true
+    }
+
+    /// pf holds the rules but the DNS proxy lost a 127.0.0.1 listener, so
+    /// enforcement stays on while lookups are only partly filtered (#500).
+    /// The switch keeps showing on: pf is loaded and the listener that
+    /// survived still answers, and the user never turned it off. Settings and
+    /// the Rules sidebar say so and how to restart the proxy. Cleared by the
+    /// next status once pf is unloaded or the proxy runs again.
+    @Published var dnsProxyLostListeners: [DNSListenerFailure] = []
+
     /// The toggle reads on only because of old pf rules a helper start could
     /// not clear; the user's current rules are not in force (#510).
     @Published private(set) var enforcementOnlyLeftover = false
@@ -231,6 +275,32 @@ final class AppState: ObservableObject {
     func showDemoEnforcement() {
         enforcementToggle.showDemo()
         applyEnforcementToggle()
+    }
+
+    /// Flips "Use FreeSnitch for this Mac's DNS" (#160). The switch shows the
+    /// new value only once the helper agreed; the status that follows says
+    /// whether the Mac now points at the proxy. A demo never reaches a helper.
+    func setSystemDNS(_ enabled: Bool) {
+        guard var current = systemDNS, !systemDNSChangePending else { return }
+        systemDNSFailure = nil
+        if DemoMode.isOn {
+            current.enabled = enabled
+            current.pointed = enabled && enforcementEnabled
+            systemDNS = current
+            return
+        }
+        systemDNSChangePending = true
+        helper.setSystemDNSEnabled(enabled) { [weak self] ok, message in
+            guard let self else { return }
+            self.systemDNSChangePending = false
+            if ok {
+                current.enabled = enabled
+                self.systemDNS = current
+            } else {
+                self.systemDNSFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
     }
 
     /// The helper carried the change out.
@@ -266,8 +336,14 @@ final class AppState: ObservableObject {
         pfctlEnabled = status.pfctlActive
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
+        if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
+        var arrivals = dnsLookupArrivals
+        arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
+        if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }
         pfctlFailure = status.pfctlError
         pfAnchorWaitsForRestart = status.pfAnchorWaitsForRestart
+        let lostListeners = status.dnsProxyLostListeners
+        if lostListeners != dnsProxyLostListeners { dnsProxyLostListeners = lostListeners }
         let monitorFailures = status.running ? (status.monitorSourceFailures ?? []) : []
         if monitorFailures != monitorSourceFailures { monitorSourceFailures = monitorFailures }
         // Old pf rules a helper start could not clear read as on; they are
@@ -287,25 +363,9 @@ final class AppState: ObservableObject {
     let helper = HelperClient()
     private var processUsages: [ProcessUsage] = []
 
-    struct PendingAlert: Identifiable {
-        /// Stable for the life of the alert and shared with the helper, so the
-        /// CLI can name exactly this question.
-        let id: UUID
-        let connection: Connection
-        let reply: (Bool, Bool) -> Void
-        /// Connections from the same app to the same destination that were
-        /// allowed while this question was waiting. They are not new
-        /// questions, but they did get through, so the dialog says how many
-        /// and the log records them when the question closes (#245).
-        var repeatsAllowed: Int
-
-        init(id: UUID = UUID(), connection: Connection, repeatsAllowed: Int = 0, reply: @escaping (Bool, Bool) -> Void) {
-            self.id = id
-            self.connection = connection
-            self.repeatsAllowed = repeatsAllowed
-            self.reply = reply
-        }
-    }
+    /// A question on screen. The queue's rules live in AlertQuestionQueue.swift,
+    /// where Scripts/test_pending_alerts.sh drives them (#511).
+    typealias PendingAlert = PendingConnectionAlert
 
     struct LogEntry: Identifiable {
         let id = UUID()
@@ -495,13 +555,18 @@ final class AppState: ObservableObject {
                 changed = true
             }
             if changed { self.rules = updated }
+            if self.everyProfileReads.applyUsage(stored) {
+                self.rulesInEveryProfile = self.everyProfileReads.rules
+            }
         }
     }
 
     /// Ask the helper for its authoritative mode, rules, and generation before
     /// either live delivery or boot persistence. No caller supplies policy
-    /// content to this method.
+    /// content to this method. A demo never talks to the helper, so it
+    /// shows its sample rules instead of a failed fetch (#428).
     func syncSharedRules() {
+        guard !DemoMode.isOn else { return }
         snapshotRequestSequence &+= 1
         let request = snapshotRequestSequence
         snapshotFetchInFlight = true
@@ -521,6 +586,7 @@ final class AppState: ObservableObject {
 
             self.mode = snapshot.mode
             self.rules = snapshot.rules
+            self.refreshRulesInEveryProfile()
             self.authoritativeSnapshotGeneration = snapshot.generation
             self.authoritativeSnapshotEpoch = snapshot.epoch
             AppPreferences.set(snapshot.mode.rawValue, forKey: AppPreferences.Key.mode, notify: false)
@@ -540,6 +606,31 @@ final class AppState: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Reads every profile's rules for display. A failed read falls back to
+    /// the policy in force rather than keeping a list that may be stale; only
+    /// the newest request may publish.
+    private func refreshRulesInEveryProfile() {
+        let request = everyProfileReads.beginRead()
+        helper.allRulesInEveryProfile { [weak self] every, error in
+            guard let self, self.everyProfileReads.finishRead(request, with: every) else { return }
+            self.rulesInEveryProfile = self.everyProfileReads.rules
+            guard every != nil else {
+                if let error, error != self.lastEveryProfileFailure {
+                    self.lastEveryProfileFailure = error
+                    self.appendLog(level: "error", message: error)
+                }
+                return
+            }
+            self.lastEveryProfileFailure = nil
+        }
+    }
+
+    /// Demo mode has no helper to read every profile's rules from.
+    func adoptDemoRulesInEveryProfile(_ every: [Rule]) {
+        everyProfileReads.finishRead(everyProfileReads.beginRead(), with: every)
+        rulesInEveryProfile = everyProfileReads.rules
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {
@@ -601,7 +692,7 @@ final class AppState: ObservableObject {
     var modeOwnerDescription: String? {
         let name = activeProfile
         guard name != Profile.defaultName else { return nil }
-        return String(localized: "Changing the mode here changes it for the \(name) profile, which is active.")
+        return String(localized: "Changing the mode here changes it for the \(Profile.quoted(name)) profile, which is active.")
     }
 
     /// Takes the mode from the helper's status, which is the active profile's
@@ -673,34 +764,10 @@ final class AppState: ObservableObject {
         overflowAllowedToday = 0
     }
 
-    /// Every connection Alert mode lets through without asking leaves a line
-    /// the user can read afterwards.
-    private enum SilentAllowReason {
-        case knownContact
-        case queueFull(Int)
-        /// Repeats of a question that was already on screen, logged once when
-        /// that question closes (#245).
-        case sameQuestionOnScreen(Int)
-        /// A question nobody answered before its flow ran out of time (#225).
-        case unanswered
-    }
-
-    private func recordSilentAllow(_ c: Connection, because reason: SilentAllowReason) {
-        let name = c.processName.isEmpty ? String(localized: "An app") : c.processName
-        let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
-        let destination = host.isEmpty ? String(localized: "a destination") : host
-        let message: String
-        switch reason {
-        case .knownContact:
-            message = String(localized: "Allowed \(name) to reach \(destination) without asking, because this app already reaches it.")
-        case .queueFull(let waiting):
-            message = String(localized: "Allowed \(name) to reach \(destination) without asking, because \(waiting) questions were already waiting.")
-        case .sameQuestionOnScreen(let count):
-            message = String(localized: "Allowed \(name) to reach \(destination) \(count) more times without asking, because the same question was already on screen.")
-        case .unanswered:
-            message = String(localized: "Allowed \(name) to reach \(destination), because nobody answered the question in time.")
-        }
-        appendLog(level: "warning", message: message, namesHistory: true)
+    /// Writes a line of the question queue to Recent activity. "Allowed <app>
+    /// to reach <host>" lines are marked as history (#295).
+    private func appendAlertLog(_ line: AlertLogLine) {
+        appendLog(level: line.level, message: line.message, namesHistory: line.namesHistory)
     }
 
     /// Alerts answered "allow" here without anyone deciding (#447).
@@ -725,47 +792,34 @@ final class AppState: ObservableObject {
         // retained observation is evidence that this app/destination pair is
         // known. Explicit rules have already been matched by the extension and
         // remain authoritative. If the cache is unavailable, stale, or
-        // malformed, this switch falls through to the existing ask behavior.
+        // malformed, this falls through to the existing ask behavior.
         //
         // It is now switchable, and every silent allow leaves a line behind, so
         // the mode can be checked rather than trusted (#130).
-        if mode == .alert,
-           !askAboutKnownContacts,
-           contactClassifier.decision(for: c) == .knownContact {
+        let knownContact = mode == .alert
+            && !askAboutKnownContacts
+            && contactClassifier.decision(for: c) == .knownContact
+        // Admitted on a copy, so a connection let through without touching the
+        // queue does not republish it to the alert window.
+        var queue = pendingAlerts
+        let (arrival, lines) = queue.admit(c, allowAsKnownContact: knownContact,
+                                           capacity: Self.maxPendingAlerts, reply: reply)
+        if arrival.changesQueue { pendingAlerts = queue }
+        switch arrival {
+        case .knownContact:
             knownContactsAllowedToday += 1
-            recordSilentAllow(c, because: .knownContact)
-            reply(true, false)
-            return
-        }
-        // One question per process and destination. Without this a single
-        // chatty process floods the queue with identical prompts.
-        let waitingIndex = pendingAlerts.firstIndex {
-            $0.connection.processPath == c.processPath
-                && $0.connection.remoteHost == c.remoteHost
-                && $0.connection.remoteIP == c.remoteIP
-                && $0.connection.remotePort == c.remotePort
-        }
-        if let waitingIndex {
-            // Not a new decision, so it is not a new question. It is still let
-            // through, so it is counted on the question it repeats: the dialog
-            // shows the count and closing the question logs it (#245).
-            pendingAlerts[waitingIndex].repeatsAllowed += 1
+        case .repeatOf:
             unansweredAlerts.note(c.id)
-            reply(true, false)
-            return
-        }
-        if pendingAlerts.count >= Self.maxPendingAlerts {
+        case .queueFull:
             overflowAllowedToday += 1
-            recordSilentAllow(c, because: .queueFull(Self.maxPendingAlerts))
             unansweredAlerts.note(c.id)
-            reply(true, false)
-            return
+        case .asked(let alert):
+            firstContactAskedToday += 1
+            registerPendingAlertWithHelper(alert)
+            scheduleAlertTimeout(alert.id)
         }
-        firstContactAskedToday += 1
-        let alert = PendingAlert(connection: c, reply: reply)
-        pendingAlerts.append(alert)
-        registerPendingAlertWithHelper(alert)
-        scheduleAlertTimeout(alert.id)
+        lines.forEach(appendAlertLog)
+        if arrival.letThroughNow { reply(true, false) }
     }
 
     /// When each question on screen stops being answerable (#225).
@@ -774,12 +828,14 @@ final class AppState: ObservableObject {
     private func scheduleAlertTimeout(_ id: UUID) {
         alertDeadlines.start(id, at: .now)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(PendingAlertLimits.maxLifetime))
+            // Same clock as the deadline: paused during sleep, deaf to the
+            // wall clock, like the extension's own ask timeout (#559).
+            try? await Task.sleep(for: .seconds(PendingAlertLimits.maxLifetime), clock: .suspending)
             self?.expireDueAlerts(now: .now)
         }
     }
 
-    private func expireDueAlerts(now: ContinuousClock.Instant) {
+    private func expireDueAlerts(now: SuspendingClock.Instant) {
         for id in alertDeadlines.due(at: now) {
             expireUnansweredAlert(id: id)
         }
@@ -791,8 +847,7 @@ final class AppState: ObservableObject {
         // Nobody decided, so the flow is recorded as not filtered, like every
         // other connection this app lets through without an answer (#447).
         unansweredAlerts.note(alert.connection.id)
-        guard finishAlert(id: id, allow: PendingAlertRegistry.defaultDecision, remember: false) else { return }
-        recordSilentAllow(alert.connection, because: .unanswered)
+        closeAlert(id: id, because: .unanswered)
     }
 
     /// Publishes the alert this app is already showing to the helper's bounded
@@ -806,7 +861,7 @@ final class AppState: ObservableObject {
         guard let proxy = helper.remote else { return }
         guard proxy.registerPendingAlert != nil else {
             appendLog(level: "info",
-                      message: String(localized: "The running helper is too old to index pending alerts, so `freesnitch alerts` cannot see this one."))
+                      message: String(localized: "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one."))
             return
         }
         let now = Date()
@@ -827,7 +882,8 @@ final class AppState: ObservableObject {
     }
 
     /// The helper reports how a registered alert finished. Only an answer from
-    /// the command line, and the registry's own overflow, change anything here.
+    /// the command line, the registry's own overflow and its expiry change
+    /// anything here.
     private func applyPendingAlertResolution(id: UUID, payload: Data, message: String?) {
         if let message, !message.isEmpty {
             appendLog(level: "error", message: String(localized: "The helper refused to index a connection alert: \(message)"))
@@ -837,30 +893,26 @@ final class AppState: ObservableObject {
             appendLog(level: "error", message: String(localized: "The helper returned an unreadable pending alert resolution."))
             return
         }
-        switch resolution.kind {
-        case .answered:
-            // A remembered rule, if the answer asked for one, was already
-            // stored by the helper, which owns policy.
-            let allow = resolution.flowVerdict ?? PendingAlertRegistry.defaultDecision
-            guard finishAlert(id: id, allow: allow, remember: false) else { return }
-            appendLog(level: "info",
-                      message: allow
-                          ? String(localized: "A connection alert was answered from the command line: allow.")
-                          : String(localized: "A connection alert was answered from the command line: deny."))
-        case .overflow:
+        // A withdrawal was answered here, so it changes nothing.
+        guard let closing = AlertClosing(helperResolution: resolution) else { return }
+        switch closing {
+        case .unanswered:
+            // Nobody answered in time, from here or from the command line.
+            // Usually the app's own timeout has already closed it (#225).
+            expireUnansweredAlert(id: id)
+        case .registryOverflow:
             // The registry is full. Do not queue a question nobody can answer:
             // resume with the same fail-open default this view model already
             // uses when its own alert queue overflows.
             if let alert = pendingAlerts.first(where: { $0.id == id }) {
                 unansweredAlerts.note(alert.connection.id)
             }
-            finishAlert(id: id, allow: PendingAlertRegistry.defaultDecision, remember: false)
-        case .expired:
-            // Nobody answered in time, from here or from the command line.
-            // Usually the app's own timeout has already closed it (#225).
-            expireUnansweredAlert(id: id)
-        case .withdrawn:
-            // Answered here.
+            closeAlert(id: id, because: closing)
+        case .answeredFromCommandLine:
+            closeAlert(id: id, because: closing)
+        case .answeredHere:
+            // Never comes from the helper: an answer given in this app closed
+            // the question in resolveAlert already.
             break
         }
     }
@@ -879,17 +931,11 @@ final class AppState: ObservableObject {
     /// window or from a command line verdict that arrives at the same moment,
     /// finds nothing and does nothing.
     @discardableResult
-    private func finishAlert(id: UUID, allow: Bool, remember: Bool) -> Bool {
-        guard let index = pendingAlerts.firstIndex(where: { $0.id == id }) else { return false }
-        let alert = pendingAlerts.remove(at: index)
+    private func closeAlert(id: UUID, because closing: AlertClosing) -> Bool {
+        guard let closed = pendingAlerts.closeAlert(id: id, because: closing) else { return false }
         alertDeadlines.end(id)
-        alert.reply(allow, remember)
-        // The repeats it let through while it waited, as one line in the same
-        // log as the other silent allows: one per question rather than one per
-        // repeat, so a chatty app cannot flood the log (#245).
-        if alert.repeatsAllowed > 0 {
-            recordSilentAllow(alert.connection, because: .sameQuestionOnScreen(alert.repeatsAllowed))
-        }
+        closed.answer()
+        closed.logLines.forEach(appendAlertLog)
         return true
     }
 
@@ -934,7 +980,7 @@ final class AppState: ObservableObject {
         scope: RememberScope = .thisHost,
         duration: RememberDuration = .forever
     ) {
-        guard finishAlert(id: alert.id, allow: allow, remember: remember) else { return }
+        guard closeAlert(id: alert.id, because: .answeredHere(allow: allow, remember: remember)) else { return }
         // Claim the registry entry too, so a command line answer arriving after
         // this one is told the app already answered instead of appearing to
         // decide a flow that is already decided.

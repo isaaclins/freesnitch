@@ -75,7 +75,7 @@ public enum RuleExportError: Error, LocalizedError, Equatable {
         case .notRuleJSON:
             return String(localized: "The file is not a FreeSnitch rule export: it is neither a \(RuleExportDocument.formatIdentifier) document nor a JSON array of rules.")
         case .unsupportedFormat(let format):
-            return String(localized: "Unsupported rule export format `\(format)`. This build reads `\(RuleExportDocument.formatIdentifier)`.")
+            return String(localized: "Unsupported rule export format “\(format)”. This build reads “\(RuleExportDocument.formatIdentifier)”.")
         case .unsupportedVersion(let version):
             return String(localized: "Unsupported rule export version \(version). This build reads versions \(RuleExportDocument.supportedVersions.lowerBound) through \(RuleExportDocument.supportedVersions.upperBound).")
         case .malformed(let detail):
@@ -92,7 +92,7 @@ public enum RuleExportError: Error, LocalizedError, Equatable {
     public var remediation: String {
         switch self {
         case .empty, .notRuleJSON, .malformed:
-            return String(localized: "Create the file with `freesnitch rules export` or the GUI export button.")
+            return String(localized: "Create the file with “freesnitch rules export” or the GUI export button.")
         case .oversized, .tooManyRules:
             return String(localized: "Split the backup into smaller files and import them one after another.")
         case .unsupportedFormat, .unsupportedVersion:
@@ -309,7 +309,7 @@ public enum RuleExportCodec {
         guard let decoding = error as? DecodingError else { return "\(error)" }
         switch decoding {
         case .keyNotFound(let key, let context):
-            return "missing field `\(key.stringValue)` at \(path(context))"
+            return "missing field “\(key.stringValue)” at \(path(context))"
         case .typeMismatch(let type, let context):
             return "field at \(path(context)) is not a \(type)"
         case .valueNotFound(let type, let context):
@@ -323,7 +323,7 @@ public enum RuleExportCodec {
 
     private static func path(_ context: DecodingError.Context) -> String {
         let joined = context.codingPath.map(\.stringValue).joined(separator: ".")
-        return joined.isEmpty ? "the top level" : "`\(joined)`"
+        return joined.isEmpty ? "the top level" : "“\(joined)”"
     }
 }
 
@@ -400,7 +400,11 @@ public struct RuleImportPlan: Sendable {
         guard Set(plan.confirmedIDs) == confirmedIDs else {
             throw RuleImportConflict()
         }
-        try RuleTransportBoundary.validate(rules: plan.resulting)
+        // What the file brings is checked in full; the stored rules it keeps
+        // are only bounded, so a row saved before a newer content check
+        // (#57, #488) cannot refuse every import.
+        try RuleTransportBoundary.validate(rules: imported)
+        try RuleTransportBoundary.validateBounds(rules: plan.resulting)
         draft.rules = plan.resulting
         return plan
     }

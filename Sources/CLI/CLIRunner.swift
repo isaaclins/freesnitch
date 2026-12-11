@@ -417,7 +417,7 @@ final class CLIRunner {
         let status = try await helper.prepare()
         let connections = try await helper.connections()
         let usage = try await helper.processUsage()
-        var report = aggregate(connections: connections, usage: usage, limit: limit)
+        var report = AggregateSummary(connections: connections, usage: usage, limit: limit)
         report.warning = await savedRowsWarning(helper, prepared: status, rows: connections,
                                                 coversAllSaved: connections.count < Connection.savedListLimit)
         return CommandResult(data: report, human: Self.humanSummary(report))
@@ -447,7 +447,7 @@ final class CLIRunner {
         let helper = CLIHelperClient()
         let status = try await helper.prepare()
         let values = try await helper.blocklists()
-        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount) }
+        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount, lastRefreshError: $0.lastRefreshError) }
         return CommandResult(data: report, human: humanBlocklists(report, dnsProxyActive: status.dnsProxyActive))
     }
 
@@ -456,7 +456,7 @@ final class CLIRunner {
         let status = try await helper.prepare()
         try await helper.refreshBlocklists()
         let values = try await helper.blocklists()
-        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount) }
+        let report = values.map { BlocklistReport(id: $0.id, name: $0.name, url: $0.url, enabled: $0.enabled, lastUpdated: $0.lastUpdated, entryCount: $0.entryCount, lastRefreshError: $0.lastRefreshError) }
         return CommandResult(data: report, human: "Refreshed blocklists.\n" + humanBlocklists(report, dnsProxyActive: status.dnsProxyActive))
     }
 
@@ -466,7 +466,7 @@ final class CLIRunner {
         let lists = try await helper.blocklists()
         let target = try resolveBlocklist(reference, from: lists)
         try await helper.setBlocklist(id: target.id.uuidString, enabled: enabled)
-        let report = BlocklistReport(id: target.id, name: target.name, url: target.url, enabled: enabled, lastUpdated: target.lastUpdated, entryCount: target.entryCount)
+        let report = BlocklistReport(id: target.id, name: target.name, url: target.url, enabled: enabled, lastUpdated: target.lastUpdated, entryCount: target.entryCount, lastRefreshError: target.lastRefreshError)
         return CommandResult(data: report, human: "Blocklist \(target.name) (\(target.id.uuidString)): \(humanBool(enabled)).")
     }
 
@@ -855,85 +855,6 @@ final class CLIRunner {
                        remediation: "Run `freesnitch blocklists` to see current IDs and names.")
     }
 
-    private func aggregate(connections saved: [Connection], usage: [ProcessUsage], limit: Int) -> AggregateSummary {
-        // Saved history holds one row per socket per poll, each with that
-        // socket's running total, so only the latest row of each counts (#466).
-        let connections = Connection.latestPerSocket(saved)
-        struct ProcessValue {
-            var name: String
-            var bundle: String?
-            var path: String?
-            var bytesIn: Int64
-            var bytesOut: Int64
-            var usageIn: Int64 = 0
-            var usageOut: Int64 = 0
-            var hasUsage = false
-        }
-        var processes: [String: ProcessValue] = [:]
-        var domains: [String: (Int64, Int64)] = [:]
-        var countries: [String: (String, Int64, Int64)] = [:]
-        func key(for connection: Connection) -> String {
-            connection.processBundleId ?? connection.processPath
-        }
-        for connection in connections {
-            let key = key(for: connection)
-            var value = processes[key] ?? ProcessValue(name: connection.processName,
-                                                        bundle: connection.processBundleId,
-                                                        path: connection.processPath,
-                                                        bytesIn: 0,
-                                                        bytesOut: 0)
-            value.bytesIn += connection.bytesIn
-            value.bytesOut += connection.bytesOut
-            processes[key] = value
-            let domain = connection.remoteHost.isEmpty ? connection.remoteIP : connection.remoteHost
-            var domainValue = domains[domain] ?? (0, 0)
-            domainValue.0 += connection.bytesIn
-            domainValue.1 += connection.bytesOut
-            domains[domain] = domainValue
-            if let code = connection.countryCode, !code.isEmpty {
-                var countryValue = countries[code] ?? (connection.country ?? code, 0, 0)
-                countryValue.1 += connection.bytesIn
-                countryValue.2 += connection.bytesOut
-                countries[code] = countryValue
-            }
-        }
-        for item in usage {
-            let connection = item.pid.flatMap { pid in connections.first { $0.pid == pid } }
-                ?? connections.first { $0.processName == item.processName }
-            guard let connection else { continue }
-            let processKey = key(for: connection)
-            guard var value = processes[processKey] else { continue }
-            // The process total already covers its connections; adding both
-            // counted the same traffic twice. Like the app's Top Processes,
-            // it replaces the connection sum when there is one.
-            value.usageIn += item.bytesIn
-            value.usageOut += item.bytesOut
-            value.hasUsage = true
-            processes[processKey] = value
-        }
-        for (processKey, value) in processes where value.hasUsage {
-            processes[processKey]?.bytesIn = value.usageIn
-            processes[processKey]?.bytesOut = value.usageOut
-        }
-        let topProcesses = processes.values
-            .sorted { ($0.bytesIn + $0.bytesOut) > ($1.bytesIn + $1.bytesOut) }
-            .prefix(limit)
-            .map { AggregateProcess(name: $0.name, processBundleId: $0.bundle, processPath: $0.path, bytesIn: $0.bytesIn, bytesOut: $0.bytesOut, totalBytes: $0.bytesIn + $0.bytesOut) }
-        let topDomains = domains
-            .map { AggregateDomain(domain: $0.key, bytesIn: $0.value.0, bytesOut: $0.value.1, totalBytes: $0.value.0 + $0.value.1) }
-            .sorted { $0.totalBytes > $1.totalBytes }
-            .prefix(limit)
-        let topCountries = countries
-            .map { AggregateCountry(country: $0.value.0, countryCode: $0.key, bytesIn: $0.value.1, bytesOut: $0.value.2, totalBytes: $0.value.1 + $0.value.2) }
-            .sorted { $0.totalBytes > $1.totalBytes }
-            .prefix(limit)
-        return AggregateSummary(requestedLimit: limit,
-                                topProcesses: Array(topProcesses),
-                                topDomains: Array(topDomains),
-                                topCountries: Array(topCountries),
-                                countryData: topCountries.isEmpty ? "No country metadata was present in helper connection records." : "Country totals use metadata present in helper connection records.")
-    }
-
     // MARK: - Pending connection alerts
 
     private func alerts(_ command: AlertsCommand) async throws -> CommandResult {
@@ -1147,7 +1068,16 @@ final class CLIRunner {
     /// surface that implies more protection than exists.
     private func humanBlocklists(_ values: [BlocklistReport], dnsProxyActive: Bool) -> String {
         if values.isEmpty { return "Blocklists: none." }
-        let listing = values.map { "  \($0.id.uuidString)  \($0.name)  \($0.enabled ? "on" : "off")  entries=\($0.entryCount)\($0.lastUpdated.map { " updated=\(formatDate($0))" } ?? "")" }.joined(separator: "\n")
+        let listing = values.map { list -> String in
+            var line = "  \(list.id.uuidString)  \(list.name)  \(list.enabled ? "on" : "off")  entries=\(list.entryCount)\(list.lastUpdated.map { " updated=\(formatDate($0))" } ?? "")"
+            // Whichever download failed, not only `blocklists refresh` (#513).
+            if list.enabled, let error = list.lastRefreshError {
+                line += list.entryCount > 0
+                    ? "\n      download failed, keeping its last saved entries (\(list.entryCount)): \(error)"
+                    : "\n      download failed, the list is still empty: \(error)"
+            }
+            return line
+        }.joined(separator: "\n")
         var notes = [Self.blocklistScopeNote]
         if !dnsProxyActive && values.contains(where: { $0.enabled }) {
             notes.append("The DNS proxy is not running, so enabled blocklists are currently blocking nothing. Turn on enforcement with `freesnitch enforcement on` to activate them.")
@@ -1232,11 +1162,13 @@ final class CLIRunner {
         default: findings.append(DoctorFinding(id: "extension_approval", state: "unknown", message: (["macOS did not provide a reliable network extension approval state."] + (inspection.approvalDetail.isEmpty ? [] : [inspection.approvalDetail])).joined(separator: " "), action: "Run doctor from the signed app bundle on the firewall build and inspect System Settings > Privacy & Security.", exitCode: nil))
         }
 
+        // Only claim approval when the approval check said so (#600).
+        let approved = inspection.approvalState == "approved"
         switch inspection.filterConfigurationState {
         case "not-in-build": findings.append(DoctorFinding(id: "filter_configuration", state: "ok", message: "This monitor-only build has no content filter configuration by design.", action: "Use the firewall build when per-process filtering is required.", exitCode: nil))
         case "installed" where inspection.filterEnabledState == "yes": findings.append(DoctorFinding(id: "filter_configuration", state: "ok", message: "The content filter configuration is installed and enabled.", action: "No action needed.", exitCode: nil))
-        case "installed": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: "The network extension is approved, but the content filter configuration is installed and disabled.", action: "Launch the FreeSnitch GUI once so it can enable the filter configuration, then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
-        case "missing": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: "The network extension is approved, but no content filter configuration is installed.", action: "Launch the FreeSnitch GUI once; after activation completes it installs the filter configuration. Then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
+        case "installed": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but the content filter configuration is installed and disabled." : "The content filter configuration is installed and disabled.", action: "Launch the FreeSnitch GUI once so it can enable the filter configuration, then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
+        case "missing": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but no content filter configuration is installed." : "No content filter configuration is installed.", action: "Launch the FreeSnitch GUI once; after activation completes it installs the filter configuration. Then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
         default: findings.append(DoctorFinding(id: "filter_configuration", state: "unknown", message: "The content filter configuration could not be read.", action: "Run doctor from the signed firewall build and inspect Network Extension permissions.", exitCode: nil))
         }
 

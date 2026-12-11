@@ -44,6 +44,13 @@ final class BlocklistManager: @unchecked Sendable {
     /// toggles waiting for a refresh newer than their own change to publish.
     private var ipPublishedGeneration = 0
     private var ipPublishWaiters: [(after: Int, resume: CheckedContinuation<Void, Never>)] = []
+    /// The feeds that failed in the download that is enforced now, so a
+    /// refresh another one overtook answers with what is really published
+    /// instead of its own discarded result (#497).
+    private var ipPublishedFailedFeeds: [FailedFeed] = []
+    /// Whether the feed settings of the enforced download could not be
+    /// saved (#628), for the same answer.
+    private var ipPublishedFeedsSaveFailed = false
 
     /// Called after every IP feed refresh with the newly built set. Wiring
     /// this is what pushes address blocking into pf.
@@ -113,10 +120,49 @@ final class BlocklistManager: @unchecked Sendable {
     /// Downloads the domain lists and the address feeds side by side. This is
     /// what "Refresh Lists", `freesnitch blocklists refresh` and a profile's
     /// blocklist change all mean: both kinds of list (#491). The answer is the
-    /// domain lists' result; a feed's failure is shown on the feed itself.
+    /// domain lists' result plus the address feeds that could not be
+    /// downloaded (#497) and whether the feed settings were saved (#628).
     @discardableResult
     func refreshAll() async -> DomainRefreshResult {
-        await refresh(domains: true, feeds: true).domains ?? DomainRefreshResult(failedLists: [])
+        let done = await refresh(domains: true, feeds: true)
+        var result = done.domains ?? DomainRefreshResult(failedLists: [])
+        result.failedFeeds = done.failedFeeds
+        result.feedsNotSaved = !done.feedsSaved
+        // A newer refresh or a toggle overtook this download, so its result
+        // was dropped and says nothing about what is enforced (#497). When a
+        // bare toggle overtook it and nothing newer was published, it
+        // downloads again, at most twice, so two refreshes can't keep
+        // overtaking each other and the reply never waits on a download
+        // that may not come. Otherwise the answer is the download that is
+        // enforced now, with its failed feeds and whether it was saved.
+        var overtaken = done.overtakenFeedGeneration
+        var retries = 0
+        while let generation = overtaken {
+            let newerPublished = queue.sync { ipPublishedGeneration > generation }
+            if !newerPublished && retries < 2 {
+                retries += 1
+                let again = await downloadIPFeeds()
+                if again.published {
+                    result.failedFeeds = again.failed
+                    result.feedsNotSaved = result.feedsNotSaved || !again.saved
+                    break
+                }
+                overtaken = again.generation
+                continue
+            }
+            // Read under the publish lock, so a download that is being
+            // published is read only once its save result is known.
+            let enforced: (failed: [FailedFeed], saveFailed: Bool) = ipPublishLock.withLock {
+                queue.sync {
+                    let enabled = Set((ipFeedsCache ?? []).filter(\.enabled).map(\.name))
+                    return (ipPublishedFailedFeeds.filter { enabled.contains($0.name) }, ipPublishedFeedsSaveFailed)
+                }
+            }
+            result.failedFeeds = enforced.failed
+            result.feedsNotSaved = result.feedsNotSaved || enforced.saveFailed
+            break
+        }
+        return result
     }
 
     /// Downloads whichever kind is due: a day after its last clean download,
@@ -141,14 +187,14 @@ final class BlocklistManager: @unchecked Sendable {
     }
 
     @discardableResult
-    private func refresh(domains: Bool, feeds: Bool) async -> (domains: DomainRefreshResult?, feedsRead: Bool) {
+    private func refresh(domains: Bool, feeds: Bool) async -> (domains: DomainRefreshResult?, failedFeeds: [FailedFeed], overtakenFeedGeneration: Int?, feedsSaved: Bool) {
         queue.sync {
             if domains { domainSchedule.running = true }
             if feeds { feedSchedule.running = true }
         }
         async let domainResult: DomainRefreshResult? = domains ? refresh() : nil
-        async let feedsRead = feeds ? downloadIPFeeds().allRead : true
-        let (domainDone, feedsDone) = await (domainResult, feedsRead)
+        async let feedDownload: (published: Bool, generation: Int, failed: [FailedFeed], saved: Bool)? = feeds ? downloadIPFeeds() : nil
+        let (domainDone, feedsDone) = await (domainResult, feedDownload)
         let finished = clock()
         queue.sync {
             if domains {
@@ -159,44 +205,19 @@ final class BlocklistManager: @unchecked Sendable {
             // applyIPEntries; one a toggle overtook leaves that to the newer one.
             if feeds { feedSchedule.running = false }
         }
-        return (domainDone, feedsDone)
+        let overtaken = feedsDone.flatMap { $0.published ? nil : $0.generation }
+        return (domainDone, feedsDone?.failed ?? [], overtaken, feedsDone?.saved ?? true)
     }
+
+    /// An enabled address feed whose download failed in a refresh (#497).
+    /// Shared with the app, like the rest of the refresh result (#505).
+    typealias FailedFeed = FailedAddressFeed
 
     /// What one download round did. A list whose source could not be read,
     /// or whose download could not be saved, is named here, so a caller never
-    /// reports a partial refresh as done.
-    struct DomainRefreshResult: Sendable, Equatable {
-        /// Enabled lists whose download failed. Their last saved entries are
-        /// still what blocks for them.
-        var failedLists: [String]
-        /// Enabled lists that downloaded but whose names could not be saved
-        /// (#278). Nothing of that download blocks: the saved copy, count and
-        /// time stay as they were, and that saved copy is what blocks.
-        var unsavedLists: [String] = []
-
-        var isComplete: Bool { failedLists.isEmpty && unsavedLists.isEmpty }
-
-        /// One or two sentences for the app and the command-line tool, or nil
-        /// when every enabled list downloaded and was saved.
-        var failureMessage: String? {
-            guard !isComplete else { return nil }
-            var parts: [String] = []
-            if !failedLists.isEmpty {
-                parts.append("Could not download \(failedLists.sorted().joined(separator: ", ")).")
-            }
-            if !unsavedLists.isEmpty {
-                let names = unsavedLists.sorted().joined(separator: ", ")
-                parts.append(unsavedLists.count == 1
-                    ? "Downloaded \(names) but could not save it."
-                    : "Downloaded \(names) but could not save them.")
-            }
-            let count = failedLists.count + unsavedLists.count
-            parts.append(count == 1
-                ? "Its last saved entries are still blocked."
-                : "Their last saved entries are still blocked.")
-            return parts.joined(separator: " ")
-        }
-    }
+    /// reports a partial refresh as done. Shared with the app, which shows it
+    /// in its own language (#505).
+    typealias DomainRefreshResult = BlocklistRefreshOutcome
 
     /// Test seam. When set, domain lists are read through this instead of the
     /// network; `nil` means the download failed.
@@ -204,6 +225,7 @@ final class BlocklistManager: @unchecked Sendable {
 
     @discardableResult
     func refresh() async -> DomainRefreshResult {
+        let round = startRound()
         let lists = store.allBlocklists().filter { $0.enabled }
         /// What each list's source carried, before hand edits, and from which
         /// address. Edits and the address are checked again when the result is
@@ -211,7 +233,7 @@ final class BlocklistManager: @unchecked Sendable {
         var downloaded: [UUID: (url: String, names: Set<String>)] = [:]
         var failed: [String] = []
         var unsaved: [String] = []
-        await withTaskGroup(of: (BlocklistInfo, Set<String>?).self) { group in
+        await withTaskGroup(of: (BlocklistInfo, DomainListFetch).self) { group in
             for list in lists {
                 group.addTask { (list, await self.fetch(list)) }
             }
@@ -223,50 +245,46 @@ final class BlocklistManager: @unchecked Sendable {
                 // source is unreachable would otherwise silently drop every
                 // name it carried (#252). What is stored for it, hand edits
                 // included, keeps blocking until a download succeeds.
-                guard let source = fetched else {
+                // The reason is kept on the list itself, so a failure is shown
+                // whichever download hit it: switching the list on, a profile
+                // change, the helper's start or its schedule, not only the
+                // ones the user started by hand (#513).
+                let source: Set<String>
+                switch fetched {
+                case .names(let names):
+                    source = names
+                case .failed(let reason):
                     failed.append(list.name)
+                    recordFailure(of: list, reason: reason, round: round)
                     PSLog.error(PSLog.dns,
                                 "blocklist \(list.name) was not refreshed; its saved entries stay in effect")
                     continue
                 }
-                // Hand edits are reapplied after every download, which is the
-                // whole reason they are stored apart from the entries (#97).
-                // Edits that cannot be read are not "no edits": saving the
-                // download without them would drop the names added by hand.
-                // The list is named as unsaved and its saved copy, edits
-                // applied, keeps blocking (#647).
-                let edits: BlocklistEdits
-                do {
-                    edits = try store.blocklistEdits(id: list.id)
-                } catch {
-                    unsaved.append(list.name)
-                    PSLog.error(PSLog.helper,
-                                "hand edits of blocklist \(list.name) could not be read; its saved entries stay in effect: \(error: error)")
-                    continue
-                }
-                let set = BlocklistManager.applying(edits, to: source)
                 // Only the download's own fields are written, never `enabled`:
                 // with downloads on a schedule (#491) the user may switch the
                 // list off while one runs, and a stale copy would switch it
                 // back on.
                 // Kept per list, on disk, so the GUI can ask what is on a list
-                // without anyone holding one in memory (#79). A list deleted
-                // meanwhile, or whose address changed while this downloaded
-                // the old one, keeps nothing of this download; the check and
-                // the write are one transaction so no change can slip between
-                // them (#529). A download that could not be stored counts as
-                // failed: the list is named as unsaved (not as a failed
-                // download, #278), blocks from its saved copy and is retried
-                // on the failure schedule.
+                // without anyone holding one in memory (#79). Hand edits are
+                // reapplied after every download, which is the whole reason
+                // they are stored apart from the entries (#97). The store
+                // reads them in the same transaction that saves the download,
+                // so a name added by hand while this one finishes is in the
+                // saved copy (#535). A list deleted meanwhile, or whose
+                // address changed while this downloaded the old one, keeps
+                // nothing of this download (#529). A download that could not
+                // be stored, including one whose hand edits could not be read
+                // (saving it without them would drop the names added by hand,
+                // #647), counts as failed: the list is named as unsaved (not
+                // as a failed download, #278), blocks from its saved copy and
+                // is retried on the failure schedule.
                 do {
-                    guard try self.store.storeBlocklistDownload(id: list.id, fromURL: list.url,
-                                                                domains: Array(set), at: Date()) else {
-                        continue
-                    }
+                    guard try storeDownload(of: list, sourceDomains: source, round: round) else { continue }
                 } catch {
                     unsaved.append(list.name)
+                    recordFailure(of: list, reason: .notSaved, round: round)
                     PSLog.error(PSLog.helper,
-                                "blocklist entries for \(list.name) could not be stored: \(error: error)")
+                                "blocklist entries for \(list.name) could not be stored; its saved entries stay in effect: \(error: error)")
                     continue
                 }
                 downloaded[list.id] = (list.url, source)
@@ -281,7 +299,7 @@ final class BlocklistManager: @unchecked Sendable {
         for list in store.allBlocklists() where list.enabled {
             if let fresh = downloaded[list.id], fresh.url == list.url,
                let edits = try? store.blocklistEdits(id: list.id) {
-                merged.formUnion(BlocklistManager.applying(edits, to: fresh.names))
+                merged.formUnion(edits.applied(to: fresh.names))
             } else {
                 // Also when the edits can no longer be read: the saved copy
                 // still has the last good edits applied, so it never drops a
@@ -291,14 +309,65 @@ final class BlocklistManager: @unchecked Sendable {
         }
         queue.sync { self.domains = merged }
         onUpdate?(merged.count)
+        onDomainRefreshFinished?()
         return DomainRefreshResult(failedLists: failed, unsavedLists: unsaved)
     }
 
-    private static func applying(_ edits: BlocklistEdits, to source: Set<String>) -> Set<String> {
-        var set = source
-        set.formUnion(edits.added)
-        set.subtract(edits.removed)
-        return set
+    /// Called after every domain list download round, whoever started it, so
+    /// the app can read the lists' new counts and failures (#513).
+    var onDomainRefreshFinished: (() -> Void)?
+
+    /// Two rounds can overlap (switching a list on during a scheduled one).
+    /// Each round gets the next number. A failure is saved only when no
+    /// newer round has stored a good download of the list: an older round's
+    /// failure is older news than that download, and a newer round's failure
+    /// is newer news than an older round's good download. Numbers rather than
+    /// times, so a clock that is set back can't hide a failure, and rather
+    /// than the list's update time, which hand edits also move. Guarded by
+    /// `downloadOutcomeLock`.
+    private var lastRound = 0
+    private var goodDownloadRound: [UUID: Int] = [:]
+    private let downloadOutcomeLock = NSLock()
+
+    private func startRound() -> Int {
+        downloadOutcomeLock.lock()
+        defer { downloadOutcomeLock.unlock() }
+        lastRound += 1
+        return lastRound
+    }
+
+    /// Stores a good download and notes its round, as one step, so another
+    /// round's failure can't slip in between (see recordFailure). Returns
+    /// false when the list is gone or its address changed meanwhile.
+    private func storeDownload(of list: BlocklistInfo, sourceDomains: Set<String>, round: Int) throws -> Bool {
+        downloadOutcomeLock.lock()
+        defer { downloadOutcomeLock.unlock() }
+        guard try store.storeBlocklistDownload(id: list.id, fromURL: list.url,
+                                               sourceDomains: sourceDomains, at: Date()) else {
+            return false
+        }
+        goodDownloadRound[list.id] = max(goodDownloadRound[list.id] ?? 0, round)
+        return true
+    }
+
+    /// Saves why this list's download failed. If even that cannot be saved,
+    /// the log is all that is left; the refresh's own answer still names it.
+    private func recordFailure(of list: BlocklistInfo, reason: DomainListFailure, round: Int) {
+        downloadOutcomeLock.lock()
+        defer { downloadOutcomeLock.unlock() }
+        if let good = goodDownloadRound[list.id], good > round { return }
+        do {
+            try store.recordBlocklistDownloadFailure(id: list.id, fromURL: list.url, reason: reason.helperText)
+        } catch {
+            PSLog.error(PSLog.helper,
+                        "the download failure of blocklist \(list.name) could not be saved: \(error: error)")
+        }
+    }
+
+    /// One list's download: its names, or why there are none.
+    enum DomainListFetch: Sendable {
+        case names(Set<String>)
+        case failed(DomainListFailure)
     }
 
     /// Rebuilds the matching set from what is already stored, without touching
@@ -341,14 +410,16 @@ final class BlocklistManager: @unchecked Sendable {
         static let maxEntries = 3_000_000
     }
 
-    /// `nil` means the download failed; an empty set means the source really
-    /// carried no entries.
-    private func fetch(_ list: BlocklistInfo) async -> Set<String>? {
-        if let domainListFetcher { return await domainListFetcher(list) }
+    /// A failure carries a short reason for the user; an empty set means the
+    /// source really carried no entries.
+    private func fetch(_ list: BlocklistInfo) async -> DomainListFetch {
+        if let domainListFetcher {
+            return await domainListFetcher(list).map { .names($0) } ?? .failed(.failed)
+        }
         // A hand-written list has no source. It has not failed to download;
         // there is nothing to download, and its entries are its edits (#97).
-        if list.url.trimmingCharacters(in: .whitespaces).isEmpty { return [] }
-        guard let url = URL(string: list.url) else { return nil }
+        if list.url.trimmingCharacters(in: .whitespaces).isEmpty { return .names([]) }
+        guard let url = URL(string: list.url) else { return .failed(.invalidURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("FreeSnitch/0.1", forHTTPHeaderField: "User-Agent")
         do {
@@ -361,35 +432,36 @@ final class BlocklistManager: @unchecked Sendable {
             // GitHub's 404 body alone yields an entry called "Found".
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 PSLog.error(PSLog.dns, "blocklist \(list.name) returned HTTP \(public: http.statusCode)")
-                return nil
+                return .failed(.http(status: http.statusCode))
             }
             let limit = DomainListLimits.maxBytes
             if response.expectedContentLength > Int64(limit) {
                 PSLog.error(PSLog.dns, "blocklist \(list.name) is larger than the \(public: limit) byte limit; not loaded")
-                return nil
+                return .failed(.tooLarge(byteLimit: limit))
             }
             var data = Data()
             data.reserveCapacity(min(limit, 1 * 1024 * 1024))
             for try await byte in bytes {
                 guard data.count < limit else {
                     PSLog.error(PSLog.dns, "blocklist \(list.name) is larger than the \(public: limit) byte limit; not loaded")
-                    return nil
+                    return .failed(.tooLarge(byteLimit: limit))
                 }
                 data.append(byte)
             }
-            guard let text = String(data: data, encoding: .utf8) else { return nil }
+            guard let text = String(data: data, encoding: .utf8) else { return .failed(.notUTF8) }
             data = Data()
             guard let names = BlocklistManager.parse(text, maxEntries: DomainListLimits.maxEntries) else {
                 PSLog.error(PSLog.dns,
                             "blocklist \(list.name) has more than \(public: DomainListLimits.maxEntries) names; not loaded")
-                return nil
+                return .failed(.tooManyNames(limit: DomainListLimits.maxEntries))
             }
-            return names
+            return .names(names)
         } catch {
             PSLog.error(PSLog.dns, "blocklist fetch failed: \(list.name) - \(error: error)")
-            return nil
+            return .failed(.other(error.localizedDescription))
         }
     }
+
 
     /// The names on a list, or `nil` once more than `maxEntries` distinct
     /// names turn up: a list cut at the ceiling would silently block only
@@ -399,16 +471,14 @@ final class BlocklistManager: @unchecked Sendable {
         out.reserveCapacity(min(50_000, maxEntries))
         // One line at a time: `split` would first build an array of every
         // line, which for a body of tiny lines costs many times the body.
-        var next = text.startIndex
-        while next < text.endIndex {
-            let end = text[next...].firstIndex(of: "\n") ?? text.endIndex
-            let raw = text[next..<end]
-            next = end < text.endIndex ? text.index(after: end) : end
+        // The shared walker also ends a line at "\r\n" (#545).
+        var overLimit = false
+        FeedText.forEachLine(in: text) { raw in
             let line = raw.trimmingCharacters(in: .whitespaces)
             // "[Adblock Plus]" heads every Adblock-syntax list.
-            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { continue }
+            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            if parts.isEmpty { continue }
+            if parts.isEmpty { return true }
             var host = parts.last ?? ""
             if parts.count >= 2, (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1" || parts[0] == "::1") {
                 host = parts[1]
@@ -418,13 +488,14 @@ final class BlocklistManager: @unchecked Sendable {
                 host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
             }
             host = host.lowercased()
-            if host.contains("/") { continue }
-            if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
-            if host.isEmpty { continue }
+            if host.contains("/") { return true }
+            if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { return true }
+            if host.isEmpty { return true }
             out.insert(host)
-            if out.count > maxEntries { return nil }
+            if out.count > maxEntries { overLimit = true; return false }
+            return true
         }
-        return out
+        return overLimit ? nil : out
     }
 
     // MARK: - IP and CIDR feeds
@@ -532,9 +603,10 @@ final class BlocklistManager: @unchecked Sendable {
     }
 
     /// The feed download itself. Besides whether its result was published, it
-    /// says whether every enabled feed could be read, which the download
-    /// schedule backs off on (#491) even when a toggle overtook it.
-    private func downloadIPFeeds() async -> (published: Bool, allRead: Bool) {
+    /// names every enabled feed that could not be read, for the refresh's
+    /// answer (#497); the download schedule backs off on any of them (#491)
+    /// even when a toggle overtook it.
+    private func downloadIPFeeds() async -> (published: Bool, generation: Int, failed: [FailedFeed], saved: Bool) {
         _ = ipFeeds()
         let (generation, snapshot, lastGood): (Int, [IPBlocklistFeed], [UUID: (url: String, entries: [String])]) = queue.sync {
             ipRefreshGeneration += 1
@@ -543,10 +615,11 @@ final class BlocklistManager: @unchecked Sendable {
         var feeds = snapshot
         let enabled = feeds.enumerated().filter { $0.element.enabled }
         guard !enabled.isEmpty else {
-            return (applyIPEntries([], to: feeds, lastGood: [:], generation: generation, allRead: true), true)
+            let applied = applyIPEntries([], to: feeds, lastGood: [:], generation: generation, failed: [])
+            return (applied.published, generation, [], applied.saved)
         }
 
-        var allRead = true
+        var failed: [FailedFeed] = []
         var bodies: [Int: IPFeedFetchResult] = [:]
         await withTaskGroup(of: (Int, IPFeedFetchResult).self) { group in
             for (index, feed) in enabled {
@@ -580,21 +653,22 @@ final class BlocklistManager: @unchecked Sendable {
                 feeds[index].loadedEntryCount = loaded
                 if built.acceptedEntries.count > remaining {
                     feeds[index].lastError = loaded == 0
-                        ? "combined IP blocklist range limit reached by earlier feeds; this feed was not loaded"
-                        : "combined IP blocklist range limit reached; feed tail was not loaded"
+                        ? IPFeedFailure.rangeLimitReachedBefore.helperText
+                        : IPFeedFailure.rangeLimitReachedPartway.helperText
                 }
             case .some(.failure(let reason)):
-                allRead = false
                 keepLastDownload(of: feed, at: index, reason: reason, lastGood: lastGood,
                                  into: &entries, feeds: &feeds, kept: &keptGood)
+                failed.append(FailedFeed(name: feed.name, keptLastDownload: feeds[index].keptLastDownload == true))
             case .none:
-                allRead = false
-                keepLastDownload(of: feed, at: index, reason: "feed was not read", lastGood: lastGood,
+                keepLastDownload(of: feed, at: index, reason: IPFeedFailure.notRead.helperText, lastGood: lastGood,
                                  into: &entries, feeds: &feeds, kept: &keptGood)
+                failed.append(FailedFeed(name: feed.name, keptLastDownload: feeds[index].keptLastDownload == true))
             }
         }
 
-        return (applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, allRead: allRead), allRead)
+        let applied = applyIPEntries(entries, to: feeds, lastGood: keptGood, generation: generation, failed: failed)
+        return (applied.published, generation, failed, applied.saved)
     }
 
     /// A feed whose download failed. With a good download at the same
@@ -680,10 +754,9 @@ final class BlocklistManager: @unchecked Sendable {
         )
     }
 
-    @discardableResult
     private func applyIPEntries(_ entries: [String], to feeds: [IPBlocklistFeed],
                                 lastGood: [UUID: (url: String, entries: [String])],
-                                generation: Int, allRead: Bool) -> Bool {
+                                generation: Int, failed: [FailedFeed]) -> (published: Bool, saved: Bool) {
         let set = IPBlocklistSet(entries: entries)
         let finished = clock()
         ipPublishLock.lock()
@@ -702,15 +775,19 @@ final class BlocklistManager: @unchecked Sendable {
             ipFeedsCache = feeds
             ipLastGoodDownload = lastGood
             ipPublishedGeneration = generation
-            // The schedule follows the result that is enforced, whichever
-            // path downloaded it: a toggle's download that failed brings the
-            // retry forward to an hour, and an older clean download dropped
-            // here cannot push it back out to a day (#491).
-            feedSchedule.record(at: finished, succeeded: allRead)
+            ipPublishedFailedFeeds = failed
             return (feeds, copiesToSave)
         }
-        guard let published else { return false }
-        storeIPFeeds(published.feeds)
+        guard let published else { return (false, true) }
+        let saved = storeIPFeeds(published.feeds)
+        queue.sync { if ipPublishedGeneration == generation { ipPublishedFeedsSaveFailed = !saved } }
+        // The schedule follows the result that is enforced, whichever path
+        // downloaded it: a toggle's download that failed brings the retry
+        // forward to an hour, and an older clean download dropped above
+        // cannot push it back out to a day (#491). It is recorded once the
+        // save is known, so feed settings that could not be saved are retried
+        // after an hour like a failed download (#628).
+        queue.sync { feedSchedule.record(at: finished, succeeded: failed.isEmpty && saved) }
         saveIPFeedCopies(published.copiesToSave, of: published.feeds, from: lastGood)
         onIPBlocklistUpdate?(set, published.feeds)
         // Released once pf has the set, so a waiting toggle answers with what
@@ -721,7 +798,7 @@ final class BlocklistManager: @unchecked Sendable {
             return due
         }
         ready.forEach { $0.resume() }
-        return true
+        return (true, saved)
     }
 
     /// Saves the copies that changed and drops those of feeds that no longer
@@ -752,9 +829,21 @@ final class BlocklistManager: @unchecked Sendable {
         queue.sync { ipUnsavedCopies = unsaved.intersection(ipLastGoodDownload.keys) }
     }
 
-    private func storeIPFeeds(_ feeds: [IPBlocklistFeed]) {
-        guard let text = Self.encodeIPFeeds(feeds) else { return }
-        try? store.setSetting(BlocklistManager.ipFeedsSettingKey, text)
+    /// Returns whether the feed settings reached the disk. A failure is logged
+    /// and reported by the caller: the cache and pf already use the new state,
+    /// but a restart would bring back the one saved before (#628).
+    private func storeIPFeeds(_ feeds: [IPBlocklistFeed]) -> Bool {
+        guard let text = Self.encodeIPFeeds(feeds) else {
+            PSLog.error(PSLog.pf, "IP blocklist feed settings could not be encoded, so after a restart the feeds come back as last saved")
+            return false
+        }
+        do {
+            try store.setSetting(BlocklistManager.ipFeedsSettingKey, text)
+            return true
+        } catch {
+            PSLog.error(PSLog.pf, "IP blocklist feed settings could not be saved, so after a restart the feeds come back as last saved: \(error: error)")
+            return false
+        }
     }
 
     private static func encodeIPFeeds(_ feeds: [IPBlocklistFeed]) -> String? {
@@ -765,7 +854,7 @@ final class BlocklistManager: @unchecked Sendable {
     private func fetchIPFeed(_ feed: IPBlocklistFeed) async -> IPFeedFetchResult {
         if let ipFeedFetcher { return await ipFeedFetcher(feed) }
         guard let url = URL(string: feed.url), url.scheme == "https" else {
-            return .failure("feed URL is not an https URL")
+            return .failure(IPFeedFailure.notHTTPS.helperText)
         }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("FreeSnitch/0.1", forHTTPHeaderField: "User-Agent")
@@ -776,18 +865,18 @@ final class BlocklistManager: @unchecked Sendable {
             // becomes an unbounded allocation.
             let (bytes, response) = try await URLSession.shared.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                return .failure("HTTP \(http.statusCode)")
+                return .failure(IPFeedFailure.http(status: http.statusCode).helperText)
             }
             var data = Data()
             data.reserveCapacity(min(IPBlocklistLimits.maxFeedBytes, 1 * 1024 * 1024))
             for try await byte in bytes {
                 guard data.count < IPBlocklistLimits.maxFeedBytes else {
-                    return .failure("feed is larger than the \(IPBlocklistLimits.maxFeedBytes) byte limit")
+                    return .failure(IPFeedFailure.tooLarge(byteLimit: IPBlocklistLimits.maxFeedBytes).helperText)
                 }
                 data.append(byte)
             }
             guard let text = String(data: data, encoding: .utf8) else {
-                return .failure("feed body is not UTF-8")
+                return .failure(IPFeedFailure.notUTF8.helperText)
             }
             return .body(text)
         } catch {

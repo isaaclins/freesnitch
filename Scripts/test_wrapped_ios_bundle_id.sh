@@ -31,6 +31,7 @@ import Foundation
 import os.log
 
 enum PSLog {
+    static let app = OSLog.disabled
     static let netext = OSLog.disabled
     static func error(_ log: OSLog, _ msg: PSLogMessage) {}
     static func info(_ log: OSLog, _ msg: PSLogMessage) {}
@@ -119,6 +120,6 @@ print("wrapped ios harness: all checks passed")
 SWIFT
 
 xcrun swiftc -swift-version 5 -O -o "$TMP/harness" \
-  "$ROOT/Sources/Shared/AppBundleIdentity.swift" "$ROOT/Sources/Shared/CodeSigningIdentity.swift" "$ROOT/Sources/Shared/LogMessage.swift" \
+  "$ROOT/Sources/Shared/AppBundleIdentity.swift" "$ROOT/Sources/Shared/BoundedFileRead.swift" "$ROOT/Sources/Shared/CodeSigningIdentity.swift" "$ROOT/Sources/Shared/LogMessage.swift" \
   "$TMP/cache.swift" "$TMP/main.swift"
 "$TMP/harness" "$TMP/fixtures"

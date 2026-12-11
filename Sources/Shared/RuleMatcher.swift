@@ -474,8 +474,9 @@ public struct RuleMatcher: Sendable {
     /// can say why the user was asked.
     ///
     /// `sentBySystemResolver` is the caller's word that the process that sent
-    /// this flow passed `isSystemResolver(senderPath:passesRequirement:)`.
-    /// Only then does an outgoing flow get the resolver's default allow.
+    /// this flow, or the one it arrived for, passed
+    /// `isSystemResolver(senderPath:passesRequirement:)`. Only then does the
+    /// flow get the resolver's default allow, in either direction.
     ///
     /// `matchedRuleID` is the rule that decided the flow, or nil when no rule
     /// covered it and the default mode did (#434). It is what the rule's hit
@@ -521,7 +522,19 @@ public struct RuleMatcher: Sendable {
         // until someone answers (#422). The default for it is allow; a rule
         // the user wrote for it was already honoured above. Every other
         // process, port 53 or not, keeps the default mode (#30).
-        if sentBySystemResolver, c.direction == .outgoing { return (askFloor ? .ask : .allow, skipped, nil) }
+        // The same holds for what comes back to it: Bonjour answers arrive as
+        // incoming multicast on 5353 (#431), and asking about them or dropping
+        // them breaks every app's .local names, printers and AirPlay alike.
+        //
+        // The destination is not checked against the configured resolvers
+        // (#432), so an app that hands the resolver its own encrypted DNS
+        // server gets this default too. The resolver's own encrypted lookups
+        // also reach servers no readable setting lists: a designated resolver
+        // DDR finds at another address, a DNS settings profile another app
+        // installed. Asking about one of those would stall the Mac's DNS
+        // again. A rule for the app the lookup is made for, or for the
+        // resolver's name, still decides it above.
+        if sentBySystemResolver { return (askFloor ? .ask : .allow, skipped, nil) }
         switch defaultMode {
         case .alert: return (.ask, skipped, nil)
         case .silentAllow: return (askFloor ? .ask : .allow, skipped, nil)

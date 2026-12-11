@@ -1,14 +1,33 @@
 import SwiftUI
+import AppKit
 
 struct ConnectionAlertView: View {
     @EnvironmentObject var state: AppState
     let alert: AppState.PendingAlert
-    @State private var remember: Bool = true
-    /// The narrow answer is the default, because the wide one is the expensive
-    /// mistake. These two are read by `resolveAlert` and shape the rule; they
-    /// used to be decoration (#129).
-    @State private var scope: AppState.RememberScope = .thisHost
-    @State private var duration: AppState.RememberDuration = .forever
+    /// What the user picked under the question. The narrow answer is the
+    /// default, because the wide one is the expensive mistake. Scope and
+    /// duration are read by `resolveAlert` and shape the rule; they used to be
+    /// decoration (#129).
+    private struct Choices {
+        var remember = true
+        var scope: AppState.RememberScope = .thisHost
+        var duration: AppState.RememberDuration = .forever
+    }
+    /// Held per question: the view is reused for the next one in the queue,
+    /// and that one starts from the defaults, not from this one's picks (#558).
+    @State private var picked = PerQuestion(Choices())
+    private var choices: Choices { picked.value(for: alert.id) }
+    private var remember: Bool { choices.remember }
+    private var scope: AppState.RememberScope { choices.scope }
+    private var duration: AppState.RememberDuration { choices.duration }
+    private func pick<V>(_ path: WritableKeyPath<Choices, V>, _ value: V) {
+        var next = choices
+        next[keyPath: path] = value
+        picked.set(next, for: alert.id)
+    }
+    private func choice<V>(_ path: WritableKeyPath<Choices, V>) -> Binding<V> {
+        Binding(get: { choices[keyPath: path] }, set: { pick(path, $0) })
+    }
     /// Off for a moment after the question on screen is replaced by the next
     /// one. A question nobody answered closes by itself (#225), so the next
     /// one can appear under a click or a Return meant for it, and that must
@@ -53,10 +72,9 @@ struct ConnectionAlertView: View {
         alert.connection.availableRememberScopes
     }
 
-    /// The choice as this alert can have it. The view is reused for the next
-    /// alert in the queue, so a choice made for one with a port can still be
-    /// set when the next has none: it reads as "This host" then, in the
-    /// picker, the summary and the answer alike, from the first frame.
+    /// The choice as this alert can have it: "This address and port" is not
+    /// offered for a connection without a port, and reads as "This host"
+    /// there, in the picker, the summary and the answer alike.
     private var effectiveScope: AppState.RememberScope {
         availableScopes.contains(scope) ? scope : .thisHost
     }
@@ -73,7 +91,7 @@ struct ConnectionAlertView: View {
     /// What the answer will actually create, in the same words the Rules table
     /// uses, so the two can be recognised as the same thing.
     private var ruleSummary: String {
-        let name = processName
+        let name = isWebContent ? WebContentProcess.inlineName : processName
         let host = alert.connection.remoteHost.isEmpty
             ? alert.connection.remoteIP
             : alert.connection.remoteHost
@@ -120,6 +138,9 @@ struct ConnectionAlertView: View {
                 // sitting next to the text as a thumbnail.
                 appIcon
                     .frame(width: 128, height: 128)
+                    // The app's name is the next thing read; the picture adds
+                    // nothing spoken but a symbol name.
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(processName)
                         .font(.title.weight(.semibold))
@@ -149,6 +170,12 @@ struct ConnectionAlertView: View {
             .padding(10)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
 
+            if isWebContent {
+                Text(WebContentProcess.explanation)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let context = state.firstContactContext(for: alert.connection) {
                 Text(context)
                     .font(.callout)
@@ -178,11 +205,11 @@ struct ConnectionAlertView: View {
             // another, which is what a Mac dialog does and what three
             // hand-stacked rows never quite manage.
             Form {
-                Toggle("Remember this decision", isOn: $remember)
-                Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { scope = $0 })) {
+                Toggle("Remember this decision", isOn: choice(\.remember))
+                Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { pick(\.scope, $0) })) {
                     ForEach(availableScopes) { s in Text(s.title).tag(s) }
                 }.disabled(!remember)
-                Picker("Expires", selection: $duration) {
+                Picker("Expires", selection: choice(\.duration)) {
                     ForEach(AppState.RememberDuration.allCases) { d in Text(d.title).tag(d) }
                 }.disabled(!remember)
                 // The rule in one sentence, so the answer can be checked before
@@ -217,6 +244,20 @@ struct ConnectionAlertView: View {
         .padding(20)
         .frame(width: 440)
         .onChange(of: alert.id) { _ in holdAnswersBriefly() }
+        // On appear and on every new question, with that question's words:
+        // an onChange action here still saw the previous alert, so the next
+        // question was announced with the last one's host.
+        .task(id: alert.id) { announce() }
+    }
+
+    /// Says the question out loud when it appears or is replaced by the next
+    /// one. The panel takes focus, but macOS may keep another app in front,
+    /// and then VoiceOver would not notice a new window at all.
+    private func announce() {
+        let text = String(localized: "\(processName) wants to connect to \(destination)")
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// Only the latest change turns the buttons back on.
@@ -230,8 +271,17 @@ struct ConnectionAlertView: View {
         }
     }
 
+    /// Apple's shared web process loads pages for many apps, so the alert
+    /// names it for what it does and says why no app is named (#159).
+    /// Only with a path, as in the Rules table: the rule an answer saves
+    /// is for that path, and is shown there under the same name.
+    private var isWebContent: Bool {
+        WebContentProcess.matchesRule(processName: alert.connection.processName, path: alert.connection.processPath)
+    }
+
     private var processName: String {
-        alert.connection.processName.isEmpty ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known") : alert.connection.processName
+        if isWebContent { return WebContentProcess.title }
+        return alert.connection.processName.isEmpty ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known") : alert.connection.processName
     }
 
     private var destination: String {
@@ -242,7 +292,12 @@ struct ConnectionAlertView: View {
     /// identifies who is asking. The shield only appears when the app cannot be
     /// located on this Mac, which is itself worth seeing.
     @ViewBuilder private var appIcon: some View {
-        if let icon = AppIcon.resolve(bundleId: alert.connection.processBundleId,
+        if isWebContent {
+            Image(systemName: "safari")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .foregroundStyle(.secondary)
+        } else if let icon = AppIcon.resolve(bundleId: alert.connection.processBundleId,
                                       path: alert.connection.processPath,
                                       name: alert.connection.processName) {
             Image(nsImage: icon)
@@ -267,7 +322,11 @@ struct UnsavedRememberedAnswerNotice: View {
     let compact: Bool
 
     private var app: String {
-        answer.processName.isEmpty
+        // Named as the alert it was answered on named it (#159).
+        if answer.rule.isWebContent {
+            return WebContentProcess.title
+        }
+        return answer.processName.isEmpty
             ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known")
             : answer.processName
     }

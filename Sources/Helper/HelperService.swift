@@ -179,7 +179,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private let profiles: ProfileCommandService
     private let profileCoordinator: ProfileCoordinator
     private let profileQueue = DispatchQueue(label: "io.isaaclins.freesnitch.profiles", qos: .userInitiated)
-    private let dns = DNSProxy()
+    private let dns: DNSProxy
+    /// "Use FreeSnitch for this Mac's DNS" (#160).
+    private let systemDNS: SystemDNSSwitch
+    private let systemDNSSettingKey = "system_dns"
+    private var systemDNSWanted: Bool { store.getSetting(systemDNSSettingKey) == "on" }
     private let netmon = NetMonitor()
     private let recentNames = RecentHostNames()
     private let blocklists: BlocklistManager
@@ -237,6 +241,15 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private var fruitlessSightings = Set<RuleSigningTeam.Sighting>()
 
     init(listener: NSXPCListener) throws {
+        let proxy = DNSProxy()
+        self.dns = proxy
+        let networkDNS = SystemNetworkDNSSettings()
+        proxy.handPointed = { SystemDNSSwitch.handPointedFallback(settings: networkDNS) }
+        self.systemDNS = SystemDNSSwitch(
+            settings: networkDNS,
+            backups: SystemDNSBackupFile(),
+            probe: { SystemDNSProbe.answers(name: DNSProxy.probeName, port: proxy.port) },
+            onFallbackChange: { servers in proxy.systemFallback = servers })
         let dbDir = "/Library/Application Support/FreeSnitch"
         let dbPath = (dbDir as NSString).appendingPathComponent("freesnitch.sqlite")
         // Root only: the store holds every rule and the connection history.
@@ -277,7 +290,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             _ = self?.broadcast { client in
                 if let pending {
                     let target = pending.profileName.isEmpty
-                        ? "this network's profile" : "the profile \(pending.profileName)"
+                        ? "this network's profile" : "the profile “\(pending.profileName)”"
                     client.notifyLog(
                         level: "error",
                         message: "Could not switch to \(target) on this network: "
@@ -329,6 +342,14 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
         blocklists.onUpdate = { [weak self] _ in
             self?.dns.blocklist = self?.blocklists.domains ?? []
+        }
+        // A download the user did not start by hand (switching a list on, a
+        // profile change, the helper's start or schedule) saves its failures
+        // on the lists; this is what makes a connected app show them (#513).
+        blocklists.onDomainRefreshFinished = { [weak self] in
+            self?.broadcast { client in
+                client.notifyLog(level: "info", message: AppConstants.blocklistsDownloadedLogMessage)
+            }
         }
         // Address feeds are a different kind of list from the domain lists:
         // they are enforced where addresses are actually seen, in the pf
@@ -408,6 +429,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     func start() {
         // Before any client can turn enforcement on (issue #189).
         do { try pf.clearLeftoverAnchor() } catch { recordPFError(error) }
+        // main.swift already put a crash's DNS settings back before this
+        // service could fail to start. Should that have failed, this switch
+        // tries again, keeps trying, and shows why on the DNS tab (#160).
+        systemDNS.restore(reason: "the helper started")
         listener.resume()
         netmon.start()
         startInsightsMaintenance()
@@ -858,6 +883,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         let dnsState = dns.listenerState
         // One snapshot, so "active" and "only leftover" can't disagree (#510).
         let pfState = pf.reportedState
+        let dnsStats = dns.statistics
         let s = HelperStatus(
             version: Self.runningVersion,
             running: netmon.isRunning,
@@ -866,16 +892,19 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dnsProxyActive: dnsState.running,
             dnsProxyPort: Int(dns.port),
             activeRules: policy.ruleCount,
-            blockedToday: dns.statistics.blocked,
+            blockedToday: dnsStats.blocked,
             mode: policy.mode,
             policyGeneration: policy.generation,
             installedVersion: Self.installedVersion,
-            appPath: AppBundleIdentity.runningAppPath,
+            appPath: HelperBundleWatchdog.shared.currentAppPath ?? AppBundleIdentity.runningAppPath,
             dnsProxyFailedListeners: dnsState.failed,
             connectionHistoryWriteFailure: connectionHistoryHealth.snapshot(),
             monitorSourceFailures: netmon.sourceFailures,
             pfctlLeftover: pfState.onlyLeftover ? true : nil,
-            pfAnchorAttached: pf.isAnchorAttached
+            pfAnchorAttached: pf.isAnchorAttached,
+            answersRefreshOutcome: true,
+            dnsQueries: dnsStats.queries,
+            systemDNS: systemDNSStatus
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -908,7 +937,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     // address must never reach the store, whatever the caller did.
     private func rejectionReason(for rule: Rule) -> String? {
         if let reason = RuleAddressValidator.rejectionReason(forRemoteIP: rule.remoteIP) {
-            return "rule \(rule.id.uuidString) has an invalid remote IP `\(rule.remoteIP ?? "")`: \(reason). \(RuleAddressValidator.remediation)"
+            return "rule \(rule.id.uuidString) has an invalid remote IP “\(rule.remoteIP ?? "")”: \(reason). \(RuleAddressValidator.remediation)"
         }
         if let reason = rule.nameOnlyRejectionReason {
             return "Refused: \(reason)."
@@ -940,7 +969,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             _ = try mutatePolicy { draft in
                 var merged = draft.rules
                 mergedRules(rules, into: &merged)
-                try RuleTransportBoundary.validate(rules: merged)
+                // The incoming rules were checked in full above. The stored
+                // ones are only bounded: a row saved before a newer content
+                // check (#57, #488) must not refuse every later change.
+                try RuleTransportBoundary.validateBounds(rules: merged)
                 draft.rules = merged
             }
             do {
@@ -1028,7 +1060,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 } else {
                     updated.append(rule)
                 }
-                try RuleTransportBoundary.validate(rules: updated)
+                // The incoming rules were checked in full above. The stored
+                // ones are only bounded: a row saved before a newer content
+                // check (#57, #488) must not refuse every later change.
+                try RuleTransportBoundary.validateBounds(rules: updated)
                 draft.rules = updated
             }
             // Saved but not enforced is a real difference; say so instead of
@@ -1116,12 +1151,22 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             uninstallPF: { [pf] in try pf.uninstall() },
             startDNS: { [dns] in try dns.start(port: AppConstants.dnsProxyPort) },
             stopDNS: { [dns] in dns.stop() },
+            pointSystemDNS: { [weak self] in
+                guard let self, self.systemDNSWanted else { return }
+                self.systemDNS.point()
+            },
+            restoreSystemDNS: { [systemDNS] in systemDNS.restore(reason: "enforcement turned off") },
             pfSucceeded: { [weak self] in self?.clearPFError() },
             pfFailed: { [weak self] error in self?.recordPFError(error) })
     }
 
+    /// Stops only the network monitor, the mirror of `startMonitoring`. The
+    /// DNS proxy belongs to enforcement and is stopped only by turning
+    /// enforcement off, so stopping monitoring can never leave pf loaded with
+    /// the proxy stopped while status still says enforcement is on (#594, #745).
     func stopMonitoring(reply: @escaping (Bool, String?) -> Void) {
-        dns.stop(); netmon.stop(); reply(true, nil)
+        netmon.stop()
+        reply(true, nil)
     }
 
     /// One log line when saving starts failing and one when it works again,
@@ -1160,19 +1205,28 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     }
 
     func enableBlocklist(idString: String, enabled: Bool, reply: @escaping (Bool, String?) -> Void) {
-        guard let id = UUID(uuidString: idString),
-              store.allBlocklists().contains(where: { $0.id == id }) else {
+        guard let id = UUID(uuidString: idString) else {
+            reply(false, "blocklist not found"); return
+        }
+        // Same audit trail as an address feed switch (#551). Only the parsed
+        // id is logged: it is random and holds nothing about the user, unlike
+        // the list's name or address.
+        PSLog.error(PSLog.helper, "AUDIT: blocklist \(public: id.uuidString) \(public: enabled ? "enable" : "disable") requested")
+        guard store.allBlocklists().contains(where: { $0.id == id }) else {
             reply(false, "blocklist not found"); return
         }
         // Only the on/off state is written, for the active profile, the same
         // way the app's switch does it. Writing back the whole list as it was
         // read could overwrite a download's newer entry count and time, and
         // the profile sync would undo a direct write to the global column
-        // (#528).
+        // (#528). The active profile is read in the same transaction as the
+        // write, so a network switch in between cannot land it on the profile
+        // just left (#552).
         do {
-            try store.setBlocklistEnabled(id: id, profileName: store.activeProfileName(), enabled: enabled)
+            try store.setBlocklistEnabledForActiveProfile(id: id, enabled: enabled)
         } catch {
-            reply(false, "\(error)"); return
+            // The message the app shows, not the enum case (#673).
+            reply(false, error.localizedDescription); return
         }
         reply(true, nil)
         Task { await self.blocklists.refreshAll() }
@@ -1184,11 +1238,25 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     func refreshBlocklists(reply: @escaping (Bool, String?) -> Void) {
         Task {
-            // A list that could not be downloaded keeps blocking what was
-            // saved for it, but the caller hears about it instead of a plain
-            // success (#252).
+            // A list or address feed that could not be downloaded keeps
+            // blocking what was saved for it (a feed that never downloaded
+            // blocks nothing), but the caller hears which one failed instead
+            // of a plain success (#252, #497).
             let result = await self.blocklists.refreshAll()
             reply(result.isComplete, result.failureMessage)
+        }
+    }
+
+    func refreshBlocklistsOutcome(reply: @escaping (Data, String?) -> Void) {
+        Task {
+            let result = await self.blocklists.refreshAll()
+            do {
+                reply(try FreeSnitchWireCodec.encode(result), nil)
+            } catch {
+                // The refresh itself ran; only its answer could not be put
+                // into words the app reads, so it gets the English ones.
+                reply(Data(), result.failureMessage ?? "The refresh result could not be encoded: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -1259,6 +1327,43 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
+    func setSystemDNSEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void) {
+        PSLog.error(PSLog.helper, "AUDIT: system dns \(public: enabled ? "on" : "off") requested")
+        do {
+            try store.setSetting(systemDNSSettingKey, enabled ? "on" : "off")
+        } catch {
+            reply(false, "The setting could not be saved: \(error.localizedDescription)")
+            return
+        }
+        // Under the enforcement lock, so it cannot interleave with turning
+        // enforcement on or off.
+        enforcement.serialized {
+            if enabled {
+                if dns.running {
+                    systemDNS.point()
+                } else if pf.isLoaded {
+                    systemDNS.notPointed(because: "The DNS proxy is not running, so this Mac keeps its own DNS servers.")
+                }
+            } else {
+                systemDNS.restore(reason: "the setting was turned off")
+            }
+        }
+        reply(true, nil)
+    }
+
+    /// Puts the Mac's own DNS settings back. The helper calls it when launchd
+    /// stops it (#160).
+    func restoreSystemDNSBeforeExit() {
+        enforcement.serialized { systemDNS.restore(reason: "the helper is stopping") }
+    }
+
+    private var systemDNSStatus: SystemDNSStatus {
+        let state = systemDNS.state
+        return SystemDNSStatus(enabled: systemDNSWanted, pointed: state.pointed,
+                               skipped: state.skipped, problem: state.problem,
+                               unencryptedRecently: dns.plainFallbacks.count())
+    }
+
     func getDoHUpstream(reply: @escaping (String) -> Void) {
         let effectiveURL = dns.dohURL
         reply(effectiveURL)
@@ -1266,7 +1371,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     func setDoHUpstream(url: String, reply: @escaping (Bool, String?) -> Void) {
         if let reason = DoHUpstreamValidator.rejectionReason(for: url) {
-            reply(false, "Invalid DoH upstream `\(url)`: \(reason). \(DoHUpstreamValidator.remediation)")
+            reply(false, "Invalid DoH upstream “\(url)”: \(reason). \(DoHUpstreamValidator.remediation)")
             return
         }
         do {
@@ -1274,7 +1379,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dns.dohURL = url
             reply(true, nil)
         } catch {
-            reply(false, "Could not save DoH upstream `\(url)`: \(error.localizedDescription)")
+            reply(false, "Could not save DoH upstream “\(url)”: \(error.localizedDescription)")
         }
     }
 
@@ -1598,7 +1703,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             // commits, below.
             rule = try PendingAlertRuleFactory.rule(for: alert,
                                                     answer: answer,
-                                                    profile: store.activeProfileName(),
+                                                    profile: try store.readActiveProfileName(),
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,
@@ -1638,7 +1743,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 // cannot park the rule in a profile that is not enforced.
                 var updated = draft
                 storedProfile = updated.appendToActiveProfile(rule).profile
-                try RuleTransportBoundary.validate(rules: updated.rules)
+                // The incoming rules were checked in full above. The stored
+                // ones are only bounded: a row saved before a newer content
+                // check (#57, #488) must not refuse every later change.
+                try RuleTransportBoundary.validateBounds(rules: updated.rules)
                 draft = updated
             }
         } catch {

@@ -76,18 +76,50 @@ struct InsightsView: View {
     /// full-width segmented control.
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Picker("Section", selection: $model.section) {
-                ForEach(InsightsSection.allCases) { section in
-                    Text(segmentLabel(section)).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .onChange(of: model.section) { _ in model.reload() }
+            FittedSegmentedControl(items: InsightsSection.allCases.map { .init(value: $0, label: segmentLabel($0)) },
+                                   selection: $model.section,
+                                   accessibilityLabel: String(localized: "Section"))
+                .onChange(of: model.section) { _ in model.reload() }
 
             Spacer(minLength: 12)
 
+            // Both words stay whole: a squeezed bar broke "Record history"
+            // into "Rec / ord his- / tory" and cut "Delete History…" short.
+            // Where the labels don't fit, Delete History falls back to an
+            // icon first and the switch drops its label only after that, with
+            // their names kept for VoiceOver and the tooltip, instead of
+            // pushing the window wider (#443).
+            ViewThatFits(in: .horizontal) {
+                trailingControls(iconDelete: false, labelledSwitch: true)
+                trailingControls(iconDelete: true, labelledSwitch: true)
+                trailingControls(iconDelete: true, labelledSwitch: false)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    // A switch is named for what it does, not for the state it is in, and
+    // deleting history is called deleting history. "Recording" and "Purge…"
+    // were the developer's words for both (#136).
+    private var recordToggle: some View {
+        Toggle("Record history", isOn: Binding(get: { model.recordingEnabled ?? false },
+                                               set: { model.setRecording($0) }))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            // Unknown is not on: when the helper can't read the setting the
+            // switch can't claim either state, so it waits for a read that
+            // works (#267).
+            .disabled(model.recordingEnabled == nil || model.recordingChangePending)
+            .help(model.recordingUnreadable
+                  ? Text("FreeSnitch could not read whether history is being recorded.")
+                  : Text("Record connection history. Rules and blocking are unaffected."))
+    }
+
+    /// The controls that scope what the section shows, with Delete History as
+    /// a button or an icon and the switch with or without its label.
+    private func trailingControls(iconDelete: Bool, labelledSwitch: Bool) -> some View {
+        HStack(spacing: 10) {
             Picker("Range", selection: $model.range) {
                 ForEach(InsightsRange.allCases) { range in
                     Text(range.label).tag(range)
@@ -98,20 +130,11 @@ struct InsightsView: View {
             .fixedSize()
             .onChange(of: model.range) { _ in model.reload() }
 
-            // A switch is named for what it does, not for the state it is in,
-            // and deleting history is called deleting history. "Recording" and
-            // "Purge…" were the developer's words for both (#136).
-            Toggle("Record history", isOn: Binding(get: { model.recordingEnabled ?? false },
-                                                   set: { model.setRecording($0) }))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                // Unknown is not on: when the helper can't read the setting the
-                // switch can't claim either state, so it waits for a read that
-                // works (#267).
-                .disabled(model.recordingEnabled == nil || model.recordingChangePending)
-                .help(model.recordingUnreadable
-                      ? Text("FreeSnitch could not read whether history is being recorded.")
-                      : Text("Record connection history. Rules and blocking are unaffected."))
+            if labelledSwitch {
+                recordToggle.fixedSize()
+            } else {
+                recordToggle.labelsHidden()
+            }
 
             // The domains each app reached in this range, for an inventory or a
             // DNS filter elsewhere (#195). Every app, not just the loaded page.
@@ -127,12 +150,17 @@ struct InsightsView: View {
             .help("Export the domains each app reached in this range")
             .accessibilityLabel("Export domains")
             // Every app is one more helper query, so a long range can take a
-            // moment: say it is working instead of only greying out. Beside
-            // the menu, not in its label, which macOS draws as a static image.
-            if model.isExporting {
-                ProgressView()
-                    .controlSize(.small)
-                    .help("Collecting the domains for the export")
+            // moment: say it is working instead of only greying out. Over the
+            // menu, not in its label, which macOS draws as a static image, and
+            // not beside it, where it would widen the bar mid-export and could
+            // tip it into its icon-only form and back (#443).
+            .opacity(model.isExporting ? 0 : 1)
+            .overlay {
+                if model.isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .help("Collecting the domains for the export")
+                }
             }
 
             Button {
@@ -165,12 +193,21 @@ struct InsightsView: View {
                 .padding(14)
             }
 
-            Button("Delete History…", role: .destructive) {
-                model.confirmingPurge = true
+            if iconDelete {
+                Button(role: .destructive) {
+                    model.confirmingPurge = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help("Delete History…")
+                .accessibilityLabel("Delete History")
+            } else {
+                Button("Delete History…", role: .destructive) {
+                    model.confirmingPurge = true
+                }
+                .fixedSize()
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
     }
 
     /// D9's non-negotiable sentence, plus anything else this screen has to
@@ -266,6 +303,7 @@ struct InsightsView: View {
                         }
                     }
                     listFooter(hasMore: model.hasMoreApps,
+                               loaded: model.apps.count,
                                title: String(localized: "Load more apps"),
                                action: { model.loadMoreApps() })
                 }
@@ -340,8 +378,10 @@ struct InsightsView: View {
         HStack(spacing: 8) {
             if let icon = AppIcon.resolve(bundleId: app.processBundleId, path: app.processPath, name: app.displayName) {
                 Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: "app.dashed").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.displayName).font(.body).lineLimit(1)
@@ -471,7 +511,7 @@ struct InsightsView: View {
                 .help("See every app that reached \(shared.displayName) in this range.")
             }
             Spacer(minLength: 8)
-            if model.hasMoreDestinations {
+            if model.hasMoreDestinations && !model.isAtPageLimit(loaded: model.destinations.count) {
                 Button("Load more destinations") { model.loadMoreDestinations() }
                     .controlSize(.small)
             }
@@ -492,8 +532,9 @@ struct InsightsView: View {
     /// One shape for "there is more where that came from", under the list
     /// rather than as its last row (#106).
     @ViewBuilder
-    private func listFooter(hasMore: Bool, title: String, action: @escaping () -> Void) -> some View {
-        if hasMore && !model.atPageLimit {
+    private func listFooter(hasMore: Bool, loaded: Int, title: String,
+                            action: @escaping () -> Void) -> some View {
+        if hasMore && !model.isAtPageLimit(loaded: loaded) {
             HStack {
                 Button(title, action: action)
                     .controlSize(.small)
@@ -515,6 +556,19 @@ struct InsightsView: View {
             .padding(.vertical, 6)
             .background(.bar)
         }
+    }
+
+    private func incompleteNotice(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.circle")
+            Text(text)
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 
     /// The same call the button on the row makes, plus the two things a reader
@@ -603,6 +657,7 @@ struct InsightsView: View {
                         return [NSItemProvider(object: id as NSString)]
                     }
                     listFooter(hasMore: model.hasMoreUnresolved,
+                               loaded: model.unresolved.count,
                                title: String(localized: "Load more addresses"),
                                action: { model.loadMoreUnresolved() })
                 }
@@ -696,7 +751,7 @@ struct InsightsView: View {
                           : "Draft a rule for the selected app and this address. Nothing is enforced until you accept it.")
                 }
                 Spacer(minLength: 8)
-                if model.hasMoreReachingApps && !model.atPageLimit {
+                if model.hasMoreReachingApps && !model.isAtPageLimit(loaded: model.reachingApps.count) {
                     Button("Load more apps") { model.loadMoreReachingApps() }
                         .controlSize(.small)
                 }
@@ -711,8 +766,10 @@ struct InsightsView: View {
         HStack(alignment: .top, spacing: 8) {
             if let icon = AppIcon.resolve(bundleId: app.processBundleId, path: app.processPath, name: app.displayName) {
                 Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
             } else {
                 Image(systemName: "app.dashed").foregroundStyle(.secondary).frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
@@ -769,8 +826,15 @@ struct InsightsView: View {
             sectionTitle(String(localized: "New since an app update"),
                          subtitle: String(localized: "a change, not proof of anything"),
                          note: String(localized: "Places an app started connecting to after it was updated. New versions often add new servers, so this is a pointer, not an alarm. When FreeSnitch can't tell an app's version, it says so instead of guessing."))
+            if model.findingsIncomplete {
+                // The helper stopped reading before the end of the range, so
+                // say so instead of passing a partial list off as all (#574).
+                incompleteNotice(String(localized: "This range has more apps and destinations than FreeSnitch reads for this list, so some changes may be missing. Choose a shorter range to see them all."))
+            }
             if model.findings.isEmpty && !model.isLoading {
-                emptyState(String(localized: "No changed destinations in this range."))
+                if !model.findingsIncomplete {
+                    emptyState(String(localized: "No changed destinations in this range."))
+                }
             } else {
                 // A scroll view of cards, not a table: each finding carries its
                 // own action, and a button inside a `List` row never receives
@@ -810,6 +874,7 @@ struct InsightsView: View {
                     }
                 }
                 listFooter(hasMore: model.hasMoreFindings,
+                           loaded: model.findings.count,
                            title: String(localized: "Load more changes"),
                            action: { model.loadMoreFindings() })
             }
@@ -847,6 +912,7 @@ struct InsightsView: View {
                     }
                 }
                 listFooter(hasMore: model.hasMoreProposals,
+                           loaded: model.proposalsCursor.nextOffset,
                            title: String(localized: "Load more suggestions"),
                            action: { model.loadMoreProposals() })
             }
@@ -893,7 +959,7 @@ struct InsightsView: View {
                     .controlSize(.small)
                     .disabled(!state.helperConnected)
                     .help(state.helperConnected
-                          ? "Adds this rule to \(state.activeProfile)."
+                          ? "Adds this rule to \(Profile.quoted(state.activeProfile))."
                           : "Approve the FreeSnitch helper to add rules.")
 
                     if proposal.isDomainScoped {
@@ -992,6 +1058,15 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
+    /// `FREESNITCH_DEMO_INSIGHTS_SECTION=findings` opens a demo on that
+    /// section, so a screenshot run can show it without a click.
+    static var initial: InsightsSection {
+        guard InsightsDemoData.isEnabled,
+              let raw = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_SECTION"],
+              let section = InsightsSection(rawValue: raw) else { return .apps }
+        return section
+    }
+
     var label: String {
         switch self {
         case .apps: return String(localized: "Apps")
@@ -1018,15 +1093,10 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
 
 @MainActor
 final class InsightsViewModel: ObservableObject {
-    /// One page per request. The helper refuses anything larger, and a year of
-    /// rollups is never pulled across at once.
-    private static let pageSize = 50
-    /// A bounded screen: past this the answer is "narrow the range", not a
-    /// longer list.
-    private static let maximumPages = 10
+    private static let pageSize = InsightsPaging.pageSize
 
     @Published var range: InsightsRange = .week
-    @Published var section: InsightsSection = .apps
+    @Published var section: InsightsSection = InsightsSection.initial
     @Published var apps: [InsightsAppSummary] = []
     @Published var destinations: [InsightsDestinationSummary] = []
     @Published var unresolved: [InsightsUnresolvedDestination] = []
@@ -1074,6 +1144,8 @@ final class InsightsViewModel: ObservableObject {
     @Published var hasMoreUnresolved = false
     @Published var hasMoreProposals = false
     @Published var hasMoreFindings = false
+    /// The helper stopped reading the range before its end (#574).
+    @Published var findingsIncomplete = false
     @Published private(set) var source: InsightsDataSource = .rawEvents
 
     var changedAppCount: Int { Set(findings.map(\.appIdentity)).count }
@@ -1116,12 +1188,16 @@ final class InsightsViewModel: ObservableObject {
         loadOverview()
         if section != .findings {
             findings = []
+            findingsIncomplete = false
             loadFindings(offset: 0)
         }
         switch section {
         case .apps:
             apps = []
             destinations = []
+            // The apps' reply asks for the first destinations page only once
+            // the list is empty; a late page of the old one must not fill it.
+            destinationsGate.restart()
             loadApps(offset: 0)
         case .unresolved:
             unresolved = []
@@ -1136,6 +1212,7 @@ final class InsightsViewModel: ObservableObject {
             loadProposals(offset: 0)
         case .findings:
             findings = []
+            findingsIncomplete = false
             loadFindings(offset: 0)
         }
     }
@@ -1163,6 +1240,7 @@ final class InsightsViewModel: ObservableObject {
         hasMoreUnresolved = false
         hasMoreProposals = false
         hasMoreFindings = false
+        findingsIncomplete = InsightsDemoData.findingsIncomplete
         hasMoreReachingApps = false
         apps = InsightsDemoData.apps
         unresolved = InsightsDemoData.unresolved
@@ -1221,7 +1299,7 @@ final class InsightsViewModel: ObservableObject {
             return
         }
         guard let helper = state?.helper,
-              let request = query(.apps, offset: offset, destinationKey: key,
+              let request = query(.apps, list: .reachingApps, offset: offset, destinationKey: key,
                                   excludesLookups: excludesLookups) else { return }
         isLoading = true
         let generation = reachingGeneration
@@ -1240,48 +1318,83 @@ final class InsightsViewModel: ObservableObject {
                 return
             }
             self.source = report.source
-            self.reachingApps = offset == 0 ? report.apps : self.reachingApps + report.apps
+            self.pin(.reachingApps, from: report, for: request)
+            self.reachingApps = offset == 0 ? report.apps : Self.appending(report.apps, to: self.reachingApps)
             self.hasMoreReachingApps = report.hasMore
         }
     }
 
+    /// One per list, so a page that comes back after its list was reloaded
+    /// is dropped instead of added under the new first page (#577).
+    private var appsGate = InsightsReplyGate()
+    private var destinationsGate = InsightsReplyGate()
+    private var unresolvedGate = InsightsReplyGate()
+    private var findingsGate = InsightsReplyGate()
+    private var proposalsGate = InsightsReplyGate()
+    /// Counts the suggestions the helper sent, not the ones kept on screen,
+    /// so the next page starts right after the last row it sent (#743).
+    private(set) var proposalsCursor = InsightsPageCursor()
+    /// The offset of the Suggestions page still waiting for its answer.
+    private var proposalsPageInFlight: Int?
+
     func loadMoreApps() { loadApps(offset: apps.count) }
     func loadMoreDestinations() { loadDestinations(offset: destinations.count) }
     func loadMoreUnresolved() { loadUnresolved(offset: unresolved.count) }
-    func loadMoreProposals() { loadProposals(offset: proposals.count) }
+    func loadMoreProposals() { loadProposals(offset: proposalsCursor.nextOffset) }
     func loadMoreFindings() { loadFindings(offset: findings.count) }
 
-    /// Whether the next page would be refused. The view asks so it can say so
-    /// rather than offering a button that returns nothing (#136).
-    var atPageLimit: Bool {
-        let loaded = [apps.count, destinations.count, unresolved.count, proposals.count, findings.count,
-                      reachingApps.count]
-        return loaded.contains { $0 > Self.pageSize * Self.maximumPages }
+    /// Whether the next page of one list would be refused. The view asks so it
+    /// can say so rather than offering a button that returns nothing (#136).
+    /// Each list is judged by its own length, never by another list's (#575).
+    func isAtPageLimit(loaded: Int) -> Bool {
+        InsightsPaging.isAtLimit(loaded: loaded)
     }
 
-    private func query(_ kind: InsightsQueryKind, offset: Int, appIdentity: String? = nil,
+    /// The lists that load page by page.
+    private enum PagedList: Hashable {
+        case apps, destinations, unresolved, proposals, findings, reachingApps
+    }
+
+    private var pageWindows = InsightsPageWindows<PagedList>()
+
+    /// A first page starts a new window for its list; the pages after it
+    /// reuse that one. `list` is nil for a one-off query such as the overview.
+    private func query(_ kind: InsightsQueryKind, list: PagedList?, offset: Int, appIdentity: String? = nil,
                        destinationKey: String? = nil, excludesLookups: Bool? = nil) -> InsightsQuery? {
-        guard offset <= Self.pageSize * Self.maximumPages else { return nil }
-        let now = Date()
+        guard InsightsPaging.allowsPage(at: offset) else { return nil }
+        let window = pageWindows.window(for: list, offset: offset, range: range.seconds)
         return InsightsQuery(kind: kind,
                              appIdentity: appIdentity,
                              destinationKey: destinationKey,
                              excludesLookups: excludesLookups,
-                             since: now.addingTimeInterval(-range.seconds),
-                             until: now,
+                             since: window.since,
+                             until: window.until,
                              limit: Self.pageSize,
-                             offset: offset)
+                             offset: offset,
+                             recordedThrough: window.recordedThrough,
+                             namesRecordedThrough: window.namesRecordedThrough)
+    }
+
+    private func pin(_ list: PagedList, from report: InsightsReport, for request: InsightsQuery) {
+        pageWindows.pin(list, from: report, for: request)
+    }
+
+    private static func appending<Row: Identifiable>(_ page: [Row], to rows: [Row]) -> [Row] {
+        InsightsPageWindows<PagedList>.appending(page, to: rows)
     }
 
     private func loadApps(offset: Int) {
-        guard let helper = state?.helper, let request = query(.apps, offset: offset) else { return }
+        if offset == 0 { appsGate.restart() }
+        guard let helper = state?.helper, let request = query(.apps, list: .apps, offset: offset) else { return }
         isLoading = true
+        let ticket = appsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.appsGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
-            self.apps = offset == 0 ? report.apps : self.apps + report.apps
+            self.pin(.apps, from: report, for: request)
+            self.apps = offset == 0 ? report.apps : Self.appending(report.apps, to: self.apps)
             self.hasMoreApps = report.hasMore
             // App-first: land on something rather than an empty right pane.
             if self.selectedApp == nil, let first = self.apps.first {
@@ -1294,29 +1407,37 @@ final class InsightsViewModel: ObservableObject {
     }
 
     private func loadDestinations(offset: Int) {
+        if offset == 0 { destinationsGate.restart() }
         guard let helper = state?.helper,
               let app = selectedApp,
-              let request = query(.destinations, offset: offset, appIdentity: app.appIdentity) else { return }
+              let request = query(.destinations, list: .destinations, offset: offset,
+                                  appIdentity: app.appIdentity) else { return }
         isLoading = true
+        let ticket = destinationsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.destinationsGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
-            self.destinations = offset == 0 ? report.destinations : self.destinations + report.destinations
+            self.pin(.destinations, from: report, for: request)
+            self.destinations = offset == 0
+                ? report.destinations : Self.appending(report.destinations, to: self.destinations)
             self.hasMoreDestinations = report.hasMore
         }
     }
 
     private func loadUnresolved(offset: Int) {
-        guard let helper = state?.helper, let request = query(.unresolved, offset: offset) else { return }
+        if offset == 0 { unresolvedGate.restart() }
+        guard let helper = state?.helper, let request = query(.unresolved, list: .unresolved, offset: offset) else { return }
         isLoading = true
+        let ticket = unresolvedGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.unresolvedGate.accepts(ticket) else { return }
             self.isLoading = false
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
-            self.unresolved = offset == 0 ? report.unresolved : self.unresolved + report.unresolved
+            self.pin(.unresolved, from: report, for: request)
+            self.unresolved = offset == 0 ? report.unresolved : Self.appending(report.unresolved, to: self.unresolved)
             self.hasMoreUnresolved = report.hasMore
             // Like the Apps tab: land on a row rather than an empty pane, and
             // keep the one the reader picked when it is still in the list.
@@ -1338,16 +1459,23 @@ final class InsightsViewModel: ObservableObject {
     private var findingsPageInFlight: Int?
 
     private func loadFindings(offset: Int) {
+        if offset == 0 {
+            findingsGate.restart()
+            // The old list's page will be dropped, so it no longer holds the button back.
+            findingsPageInFlight = nil
+        }
         if offset > 0 && findingsPageInFlight == offset { return }
-        guard let helper = state?.helper, let request = query(.findings, offset: offset) else { return }
+        guard let helper = state?.helper, let request = query(.findings, list: .findings, offset: offset) else { return }
         isLoading = true
         findingsPageInFlight = offset
+        let ticket = findingsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.findingsGate.accepts(ticket) else { return }
             self.isLoading = false
             if self.findingsPageInFlight == offset { self.findingsPageInFlight = nil }
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
+            self.pin(.findings, from: report, for: request)
             // A helper from before #231 ignored the offset and sent the first
             // page again; never list the same finding twice.
             let known = offset == 0 ? [] : Set(self.findings.map(\.id))
@@ -1356,28 +1484,51 @@ final class InsightsViewModel: ObservableObject {
             // A page that brought nothing new cannot be followed by one that
             // does, so the button goes instead of staying and doing nothing.
             self.hasMoreFindings = report.hasMore && (offset == 0 || !fresh.isEmpty)
+            self.findingsIncomplete = report.incomplete
         }
     }
 
     private func loadProposals(offset: Int) {
-        guard let helper = state?.helper, let request = query(.proposals, offset: offset) else { return }
+        if offset == 0 {
+            proposalsGate.restart()
+            proposalsCursor = InsightsPageCursor()
+            proposalsPageInFlight = nil
+        }
+        // A second click while a page loads would bring the same page back,
+        // add nothing, and read on to a page nobody asked for (#231, #743).
+        if offset > 0 && proposalsPageInFlight != nil { return }
+        guard let helper = state?.helper, let request = query(.proposals, list: .proposals, offset: offset) else { return }
         isLoading = true
+        proposalsPageInFlight = offset
+        let ticket = proposalsGate.ticket
         helper.insightsReport(request) { [weak self] report, error in
-            guard let self else { return }
+            guard let self, self.proposalsGate.accepts(ticket) else { return }
             self.isLoading = false
+            if self.proposalsPageInFlight == offset { self.proposalsPageInFlight = nil }
             guard let report else { self.errorMessage = error; return }
             self.source = report.source
             // Do not keep proposing something the user already decided. The
             // helper remains the authority at acceptance time, but filtering
             // here keeps the screen honest while preserving the bounded query.
             let novel = report.proposals.filter { !self.isCoveredByExistingRule($0) }
-            self.proposals = offset == 0 ? novel : self.proposals + novel
+            self.pin(.proposals, from: report, for: request)
+            let before = offset == 0 ? 0 : self.proposals.count
+            self.proposals = offset == 0 ? novel : Self.appending(novel, to: self.proposals)
+            // The helper drops pairs no rule could match, so the next page
+            // starts past every pair it read, not every suggestion it sent (#777).
+            self.proposalsCursor.record(received: report.pageAdvance, at: offset)
             self.hasMoreProposals = report.hasMore
+            // A page that added nothing (all covered by rules) must not stall
+            // paging: read on until something shows or the helper runs out.
+            if self.proposalsCursor.continuesAfterEmptyPage(added: self.proposals.count - before,
+                                                            hasMore: report.hasMore) {
+                self.loadProposals(offset: self.proposalsCursor.nextOffset)
+            }
         }
     }
 
     private func loadOverview() {
-        guard let helper = state?.helper, let request = query(.overview, offset: 0) else { return }
+        guard let helper = state?.helper, let request = query(.overview, list: nil, offset: 0) else { return }
         // The switch's state comes from this report: when the helper can't
         // read the setting the report fails with the reason, and the switch
         // shows that it doesn't know instead of showing on (#267).

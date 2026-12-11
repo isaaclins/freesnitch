@@ -176,6 +176,7 @@ final class DNSProxy: @unchecked Sendable {
     /// anymore. `listeners` and `storedPort` are only touched under it.
     private let lifecycleLock = NSLock()
     private var listeners: [NWListener] = []
+    private let listenerShutdown = DispatchGroup()
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.dns", qos: .userInitiated)
     private let upstreamQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.up")
     /// Backstop timers only. Kept off `queue` so a pending ask can never wait
@@ -287,9 +288,108 @@ final class DNSProxy: @unchecked Sendable {
     func applyPolicy(mode newMode: AppMode, rules newRules: [Rule]) {
         updatePolicy { $0.replacing(mode: newMode, rules: newRules) }
     }
+    /// The name the system DNS watchdog asks for (#160). `.invalid` is
+    /// reserved and never resolves anywhere, and the proxy answers it itself.
+    static let probeName = "freesnitch-probe.invalid"
+
+    /// Set while this Mac's network DNS points at the proxy (#160): the plain
+    /// DNS servers the proxy may ask when DoH cannot answer. nil otherwise.
+    /// Every app's lookups then arrive here through the system resolver, with
+    /// no process attached, so the default mode is not applied to them: a
+    /// Silent Deny would refuse every name and Alert would ask about each one.
+    /// Rules that name a host and the blocklists still apply, and the network
+    /// extension applies the default mode per app.
+    /// The port plain DNS fallback asks on. Only the harness changes it, so
+    /// it can answer with a fake server instead of a real one on port 53.
+    var plainDNSPort: UInt16 = 53
+    private let systemLock = NSLock()
+    private var storedSystemFallback: [String]?
+    var systemFallback: [String]? {
+        get { systemLock.lock(); defer { systemLock.unlock() }; return storedSystemFallback }
+        set { systemLock.lock(); storedSystemFallback = newValue; systemLock.unlock() }
+    }
+
+    /// Lookups sent to plain DNS because DoH could not answer them (#806),
+    /// so the DNS tab can say when names went out unencrypted. The DoH
+    /// server's own name is not counted: it always goes to plain DNS and
+    /// says nothing about whether DoH works.
+    let plainFallbacks = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
+
+    /// Says whether the Mac's DNS points at the proxy without the switch
+    /// (#819), as the servers to fall back to, nil when it does not. The
+    /// switch's own `systemFallback` wins while it is set.
+    var handPointed: (() -> [String]?)?
+    /// How long a read of the Mac's DNS settings is used before the next
+    /// lookup reads them again. Only the harness shortens it.
+    var handPointedRefresh: TimeInterval = 5
+    /// How long lookups wait for one read, all of them together. A read
+    /// takes well under a millisecond; this only bounds a network settings
+    /// store that hangs. The lookups that arrive while a read is in flight
+    /// share one deadline, so a hanging read delays the proxy by this much
+    /// once, and later lookups use the last known value until it returns.
+    static let handPointedReadWait: TimeInterval = 0.25
+    /// The clock the refresh interval is measured on. Only the harness
+    /// changes it.
+    var now: () -> Date = Date.init
+    private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .userInitiated)
+    private var handPointedValue: [String]?
+    private var handPointedReadAt: Date?
+    private var handPointedRead: (group: DispatchGroup, deadline: DispatchTime)?
+
+    /// Where this lookup stands: the servers it may fall back to while the
+    /// Mac's DNS points at the proxy, nil when it does not, and whether the
+    /// switch pointed it. Only the switch, whose DNS tab says when lookups
+    /// went out unencrypted (#806), sends a lookup DoH could not answer to
+    /// plain DNS; pointed by hand, only the DoH server's own name goes there.
+    func currentFallback() -> (servers: [String], bySwitch: Bool)? {
+        systemLock.lock()
+        if let stored = storedSystemFallback { systemLock.unlock(); return (stored, true) }
+        let stale = handPointedReadAt.map { now().timeIntervalSince($0) >= handPointedRefresh } ?? true
+        let read = stale ? startHandPointedReadLocked() : nil
+        systemLock.unlock()
+        // A stale value would judge the first lookup after the user changed
+        // their DNS by the old setting, so the lookup waits for the read.
+        if let read { _ = read.group.wait(timeout: read.deadline) }
+        systemLock.lock(); defer { systemLock.unlock() }
+        return handPointedValue.map { ($0, false) }
+    }
+
+    /// Starts a read unless one is in flight; the one in flight.
+    private func startHandPointedReadLocked() -> (group: DispatchGroup, deadline: DispatchTime)? {
+        if let running = handPointedRead { return running }
+        guard let handPointed else { return nil }
+        let group = DispatchGroup()
+        group.enter()
+        let read = (group: group, deadline: DispatchTime.now() + Self.handPointedReadWait)
+        handPointedRead = read
+        handPointedQueue.async { [weak self] in
+            let value = handPointed()
+            if let self {
+                self.systemLock.lock()
+                if value != self.handPointedValue {
+                    PSLog.info(PSLog.dns, value == nil
+                        ? "the Mac's DNS no longer points at the proxy"
+                        : "the Mac's DNS points at the proxy without the switch; lookups are filtered as with the switch on")
+                }
+                self.handPointedValue = value
+                self.handPointedReadAt = self.now()
+                self.handPointedRead = nil
+                self.systemLock.unlock()
+            }
+            group.leave()
+        }
+        return read
+    }
+
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
+    /// Told on the proxy's queue when a listener starts accepting (failure
+    /// nil) or fails (the reason), with its transport ("udp" or "tcp") and
+    /// address. Set it before `start`. The DoH harness waits on it instead of
+    /// probing the port, since a probe that binds the port can take it from
+    /// the listener that is still starting (#716).
+    var onListenerState: ((_ transport: String, _ address: String, _ failure: String?) -> Void)?
 
     private let stats = DNSStats()
 
@@ -330,6 +430,10 @@ final class DNSProxy: @unchecked Sendable {
         }
     }
 
+    deinit {
+        cancelListeners()
+    }
+
     func start(port: UInt16 = 53) throws {
         lifecycleLock.lock(); defer { lifecycleLock.unlock() }
         if running { return }   // already listening; avoid re-binding port 53
@@ -337,11 +441,14 @@ final class DNSProxy: @unchecked Sendable {
         guard let p = NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "DNSProxy", code: 1, userInfo: [NSLocalizedDescriptionKey: "bad port"])
         }
-        // A failed 127.0.0.1 listener clears `running` while the other
-        // listeners from the last start may still hold their ports. Cancel
-        // them so this start binds cleanly instead of leaking them.
-        listeners.forEach { $0.cancel() }
-        listeners = []
+        // A failed IPv4 listener can leave its siblings serving. Cancellation
+        // is asynchronous, so wait for the old sockets before rebinding. This
+        // also covers a start immediately after stop.
+        cancelListeners()
+        guard listenerShutdown.wait(timeout: .now() + 2) == .success else {
+            throw NSError(domain: "DNSProxy", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Previous DNS listeners did not stop in time. Try again."])
+        }
         // Running from before the first listener starts: a bind can fail on
         // `queue` before this function returns, and that failure must stick.
         let gen = beginGeneration(running: true)
@@ -378,9 +485,13 @@ final class DNSProxy: @unchecked Sendable {
 
     func stop() {
         lifecycleLock.lock(); defer { lifecycleLock.unlock() }
+        cancelListeners()
+        _ = beginGeneration(running: false)
+    }
+
+    private func cancelListeners() {
         listeners.forEach { $0.cancel() }
         listeners = []
-        _ = beginGeneration(running: false)
     }
 
     /// One UDP and one TCP listener on `host`:`port`. Nothing is started
@@ -391,10 +502,23 @@ final class DNSProxy: @unchecked Sendable {
         let failed: (DNSListenerFailure) -> Void = { [weak self] failure in
             self?.listenerFailed(failure, primary: primary, generation: generation)
         }
+        let observed: (String) -> (NWListener.State) -> Void = { [weak self, listenerShutdown] proto in
+            listenerShutdown.enter()
+            let handle = Self.listenerStateHandler(proto, host: host, onFailure: failed)
+            return { state in
+                handle(state)
+                switch state {
+                case .ready: self?.onListenerState?(proto, "\(host)", nil)
+                case .failed(let err): self?.onListenerState?(proto, "\(host)", Self.failureReason(err))
+                case .cancelled: listenerShutdown.leave()
+                default: break
+                }
+            }
+        }
         udp.newConnectionHandler = { [weak self] conn in self?.handleUDP(conn) }
-        udp.stateUpdateHandler = Self.listenerStateHandler("udp", host: host, onFailure: failed)
+        udp.stateUpdateHandler = observed("udp")
         tcp.newConnectionHandler = { [weak self] conn in self?.handleTCP(conn) }
-        tcp.stateUpdateHandler = Self.listenerStateHandler("tcp", host: host, onFailure: failed)
+        tcp.stateUpdateHandler = observed("tcp")
         udp.start(queue: queue)
         tcp.start(queue: queue)
         return [udp, tcp]
@@ -486,16 +610,24 @@ final class DNSProxy: @unchecked Sendable {
 
     // MARK: - DNS processing
     private func process(payload: Data, isTCP: Bool, reply: @escaping (Data?) -> Void) {
+        let question = DNSWire.firstQuestion(payload)
+        // The watchdog's own question is answered here and not counted, or
+        // the DNS tab would see lookups arriving that no app made (#437).
+        if let question, question.name.lowercased() == Self.probeName {
+            reply(DNSWire.nxResponse(for: payload)); return
+        }
         stats.incrQueries()
-        guard let q = DNSWire.firstQuestion(payload) else {
+        guard let q = question else {
             reply(nil); return
         }
         let domain = q.name.lowercased()
+        let fallback = currentFallback()
         // One snapshot decides this query from here on, including the resolver
         // it is eventually forwarded to. A policy change that lands mid query
         // applies to the next query, never to half of this one.
         let policy = policySnapshot()
-        let action = policy.verdict(forName: domain, matcher: matcher)
+        let judged = fallback == nil ? policy : policy.replacingMode(.silentAllow)
+        let action = judged.verdict(forName: domain, matcher: matcher)
 
         if action == .deny {
             stats.incrBlocked()
@@ -522,7 +654,7 @@ final class DNSProxy: @unchecked Sendable {
                     if let resp = DNSWire.nxResponse(for: payload) { reply(resp) } else { reply(nil) }
                     return
                 }
-                self.forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply)
+                self.forward(payload: payload, domain: domain, policy: policy, fallback: fallback, reply: reply)
             }
             let isAnswered: () -> Bool = {
                 answerLock.lock(); defer { answerLock.unlock() }
@@ -544,16 +676,105 @@ final class DNSProxy: @unchecked Sendable {
             return
         }
 
-        forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply)
+        forward(payload: payload, domain: domain, policy: policy, fallback: fallback, reply: reply)
     }
 
-    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, reply: @escaping (Data?) -> Void) {
+    /// Sends an allowed lookup on. While the Mac's DNS points at the proxy,
+    /// the DoH server's own name goes to plain DNS (looking it up over DoH
+    /// would need that same answer first, #819). With the switch on, so does
+    /// any lookup DoH cannot answer: a hotel or café network that blocks DoH
+    /// until you sign in must still be able to show its sign-in page (#160),
+    /// and the DNS tab says when that happened (#806). Pointed by hand, those
+    /// lookups stay on DoH, as they always did, since nothing would say they
+    /// went out unencrypted.
+    private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: (servers: [String], bySwitch: Bool)?,
+                         reply: @escaping (Data?) -> Void) {
+        guard let fallback, !fallback.servers.isEmpty else {
+            forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
+        }
+        let servers = fallback.servers
+        if Self.isUpstreamHost(domain, dohURL: policy.dohURL) {
+            forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply); return
+        }
+        guard fallback.bySwitch else {
+            forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
+        }
+        forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply) { [weak self] in
+            self?.plainFallbacks.record()
+            self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply)
+        }
+    }
+
+    static func isUpstreamHost(_ domain: String, dohURL: String) -> Bool {
+        guard let host = URL(string: dohURL)?.host?.lowercased() else { return false }
+        return domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host
+    }
+
+    /// Hands an answer to the client unless it leads to a refused name.
+    private func deliver(_ answer: Data, payload: Data, domain: String, policy: DNSPolicy,
+                         reply: @escaping (Data?) -> Void) {
+        // The name was allowed, but the answer may lead to a name that is
+        // not, by a CNAME (#283) or an HTTPS or SVCB target (#549). The same
+        // policy snapshot judges it.
+        if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
+            stats.incrBlocked()
+            onBlock?(domain, "via \(target)")
+            reply(DNSWire.nxResponse(for: payload))
+            return
+        }
+        stats.incrAllowed()
+        if let ips = DNSWire.extractAnswers(answer) {
+            onResolve?(domain, ips)
+        }
+        reply(answer)
+    }
+
+    /// Plain DNS over UDP to each server in turn until one gives a reply to
+    /// the same question. SERVFAIL when none does.
+    private func forwardPlain(payload: Data, domain: String, policy: DNSPolicy, servers: [String],
+                              reply: @escaping (Data?) -> Void) {
+        guard let server = servers.first else {
+            stats.incrAllowed()
+            PSLog.error(PSLog.dns, "plain dns fallback failed: no server answered")
+            reply(DNSWire.servFailResponse(for: payload)); return
+        }
+        let rest = Array(servers.dropFirst())
+        let conn = NWConnection(host: NWEndpoint.Host(server),
+                                port: NWEndpoint.Port(rawValue: plainDNSPort) ?? 53, using: .udp)
+        let lock = NSLock()
+        var settled = false
+        let settle: (Data?) -> Void = { [weak self] answer in
+            lock.lock()
+            if settled { lock.unlock(); return }
+            settled = true
+            lock.unlock()
+            conn.cancel()
+            guard let self else { reply(nil); return }
+            if let answer, let valid = DNSWire.validatedResponse(answer, for: payload) {
+                self.deliver(valid, payload: payload, domain: domain, policy: policy, reply: reply)
+            } else {
+                self.forwardPlain(payload: payload, domain: domain, policy: policy, servers: rest, reply: reply)
+            }
+        }
+        conn.stateUpdateHandler = { state in
+            if case .failed = state { settle(nil) }
+        }
+        conn.start(queue: upstreamQueue)
+        conn.send(content: payload, completion: .contentProcessed { error in
+            if error != nil { settle(nil) }
+        })
+        conn.receiveMessage { data, _, _, _ in settle(data) }
+        upstreamQueue.asyncAfter(deadline: .now() + 2) { settle(nil) }
+    }
+
+    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, reply: @escaping (Data?) -> Void,
+                            onFailure: (() -> Void)? = nil) {
         guard let url = URL(string: policy.dohURL) else {
+            if let onFailure { onFailure(); return }
             stats.incrAllowed()
             PSLog.error(PSLog.dns, "doh upstream failed: the resolver address does not parse")
             reply(DNSWire.servFailResponse(for: payload)); return
         }
-        let matcher = self.matcher
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = "POST"
         req.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
@@ -565,20 +786,10 @@ final class DNSProxy: @unchecked Sendable {
         BoundedDoH.shared.send(req) { data, response, error in
             switch Self.upstreamAnswer(data: data, response: response, error: error, query: payload) {
             case .answer(let answer):
-                // The name was allowed, but the answer may lead to a name
-                // that is not, by a CNAME (#283) or an HTTPS or SVCB target
-                // (#549). The same policy snapshot judges it.
-                if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
-                    self.stats.incrBlocked()
-                    self.onBlock?(domain, "via \(target)")
-                    reply(DNSWire.nxResponse(for: payload))
-                    return
-                }
-                self.stats.incrAllowed()
-                if let ips = DNSWire.extractAnswers(answer) {
-                    self.onResolve?(domain, ips)
-                }
-                reply(answer)
+                self.deliver(answer, payload: payload, domain: domain, policy: policy, reply: reply)
+            case .failed(let reason) where onFailure != nil:
+                PSLog.error(PSLog.dns, "doh upstream failed, asking the network's dns instead: \(reason)")
+                onFailure?()
             case .failed(let reason):
                 // The resolver could not answer. The client gets SERVFAIL,
                 // the standard "upstream failed" reply, at once instead of an
@@ -708,6 +919,46 @@ final class BoundedDoH: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         } else {
             exchange.completion(exchange.body, exchange.response ?? task.response, error)
         }
+    }
+}
+
+/// How many times something happened in the last `window` seconds, kept as
+/// one counter per `bucket` seconds so a network where every lookup falls
+/// back costs a few dozen integers, not a timestamp per lookup (#806). The clock is
+/// passed in so the harness can move time without waiting.
+final class RecentCount: @unchecked Sendable {
+    let window: TimeInterval
+    let bucket: TimeInterval
+    private let now: () -> Date
+    private let lock = NSLock()
+    /// Bucket number (seconds since 1970 divided by `bucket`) to its count.
+    private var buckets: [Int: Int] = [:]
+
+    init(window: TimeInterval = 600, bucket: TimeInterval = 10, now: @escaping () -> Date = Date.init) {
+        self.window = window
+        self.bucket = bucket
+        self.now = now
+    }
+
+    private func index(_ date: Date) -> Int { Int((date.timeIntervalSince1970 / bucket).rounded(.down)) }
+
+    /// The oldest bucket still inside the window. A bucket counts while any
+    /// part of it is, so an event is reported for up to one bucket (10
+    /// seconds by default) longer than `window`, never for less.
+    private func oldestKept(at date: Date) -> Int { index(date.addingTimeInterval(-window)) }
+
+    func record() {
+        let date = now()
+        lock.lock(); defer { lock.unlock() }
+        buckets[index(date), default: 0] += 1
+        let oldest = oldestKept(at: date)
+        buckets = buckets.filter { $0.key >= oldest }
+    }
+
+    func count() -> Int {
+        let oldest = oldestKept(at: now())
+        lock.lock(); defer { lock.unlock() }
+        return buckets.reduce(0) { $1.key >= oldest ? $0 + $1.value : $0 }
     }
 }
 

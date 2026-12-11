@@ -14,6 +14,8 @@
 #   - an app whose plist stays broken is retried with growing gaps, not on every flow
 #   - an Info.plist over 1 MiB, or one that is not a regular file (a FIFO), is
 #     refused without being read whole or blocking the reader (#274)
+#   - the reader is the shared BoundedFileRead (#668) and the extension's log
+#     lines for a refused read stay word for word what they were
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,6 +36,7 @@ import os.log
 
 /// Stand-in for the shared logger that remembers what was logged.
 enum PSLog {
+    static let app = OSLog.disabled
     static let netext = OSLog.disabled
     nonisolated(unsafe) static var errors: [String] = []
     nonisolated(unsafe) static var infos: [String] = []
@@ -220,6 +223,21 @@ do {
     }
     expect(metadata.bundleIdentifier == "com.example.normal", "an Info.plist well under the limit is still read")
 
+    // #668: the read is the shared one, and the extension's lines are unchanged.
+    expect(reason == "Info.plist is larger than 1024 KB and was not read", "the oversized line is word for word (\(reason))")
+    expect(fifoReason == "Info.plist is not a regular file", "the FIFO line is word for word (\(fifoReason))")
+    let missing = makeApp("Missing")
+    guard case .failed(let missingReason) = BundleIdentifierCache.readBundleMetadata(atAppPath: appPath(missing)) else {
+        expect(false, "a missing Info.plist is a failed read"); exit(1)
+    }
+    expect(missingReason == "reading Info.plist failed (No such file or directory)",
+           "the failed-open line is word for word (\(missingReason))")
+    if case .failure(.tooLarge(let shared)) = BoundedFileRead.read(atPath: big.plist.path, limit: limit) {
+        expect(shared == limit, "the shared reader refuses the same file the extension refused")
+    } else {
+        expect(false, "the shared reader refuses the oversized file")
+    }
+
     // Through the cache: the oversized app gets no claimed id and is logged once.
     let cache = BundleIdentifierCache()
     flow(cache, big.executable)
@@ -235,7 +253,7 @@ xcrun swiftc -O \
   -sdk "$(xcrun --show-sdk-path)" \
   -target arm64-apple-macos13.0 \
   -o "$TMP/build/run" \
-  "$ROOT/Sources/Shared/AppBundleIdentity.swift" "$ROOT/Sources/Shared/CodeSigningIdentity.swift" "$ROOT/Sources/Shared/LogMessage.swift" \
+  "$ROOT/Sources/Shared/AppBundleIdentity.swift" "$ROOT/Sources/Shared/BoundedFileRead.swift" "$ROOT/Sources/Shared/CodeSigningIdentity.swift" "$ROOT/Sources/Shared/LogMessage.swift" \
   "$TMP/cache.swift" "$TMP/main.swift"
 
 "$TMP/build/run" "$TMP/apps"

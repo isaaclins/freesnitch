@@ -88,10 +88,12 @@ struct RulesManagerView: View {
                 sidebar
                     .frame(width: MainWindowMetrics.categoryPaneWidth)
                     .focused($focusedPane, equals: .categories)
+                    .accessibilityElement(children: .contain)
                     .accessibilityLabel(RulesPane.categories.accessibilityLabel)
                 Divider()
                 mainPane
                     .focused($focusedPane, equals: .table)
+                    .accessibilityElement(children: .contain)
                     .accessibilityLabel(RulesPane.table.accessibilityLabel)
                 // The inspector is only on screen while something is selected,
                 // rather than permanently spending a third of the window to say
@@ -103,6 +105,7 @@ struct RulesManagerView: View {
                         .focusable()
                         .focused($focusedPane, equals: .inspector)
                         .paneFocusRing(focusedPane == .inspector)
+                        .accessibilityElement(children: .contain)
                         .accessibilityLabel(RulesPane.inspector.accessibilityLabel)
                 }
             }
@@ -223,7 +226,7 @@ struct RulesManagerView: View {
     /// theirs (#77).
     private var sidebar: some View {
         HeaderedPane {
-            PaneHeader("Rules", count: state.rules.count)
+            PaneHeader("Rules", count: state.displayedRules.count)
         } content: {
             VStack(spacing: 0) {
                 sidebarList
@@ -236,13 +239,13 @@ struct RulesManagerView: View {
     private var sidebarList: some View {
         List(selection: sidebarSelection) {
             Section {
-                navRow(.all, label: "All Rules", icon: "list.bullet", count: state.rules.count)
-                navRow(.active, label: "Allow", icon: "checkmark.circle.fill", color: .green, count: state.rules.filter { $0.enabled && $0.action == .allow }.count)
-                navRow(.deny, label: "Deny", icon: "minus.circle.fill", color: .red, count: state.rules.filter { $0.action == .deny }.count)
+                navRow(.all, label: "All Rules", icon: "list.bullet", count: state.displayedRules.count)
+                navRow(.active, label: "Allow", icon: "checkmark.circle.fill", color: .green, count: state.displayedRules.filter { $0.enabled && $0.action == .allow }.count)
+                navRow(.deny, label: "Deny", icon: "minus.circle.fill", color: .red, count: state.displayedRules.filter { $0.action == .deny }.count)
                 navRow(.recentChanges, label: "Recent Changes", icon: "clock.fill", count: recentChangesCount)
-                navRow(.recentlyUsed, label: "Recently Used", icon: "clock.arrow.circlepath", count: state.rules.filter { $0.lastUsedAt != nil }.count)
-                navRow(.temporary, label: "Temporary", icon: "hourglass", color: .orange, count: state.rules.filter { $0.temporary }.count)
-                navRow(.unapproved, label: "Unapproved", icon: "questionmark.circle.fill", count: state.rules.filter { $0.action == .ask }.count)
+                navRow(.recentlyUsed, label: "Recently Used", icon: "clock.arrow.circlepath", count: state.displayedRules.filter { $0.lastUsedAt != nil }.count)
+                navRow(.temporary, label: "Temporary", icon: "hourglass", color: .orange, count: state.displayedRules.filter { $0.temporary }.count)
+                navRow(.unapproved, label: "Unapproved", icon: "questionmark.circle.fill", count: state.displayedRules.filter { $0.action == .ask }.count)
             }
 
             // The profile a rule belongs to is what decides whether it is in
@@ -262,7 +265,7 @@ struct RulesManagerView: View {
             if !ruleGroups.isEmpty {
                 Section("Rule Groups") {
                     ForEach(ruleGroups, id: \.self) { name in
-                        groupRow(name, count: state.rules.filter { $0.groupName == name }.count)
+                        groupRow(name, count: state.displayedRules.filter { $0.groupName == name }.count)
                     }
                 }
             }
@@ -347,6 +350,8 @@ struct RulesManagerView: View {
             enforcementCaptionText(String(localized: "Approve the FreeSnitch helper to change this."), tint: .secondary)
         } else if state.enforcementOnlyLeftover {
             enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
+        } else if EnforcementControl.showsDNSProxyLost(state) {
+            enforcementCaptionText(DNSProxyLostMessage.caption(state.dnsProxyLostListeners), tint: .orange)
         } else if state.enforcementEnabled, state.pfAnchorWaitsForRestart {
             enforcementCaptionText(EnforcementControl.restartCaption, tint: .orange)
         } else if state.enforcementEnabled {
@@ -367,7 +372,7 @@ struct RulesManagerView: View {
 
     private var enforcementTint: Color {
         if state.enforcementChangePending { return .secondary }
-        if state.enforcementOnlyLeftover { return .orange }
+        if state.enforcementOnlyLeftover || EnforcementControl.showsDNSProxyLost(state) { return .orange }
         return state.enforcementEnabled ? .accentColor : .orange
     }
 
@@ -535,20 +540,20 @@ struct RulesManagerView: View {
         var filters = [ProfileFilter(name: Profile.alwaysName,
                                      label: String(localized: "Always", comment: "The rule layer that applies in every profile"),
                                      icon: "infinity",
-                                     count: state.rules.filter { $0.profile == Profile.alwaysName }.count,
+                                     count: state.displayedRules.filter { $0.profile == Profile.alwaysName }.count,
                                      inForce: true)]
         filters.append(contentsOf: profiles.map { profile in
             ProfileFilter(name: profile.name,
                           label: profile.name,
                           icon: profile.icon,
-                          count: state.rules.filter { $0.profile == profile.name }.count,
+                          count: state.displayedRules.filter { $0.profile == profile.name }.count,
                           inForce: profile.name == activeProfileName)
         })
         return filters
     }
 
     private var ruleGroups: [String] {
-        let names = state.rules.compactMap { $0.groupName }.filter { !$0.isEmpty }
+        let names = state.displayedRules.compactMap { $0.groupName }.filter { !$0.isEmpty }
         return Array(Set(names)).sorted()
     }
 
@@ -568,11 +573,23 @@ struct RulesManagerView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(!profileClient.isAvailable)
-            .help("Use \(b.name) while \(activeProfileName) is the active profile.")
+            .help("Use “\(b.name)” while “\(activeProfileName)” is the active profile.")
+            // The checkbox's own label is hidden for the layout, so VoiceOver
+            // needs the list's name on it or it reads an unnamed checkbox.
+            .accessibilityLabel(Text(verbatim: b.name))
             Label {
                 Text(b.name).lineLimit(1)
             } icon: {
                 Image(systemName: "shield.lefthalf.filled").foregroundStyle(.red)
+            }
+            // A failed download shows where the list is, whichever download
+            // it was (#513); the line itself is on the tooltip and in Settings.
+            if activeProfileUses(b), let failure = b.failureLine {
+                Spacer(minLength: 4)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(failure)
+                    .accessibilityLabel(Text(verbatim: failure))
             }
         }
         .tag(Category.blocklist(b.id))
@@ -592,7 +609,7 @@ struct RulesManagerView: View {
         if case .blocklist(let id) = categories.first,
            let blocklist = blocklists.first(where: { $0.id == id }) {
             let inUse = activeProfileUses(blocklist)
-            Button(inUse ? "Stop Using in \(activeProfileName)" : "Use in \(activeProfileName)") {
+            Button(inUse ? "Stop Using in \(Profile.quoted(activeProfileName))" : "Use in \(Profile.quoted(activeProfileName))") {
                 setBlocklist(blocklist, usedInActiveProfile: !inUse)
             }
             .disabled(!profileClient.isAvailable)
@@ -660,8 +677,8 @@ struct RulesManagerView: View {
                 Image(systemName: "tray.and.arrow.up.fill")
             }
             .buttonStyle(.borderless)
-            .disabled(state.rules.isEmpty)
-            .help(state.rules.isEmpty ? "There are no rules to export." : "Export rules as a \(RuleExportDocument.formatIdentifier) document the CLI can import.")
+            .disabled(state.displayedRules.isEmpty)
+            .help(state.displayedRules.isEmpty ? "There are no rules to export." : "Export rules as a \(RuleExportDocument.formatIdentifier) document the CLI can import.")
             .accessibilityLabel("Export rules")
             Button(action: { openRuleEditor(for: nil) }) {
                 Image(systemName: "plus")
@@ -759,6 +776,9 @@ struct RulesManagerView: View {
                     if rule.enabled && rule.namesAppOnlyByName {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.yellow)
+                    } else if rule.isWebContent {
+                        Image(systemName: "safari")
+                            .foregroundStyle(.secondary)
                     } else if let icon = AppIcon.resolve(bundleId: rule.processBundleId,
                                                   path: rule.processPath,
                                                   name: rule.processName) {
@@ -770,7 +790,9 @@ struct RulesManagerView: View {
                 }
                 .help(rule.enabled && rule.namesAppOnlyByName
                       ? Rule.nameOnlyWarning
-                      : rule.processPath ?? rule.displayProcessName)
+                      : rule.isWebContent
+                        ? WebContentProcess.explanation
+                        : rule.processPath ?? rule.displayProcessName)
             }
             .width(min: 104)
 
@@ -819,7 +841,7 @@ struct RulesManagerView: View {
         } primaryAction: { ids in
             // Double-click (or Return) on one rule opens it for editing, the
             // way a Finder row opens its item (#433).
-            if ids.count == 1, let rule = state.rules.first(where: { ids.contains($0.id) }) {
+            if ids.count == 1, let rule = state.displayedRules.first(where: { ids.contains($0.id) }) {
                 openRuleEditor(editing: rule)
             }
         }
@@ -832,7 +854,7 @@ struct RulesManagerView: View {
     /// Every item here calls the same function the corresponding button does.
     @ViewBuilder
     private func rulesContextMenu(for ids: Set<Rule.ID>) -> some View {
-        let rules = state.rules.filter { ids.contains($0.id) }
+        let rules = state.displayedRules.filter { ids.contains($0.id) }
         if rules.isEmpty {
             Button("New Rule…") { openRuleEditor(for: nil) }
                 .disabled(!state.helperConnected)
@@ -870,7 +892,7 @@ struct RulesManagerView: View {
             Divider()
             if rules.count == 1, let rule = rules.first {
                 CopyMenuItem(title: "Copy Destination", value: rule.displayDestination)
-                CopyMenuItem(title: "Copy Process", value: rule.displayProcessName)
+                CopyMenuItem(title: "Copy Process", value: rule.processName ?? rule.displayProcessName)
                 if RowActions.canReveal(path: rule.processPath) {
                     Button("Reveal in Finder") { RowActions.revealInFinder(path: rule.processPath) }
                 }
@@ -946,7 +968,7 @@ struct RulesManagerView: View {
         // here was wrong whenever both were true at once.
         if !searchText.isEmpty { return String(localized: "No Results") }
         if !state.helperConnected { return String(localized: "Helper not running") }
-        if state.rules.isEmpty { return String(localized: "No rules yet") }
+        if state.displayedRules.isEmpty { return String(localized: "No rules yet") }
         return String(localized: "Nothing in \(categoryTitle)")
     }
 
@@ -965,7 +987,7 @@ struct RulesManagerView: View {
             // of prose used to describe (#83).
             return String(localized: "Approve FreeSnitch in Login Items, and this fills in on its own.")
         }
-        if state.rules.isEmpty {
+        if state.displayedRules.isEmpty {
             return String(localized: "Rules are created automatically when you allow or deny a connection alert.")
         }
         return String(localized: "No rules match this filter.")
@@ -987,7 +1009,7 @@ struct RulesManagerView: View {
     }
 
     private var recentCutoff: Date { Date().addingTimeInterval(-7 * 24 * 3600) }
-    private var recentChangesCount: Int { state.rules.filter { $0.createdAt >= recentCutoff }.count }
+    private var recentChangesCount: Int { state.displayedRules.filter { $0.createdAt >= recentCutoff }.count }
 
     private var selectedRules: [Rule] {
         filteredRules.filter { selectedRuleIDs.contains($0.id) }
@@ -995,7 +1017,7 @@ struct RulesManagerView: View {
 
 
     private var filteredRules: [Rule] {
-        var rules = state.rules
+        var rules = state.displayedRules
         switch selectedCategory {
         case .all:
             break
@@ -1024,6 +1046,8 @@ struct RulesManagerView: View {
         if !searchText.isEmpty {
             rules = rules.filter {
                 ($0.processName ?? "").localizedCaseInsensitiveContains(searchText) ||
+                // What the row shows, so "Web content" finds its row (#159).
+                $0.displayProcessName.localizedCaseInsensitiveContains(searchText) ||
                 ($0.remoteHost ?? "").localizedCaseInsensitiveContains(searchText)
             }
         }
@@ -1083,7 +1107,7 @@ struct RulesManagerView: View {
                 if let p = r.processPath, !p.isEmpty { infoField("Path", p) }
                 if let b = r.processBundleId, !b.isEmpty { infoField("Bundle ID", b) }
                 if let b = r.processBundleId, !b.isEmpty, r.action != .deny {
-                    infoField("Signed by", RuleSigningTeam.label(r.processTeamId))
+                    SignedByField(team: r.processTeamId, bundleId: b, processPath: r.processPath)
                 }
                 // A path rule stays with the folder the app was in when the
                 // rule was made, so say so where the path is shown (#291).
@@ -1220,16 +1244,16 @@ struct RulesManagerView: View {
     private func appliesToDetail(_ r: Rule) -> String {
         guard r.profile != Profile.alwaysName else { return String(localized: "Always", comment: "The rule layer that applies in every profile") }
         return r.appliesNow(in: activeProfileName)
-            ? String(localized: "Only in \(r.profile), which is active")
-            : String(localized: "Only in \(r.profile), which is not active")
+            ? String(localized: "Only in “\(r.profile)”, which is active")
+            : String(localized: "Only in “\(r.profile)”, which is not active")
     }
 
     private func appliesToHelp(_ r: Rule) -> String {
         if r.profile == Profile.alwaysName { return String(localized: "Applies in every profile.") }
         if r.appliesNow(in: activeProfileName) {
-            return String(localized: "\(r.profile) is the active profile, so this rule applies now.")
+            return String(localized: "\(Profile.quoted(r.profile)) is the active profile, so this rule applies now.")
         }
-        return String(localized: "Dormant until \(r.profile) is the active profile.")
+        return String(localized: "Dormant until \(Profile.quoted(r.profile)) is the active profile.")
     }
 
     private func ruleHost(_ r: Rule) -> String {
@@ -1460,7 +1484,7 @@ struct RulesManagerView: View {
         guard let plan = pendingImportPlan else {
             return String(localized: "Importing \(pendingImportRules.count) rules.")
         }
-        let profiles = Self.list(plan.replacedProfiles.map(Self.profileLabel))
+        let profiles = Self.list(plan.replacedProfiles.map { Profile.quoted(Self.profileLabel($0)) })
         var lines = [pendingImportRules.count == 1
                      ? String(localized: "Importing 1 rule replaces the rules in \(profiles).")
                      : String(localized: "Importing \(pendingImportRules.count) rules replaces the rules in \(profiles).")]
@@ -1488,13 +1512,13 @@ struct RulesManagerView: View {
         let existing = Set(profileClient.profiles.map(\.name)).union([Profile.alwaysName])
         let missing = plan.replacedProfiles.filter { !existing.contains($0) }
         if !missing.isEmpty, !profileClient.profiles.isEmpty {
-            let names = Self.list(missing)
+            let names = Self.list(missing.map(Profile.quoted))
             lines.append(missing.count == 1
                          ? String(localized: "There is no profile named \(names) on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.")
                          : String(localized: "There is no profile named \(names) on this Mac. Their rules are imported but apply nowhere until you create a profile with that name."))
         }
         if !plan.kept.isEmpty {
-            let kept = Self.list(plan.keptByProfile.map { "\(Self.profileLabel($0.profile)) (\($0.count))" })
+            let kept = Self.list(plan.keptByProfile.map { "\(Profile.quoted(Self.profileLabel($0.profile))) (\($0.count))" })
             lines.append(plan.kept.count == 1
                          ? String(localized: "The file has no rules for \(kept), so that rule stays as it is.")
                          : String(localized: "The file has no rules for \(kept), so those \(plan.kept.count) rules stay as they are."))
@@ -1513,12 +1537,13 @@ struct RulesManagerView: View {
         default:
             let leading = items.dropLast().joined(separator: ", ")
             let last = items[items.count - 1]
-            return String(localized: "\(leading) and \(last)", comment: "The end of a list of profile names, as in Home, Work and Cafe")
+            return String(localized: "\(leading) and \(last)", comment: "The end of a list of names: profiles, as in Home, Work and Cafe, or the countries a map location spans, as in Switzerland and France")
         }
     }
 
     /// A backup holds every profile's rules. `state.rules` is only the active
-    /// profile's layers, so exporting it dropped the others (#247).
+    /// profile's layers, so exporting it dropped the others (#247), and the
+    /// displayed list may be that fallback, so the export asks the helper.
     private func exportRules() {
         guard state.helperConnected else {
             showError(String(localized: "Approve the FreeSnitch helper before exporting rules."))
@@ -1532,9 +1557,9 @@ struct RulesManagerView: View {
             }
             // The helper answers an unreadable rule table with no rules. Never
             // write that as a backup while the window shows rules.
-            guard !rules.isEmpty || state.rules.isEmpty else {
+            guard !rules.isEmpty || (state.rules.isEmpty && state.displayedRules.isEmpty) else {
                 showError(String(localized: "Could not export the rules"),
-                          String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run `\(AppConstants.helperKickstartCommand)`, then retry."))
+                          String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
                 return
             }
             exportDocument = RuleJSONDocument(rules: rules)
@@ -1546,9 +1571,9 @@ struct RulesManagerView: View {
     /// line of red text on the Profiles page nobody is looking at (#135). The
     /// helper answers with a whole snapshot, so nothing is written back locally.
     private func setBlocklist(_ blocklist: BlocklistInfo, usedInActiveProfile used: Bool) {
-        profileClient.setBlocklist(blocklist.id,
-                                   enabled: used,
-                                   profileName: activeProfileName) { ok, message in
+        profileClient.setBlocklistForActiveProfile(blocklist.id,
+                                                   enabled: used,
+                                                   seenActiveProfile: activeProfileName) { ok, message in
             guard !ok else { return }
             showError(String(localized: "Could not change \(blocklist.name)"),
                       message ?? String(localized: "The helper rejected the change and did not say why."))
@@ -1641,7 +1666,7 @@ struct RulesManagerView: View {
     private var removalTitle: String {
         guard pendingRemovalIDs.count == 1,
               let id = pendingRemovalIDs.first,
-              let rule = state.rules.first(where: { $0.id == id }) else {
+              let rule = state.displayedRules.first(where: { $0.id == id }) else {
             return String(localized: "Remove selected rules?")
         }
         return String(localized: "Remove the rule for \(Self.describe(rule))?")
@@ -1671,7 +1696,7 @@ struct RulesManagerView: View {
             }
             state.helper.removeRule(id: orderedIDs[index]) { ok, message in
                 if !ok {
-                    let removed = state.rules.first { $0.id == orderedIDs[index] }
+                    let removed = state.displayedRules.first { $0.id == orderedIDs[index] }
                     let what = removed.map(Self.describe) ?? String(localized: "that connection")
                     showError(String(localized: "Could not remove the rule for \(what)"),
                               message ?? String(localized: "The helper rejected the removal and did not say why."))
@@ -1938,6 +1963,7 @@ struct RuleEditorView: View {
         guard !path.isEmpty else {
             return String(localized: "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
         }
+        if WebContentProcess.matches(processName: nil, path: path) { return WebContentProcess.explanation }
         let probe = Rule(processPath: path, direction: .any, action: action, scope: .process)
         guard probe.locationCoverage == .insideFolder else {
             return String(localized: "Covers only what is at this path. A copy at another path is not covered.")
@@ -1979,7 +2005,13 @@ struct RuleEditorView: View {
                 Spacer(minLength: 8)
                 Button("Remove") { self.app = nil }
             } else if keepsOriginalProcess, let rule = existingRule {
-                if let icon = AppIcon.resolve(bundleId: rule.processBundleId,
+                if rule.isWebContent {
+                    Image(systemName: "safari")
+                        .resizable()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .accessibilityHidden(true)
+                } else if let icon = AppIcon.resolve(bundleId: rule.processBundleId,
                                               path: rule.processPath,
                                               name: rule.processName) {
                     Image(nsImage: icon)
@@ -2152,7 +2184,17 @@ private enum RuleDate {
 /// because they are presentation concerns and the model is also compiled into
 /// the helper, the extension and the CLI.
 extension Rule {
-    var displayProcessName: String { processName ?? String(localized: "Any Process") }
+    /// A rule for Apple's shared web process, which covers web pages in
+    /// Safari, Mail and every app with a web view, not one app (#159).
+    /// Only a rule saved for the process's path: a legacy rule naming it only
+    /// by name applies to every app (#157) and is shown as that.
+    var isWebContent: Bool { WebContentProcess.matchesRule(processName: processName, path: processPath) }
+
+    var displayProcessName: String {
+        // Named for what it does, as in the alert and the Monitor (#159).
+        if isWebContent { return WebContentProcess.title }
+        return processName ?? String(localized: "Any Process")
+    }
 
     /// Rules saved before #151 could name an app only by its name, which the
     /// matcher cannot use (#157). They are shown as what they really do.

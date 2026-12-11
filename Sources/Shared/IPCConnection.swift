@@ -70,11 +70,19 @@ public final class IPCConnection: NSObject, @unchecked Sendable {
 
     /// Called from the provider to ask the app about a flow. Returns false if no
     /// app is currently connected (caller should then fail open).
+    ///
+    /// Once it returned true, exactly one of `responseHandler` (the app
+    /// answered) and `onFailure` (the call failed, so no answer will come)
+    /// runs, on an XPC queue. A link that breaks while the alert is up then
+    /// lets the caller decide the flow at once instead of at its timeout
+    /// (#643). `onFailure` may run before this returns.
     @discardableResult
-    public func promptUser(flowJSON: Data, responseHandler: @escaping (Bool, Bool) -> Void) -> Bool {
+    public func promptUser(flowJSON: Data, responseHandler: @escaping (Bool, Bool) -> Void,
+                           onFailure: @escaping () -> Void) -> Bool {
         guard let connection = connectionSnapshot() else { return false }
         guard let proxy = connection.remoteObjectProxyWithErrorHandler({ [weak self, weak connection] _ in
             self?.clearCurrentConnection(connection)
+            onFailure()
         }) as? AppCommunication else {
             return false
         }
