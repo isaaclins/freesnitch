@@ -6649,6 +6649,26 @@
         }
       }
     },
+    "FreeSnitch is turned off, but its firewall rules may still be loaded, so this Mac may still be filtering with them. Try again to clear them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch выключен, но его правила брандмауэра могут оставаться загруженными, поэтому этот Mac может по-прежнему фильтровать трафик по ним. Повторите попытку, чтобы снять их."
+          }
+        }
+      }
+    },
+    "FreeSnitch is turned off and its firewall rules are cleared, so it isn’t protecting this Mac. Try again to remove the rest." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch выключен, а его правила брандмауэра сняты, поэтому он не защищает этот Mac. Повторите попытку, чтобы удалить остальное."
+          }
+        }
+      }
+    },
     "FreeSnitch is uninstalled" : {
       "localizations" : {
         "ru" : {
@@ -15510,12 +15530,32 @@
         }
       }
     },
+    "FreeSnitch couldn’t empty its firewall rules file" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не удалось очистить файл правил брандмауэра"
+          }
+        }
+      }
+    },
     "FreeSnitch couldn’t clear its firewall rules from the packet filter." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeSnitch не удалось убрать свои правила брандмауэра из пакетного фильтра."
+          }
+        }
+      }
+    },
+    "FreeSnitch couldn’t clear its firewall rules" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не удалось снять свои правила брандмауэра"
           }
         }
       }
@@ -15530,6 +15570,16 @@
         }
       }
     },
+    "FreeSnitch couldn’t remove the freesnitch command" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не удалось удалить команду freesnitch"
+          }
+        }
+      }
+    },
     "FreeSnitch couldn’t delete its connection history." : {
       "localizations" : {
         "ru" : {
@@ -15540,12 +15590,32 @@
         }
       }
     },
+    "FreeSnitch couldn’t delete its connection history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не удалось удалить историю соединений"
+          }
+        }
+      }
+    },
     "FreeSnitch couldn’t delete its rules database." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeSnitch не удалось удалить базу данных правил."
+          }
+        }
+      }
+    },
+    "FreeSnitch couldn’t delete its rules database" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeSnitch не удалось удалить базу данных правил"
           }
         }
       }
