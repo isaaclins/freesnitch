@@ -29,11 +29,13 @@
 #      DNS, and a lookup DoH cannot answer falls back to plain DNS instead of
 #      failing. With the switch off nothing of that changes.
 #  8c. The Mac's DNS set to 127.0.0.1 by hand, without the switch (#819),
-#      is treated like the switch: in Alert mode a lookup is not asked about
-#      as "dns", the DoH server's hostname goes to plain DNS instead of back
-#      into the proxy, the blocklist still refuses, and the fallback servers
-#      are the network's own, never a loopback one. Set back, it is asked
-#      about again.
+#      also behind Tailscale: in Alert mode a lookup is not asked about as
+#      "dns", the DoH server's hostname goes to plain DNS instead of back into
+#      the proxy, other lookups stay on DoH, the blocklist and host rules
+#      still apply, and the fallback servers are never a loopback one. The
+#      first lookup after the change already sees it, the first after setting
+#      it back is asked about again, and a hanging settings read never holds
+#      a lookup up.
 #  8b. Only a lookup that went to plain DNS because DoH failed is counted as
 #      unencrypted, and the count forgets it after ten minutes (#806).
 #  10. A Wi-Fi or Ethernet service that shows up while the Mac is pointed is
@@ -424,14 +426,27 @@ struct Verify {
             checks.expect(servers == ["9.9.9.9", "192.168.1.1"],
                           "pointed by hand: the fallback is the services' own servers and the network's, no loopback: \(servers ?? [])")
             hand.resolvers = ["::1", "1.1.1.1"]
-            checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand)?.first == "9.9.9.9"
-                          && SystemDNSSwitch.handPointedFallback(settings: hand)?.contains("1.1.1.1") == true,
-                          "::1 counts too, and another resolver the Mac has is a fallback")
+            hand.setByUser("wifi", nil)
+            let v6 = SystemDNSSwitch.handPointedFallback(settings: hand)
+            checks.expect(v6?.first == "9.9.9.9" && v6?.contains("1.1.1.1") == true,
+                          "::1 counts too, and another resolver the Mac has is a fallback: \(v6 ?? [])")
+            // Tailscale takes every lookup (100.100.100.100) and passes the
+            // ones outside the tailnet to Wi-Fi's DNS server, set to the proxy.
+            hand.resolvers = ["100.100.100.100"]
+            hand.setByUser("wifi", ["127.0.0.1"])
+            let tailnet = SystemDNSSwitch.handPointedFallback(settings: hand)
+            checks.expect(tailnet == ["9.9.9.9", "192.168.1.1"],
+                          "behind Tailscale, a connected Wi-Fi set to 127.0.0.1 counts as pointed, and Tailscale's resolver is no fallback: \(tailnet ?? [])")
+            hand.setByUser("wifi", nil)
+            hand.setByUser("eth", ["127.0.0.1"])
+            checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand) == nil,
+                          "a service with no network set to 127.0.0.1 does not count")
 
             let upstream = try FakeUpstream()
             let proxy = DNSProxy()
             let port = freePort()
             proxy.plainDNSPort = upstream.port
+            proxy.handPointedRefresh = 0.2
             // The DoH server as a hostname, like the default, at an address
             // that does not answer: reaching it needs the plain fallback.
             proxy.dohURL = "https://doh.example:1/dns-query"
@@ -454,17 +469,20 @@ struct Verify {
             _ = ask("before.example", port: port)
             checks.expect(asked.value == ["before.example"], "not pointed: Alert mode asks about a lookup as before: \(asked.value)")
 
+            // The user points the Mac at the proxy. The very next lookups are
+            // judged by the new setting, with no wait for a background read.
             pointed.value = ["127.0.0.1"]
-            Thread.sleep(forTimeInterval: DNSProxy.handPointedRefresh + 0.3)
-            _ = proxy.currentFallback()
-            Thread.sleep(forTimeInterval: 0.3)
+            Thread.sleep(forTimeInterval: 0.25)
             let started = Date()
             let host = ask("doh.example", port: port)
             checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "pointed: the DoH server's hostname goes straight to plain DNS, no deadlock")
-            let site = ask("example.com", port: port)
-            checks.expect(site?.rcode == 0 && site?.answers == ["1.2.3.4"], "pointed: a lookup is answered")
             checks.expect(asked.value == ["before.example"], "pointed: Alert mode does not ask about lookups as dns: \(asked.value)")
+            let site = ask("example.com", port: port)
+            checks.expect(site?.rcode == 2 && !upstream.asked.contains("example.com"),
+                          "pointed by hand: a lookup DoH can't answer stays off plain DNS, as before")
+            checks.expect(proxy.plainFallbacks.count() == 0, "pointed by hand: nothing went out unencrypted")
+            checks.expect(asked.value == ["before.example"], "and is not asked about: \(asked.value)")
             checks.expect(ask("ads.example", port: port)?.rcode == 3, "pointed: the blocklist still refuses")
             proxy.applyPolicy(mode: .alert, rules: [Rule(remoteHost: "denied.example", action: .deny)])
             checks.expect(ask("denied.example", port: port)?.rcode == 3, "pointed: a deny rule naming the host still refuses")
@@ -474,15 +492,24 @@ struct Verify {
 
             proxy.systemFallback = ["127.0.0.1"]
             pointed.value = nil
-            checks.expect(proxy.currentFallback() == ["127.0.0.1"], "the switch's own fallback wins while it is set")
+            checks.expect(proxy.currentFallback().map { $0.bySwitch && $0.servers == ["127.0.0.1"] } == true,
+                          "the switch's own fallback wins while it is set")
             proxy.systemFallback = nil
 
-            Thread.sleep(forTimeInterval: DNSProxy.handPointedRefresh + 0.3)
-            _ = proxy.currentFallback()
-            Thread.sleep(forTimeInterval: 0.3)
-            checks.expect(proxy.currentFallback() == nil, "set back: the proxy notices within a few seconds")
+            Thread.sleep(forTimeInterval: 0.25)
             _ = ask("after.example", port: port)
-            checks.expect(asked.value.last == "after.example", "set back: Alert mode asks again: \(asked.value)")
+            checks.expect(asked.value.last == "after.example", "set back: the next lookup is asked about again: \(asked.value)")
+
+            // A settings read that hangs holds a lookup up by a quarter of a
+            // second at most, and the answer falls back to the last value.
+            let release = DispatchSemaphore(value: 0)
+            proxy.handPointed = { release.wait(); return nil }
+            Thread.sleep(forTimeInterval: 0.25)
+            let slowStart = Date()
+            _ = ask("slow.example", port: port)
+            let slow = Date().timeIntervalSince(slowStart)
+            checks.expect(slow < 1 && asked.value.last == "slow.example", "a hanging settings read does not hold a lookup up: \(slow) s")
+            release.signal()
         }
 
         print("10. services that show up while the Mac is pointed")

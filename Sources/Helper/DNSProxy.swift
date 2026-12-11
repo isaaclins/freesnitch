@@ -315,57 +315,63 @@ final class DNSProxy: @unchecked Sendable {
     let plainFallbacks = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
 
     /// Says whether the Mac's DNS points at the proxy without the switch
-    /// (#819), as the servers to fall back to, nil when it does not. Read
-    /// off the query path and at most every few seconds, so a slow network
-    /// settings read never holds up a lookup. The switch's own
-    /// `systemFallback` wins while it is set.
+    /// (#819), as the servers to fall back to, nil when it does not. The
+    /// switch's own `systemFallback` wins while it is set.
     var handPointed: (() -> [String]?)?
-    static let handPointedRefresh: TimeInterval = 5
+    /// How long a read of the Mac's DNS settings is used before the next
+    /// lookup reads them again. Only the harness shortens it.
+    var handPointedRefresh: TimeInterval = 5
+    /// How long a lookup waits for that read. A read takes well under a
+    /// millisecond; this only bounds a network settings store that hangs,
+    /// so a lookup is never held up by more than this.
+    static let handPointedReadWait: TimeInterval = 0.25
     private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .utility)
     private var handPointedValue: [String]?
     private var handPointedReadAt: Date?
-    private var handPointedReading = false
+    private var handPointedRead: DispatchGroup?
 
-    /// The servers this lookup may fall back to: set while the Mac's DNS
-    /// points at the proxy, by the switch or by hand, and nil otherwise.
-    func currentFallback() -> [String]? {
+    /// Where this lookup stands: the servers it may fall back to while the
+    /// Mac's DNS points at the proxy, nil when it does not, and whether the
+    /// switch pointed it. Only the switch, whose DNS tab says when lookups
+    /// went out unencrypted (#806), sends a lookup DoH could not answer to
+    /// plain DNS; pointed by hand, only the DoH server's own name goes there.
+    func currentFallback() -> (servers: [String], bySwitch: Bool)? {
         systemLock.lock()
-        if let stored = storedSystemFallback { systemLock.unlock(); return stored }
-        let value = handPointedValue
-        let stale = handPointedReadAt.map { Date().timeIntervalSince($0) >= Self.handPointedRefresh } ?? true
-        let read = handPointed != nil && stale && !handPointedReading
-        if read { handPointedReading = true }
+        if let stored = storedSystemFallback { systemLock.unlock(); return (stored, true) }
+        let stale = handPointedReadAt.map { Date().timeIntervalSince($0) >= handPointedRefresh } ?? true
+        let group = stale ? startHandPointedReadLocked() : nil
         systemLock.unlock()
-        if read { readHandPointed() }
-        return value
+        // A stale value would judge the first lookup after the user changed
+        // their DNS by the old setting, so the lookup waits for the read.
+        _ = group?.wait(timeout: .now() + Self.handPointedReadWait)
+        systemLock.lock(); defer { systemLock.unlock() }
+        return handPointedValue.map { ($0, false) }
     }
 
-    private func readHandPointed() {
-        guard let handPointed else { return }
+    /// Starts a read unless one is running; the group of the one in flight.
+    private func startHandPointedReadLocked() -> DispatchGroup? {
+        if let running = handPointedRead { return running }
+        guard let handPointed else { return nil }
+        let group = DispatchGroup()
+        group.enter()
+        handPointedRead = group
         handPointedQueue.async { [weak self] in
             let value = handPointed()
-            guard let self else { return }
-            self.systemLock.lock()
-            if value != self.handPointedValue {
-                PSLog.info(PSLog.dns, value == nil
-                    ? "the Mac's DNS no longer points at the proxy"
-                    : "the Mac's DNS points at the proxy without the switch; lookups are filtered as with the switch on")
+            if let self {
+                self.systemLock.lock()
+                if value != self.handPointedValue {
+                    PSLog.info(PSLog.dns, value == nil
+                        ? "the Mac's DNS no longer points at the proxy"
+                        : "the Mac's DNS points at the proxy without the switch; lookups are filtered as with the switch on")
+                }
+                self.handPointedValue = value
+                self.handPointedReadAt = Date()
+                self.handPointedRead = nil
+                self.systemLock.unlock()
             }
-            self.handPointedValue = value
-            self.handPointedReadAt = Date()
-            self.handPointedReading = false
-            self.systemLock.unlock()
+            group.leave()
         }
-    }
-
-    /// Reads the Mac's DNS settings now, so the first lookups after the
-    /// proxy starts already know whether the Mac points at it.
-    func refreshHandPointed() {
-        systemLock.lock()
-        let read = handPointed != nil && !handPointedReading
-        if read { handPointedReading = true }
-        systemLock.unlock()
-        if read { readHandPointed() }
+        return group
     }
 
     var onBlock: ((String, String?) -> Void)?
@@ -429,7 +435,6 @@ final class DNSProxy: @unchecked Sendable {
         // them so this start binds cleanly instead of leaking them.
         listeners.forEach { $0.cancel() }
         listeners = []
-        refreshHandPointed()
         // Running from before the first listener starts: a bind can fail on
         // `queue` before this function returns, and that failure must stick.
         let gen = beginGeneration(running: true)
@@ -656,20 +661,27 @@ final class DNSProxy: @unchecked Sendable {
 
     /// Sends an allowed lookup on. While the Mac's DNS points at the proxy,
     /// the DoH server's own name goes to plain DNS (looking it up over DoH
-    /// would need that same answer first), and so does any lookup DoH cannot
-    /// answer: a hotel or café network that blocks DoH until you sign in
-    /// must still be able to show its sign-in page (#160).
-    private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: [String]?,
+    /// would need that same answer first, #819). With the switch on, so does
+    /// any lookup DoH cannot answer: a hotel or café network that blocks DoH
+    /// until you sign in must still be able to show its sign-in page (#160),
+    /// and the DNS tab says when that happened (#806). Pointed by hand, those
+    /// lookups stay on DoH, as they always did, since nothing would say they
+    /// went out unencrypted.
+    private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: (servers: [String], bySwitch: Bool)?,
                          reply: @escaping (Data?) -> Void) {
-        guard let fallback, !fallback.isEmpty else {
+        guard let fallback, !fallback.servers.isEmpty else {
             forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
         }
+        let servers = fallback.servers
         if Self.isUpstreamHost(domain, dohURL: policy.dohURL) {
-            forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply); return
+            forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply); return
+        }
+        guard fallback.bySwitch else {
+            forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
         }
         forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply) { [weak self] in
             self?.plainFallbacks.record()
-            self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply)
+            self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply)
         }
     }
 
