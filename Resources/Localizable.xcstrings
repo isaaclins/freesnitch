@@ -2492,7 +2492,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%#@a@, %#@p@ (профиль «%3$@»)"
+            "value" : "%#@a@, %#@p@ (профиль %3$@)"
           },
           "substitutions" : {
             "a" : {
@@ -9144,7 +9144,7 @@
         }
       }
     },
-    "Nothing in %@ matches “%@”." : {
+    "Nothing in “%@” matches “%@”." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10163,7 +10163,7 @@
         }
       }
     },
-    "Reading %@…" : {
+    "Reading “%@”…" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10393,7 +10393,7 @@
         }
       }
     },
-    "Remove %@ from %@?" : {
+    "Remove %@ from “%@”?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10403,7 +10403,7 @@
         }
       }
     },
-    "Remove %@?" : {
+    "Remove “%@”?" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -10539,6 +10539,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить правило, которое определяет эту строку, и вернуться к состоянию без решения."
+          }
+        }
+      }
+    },
+    "Remove this blocklist?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить этот список блокировки?"
           }
         }
       }
@@ -14216,7 +14226,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать «%@» здесь"
+            "value" : "Использовать %@ здесь"
           }
         }
       }
@@ -14266,7 +14276,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать в «%@»"
+            "value" : "Использовать в %@"
           }
         }
       }
