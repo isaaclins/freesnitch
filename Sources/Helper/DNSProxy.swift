@@ -176,6 +176,7 @@ final class DNSProxy: @unchecked Sendable {
     /// anymore. `listeners` and `storedPort` are only touched under it.
     private let lifecycleLock = NSLock()
     private var listeners: [NWListener] = []
+    private let listenerShutdown = DispatchGroup()
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.dns", qos: .userInitiated)
     private let upstreamQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.up")
     /// Backstop timers only. Kept off `queue` so a pending ask can never wait
@@ -363,6 +364,10 @@ final class DNSProxy: @unchecked Sendable {
         }
     }
 
+    deinit {
+        cancelListeners()
+    }
+
     func start(port: UInt16 = 53) throws {
         lifecycleLock.lock(); defer { lifecycleLock.unlock() }
         if running { return }   // already listening; avoid re-binding port 53
@@ -370,11 +375,14 @@ final class DNSProxy: @unchecked Sendable {
         guard let p = NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "DNSProxy", code: 1, userInfo: [NSLocalizedDescriptionKey: "bad port"])
         }
-        // A failed 127.0.0.1 listener clears `running` while the other
-        // listeners from the last start may still hold their ports. Cancel
-        // them so this start binds cleanly instead of leaking them.
-        listeners.forEach { $0.cancel() }
-        listeners = []
+        // A failed IPv4 listener can leave its siblings serving. Cancellation
+        // is asynchronous, so wait for the old sockets before rebinding. This
+        // also covers a start immediately after stop.
+        cancelListeners()
+        guard listenerShutdown.wait(timeout: .now() + 2) == .success else {
+            throw NSError(domain: "DNSProxy", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Previous DNS listeners did not stop in time. Try again."])
+        }
         // Running from before the first listener starts: a bind can fail on
         // `queue` before this function returns, and that failure must stick.
         let gen = beginGeneration(running: true)
@@ -411,9 +419,13 @@ final class DNSProxy: @unchecked Sendable {
 
     func stop() {
         lifecycleLock.lock(); defer { lifecycleLock.unlock() }
+        cancelListeners()
+        _ = beginGeneration(running: false)
+    }
+
+    private func cancelListeners() {
         listeners.forEach { $0.cancel() }
         listeners = []
-        _ = beginGeneration(running: false)
     }
 
     /// One UDP and one TCP listener on `host`:`port`. Nothing is started
@@ -424,13 +436,15 @@ final class DNSProxy: @unchecked Sendable {
         let failed: (DNSListenerFailure) -> Void = { [weak self] failure in
             self?.listenerFailed(failure, primary: primary, generation: generation)
         }
-        let observed: (String) -> (NWListener.State) -> Void = { [weak self] proto in
+        let observed: (String) -> (NWListener.State) -> Void = { [weak self, listenerShutdown] proto in
+            listenerShutdown.enter()
             let handle = Self.listenerStateHandler(proto, host: host, onFailure: failed)
             return { state in
                 handle(state)
                 switch state {
                 case .ready: self?.onListenerState?(proto, "\(host)", nil)
                 case .failed(let err): self?.onListenerState?(proto, "\(host)", Self.failureReason(err))
+                case .cancelled: listenerShutdown.leave()
                 default: break
                 }
             }

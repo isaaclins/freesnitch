@@ -67,7 +67,7 @@ struct ProfilesSettingsView: View {
         }
         // Removing a list takes it away from every profile at once, so it says
         // so before it happens (#101).
-        .confirmationDialog("Remove \(pendingBlocklistRemoval?.name ?? "this blocklist")?",
+        .confirmationDialog(pendingBlocklistRemoval.map { Text("Remove \u{201C}\($0.name)\u{201D}?") } ?? Text("Remove this blocklist?"),
                             isPresented: Binding(get: { pendingBlocklistRemoval != nil },
                                                  set: { if !$0 { pendingBlocklistRemoval = nil } }),
                             titleVisibility: .visible) {
@@ -429,7 +429,7 @@ struct ProfilesSettingsView: View {
             sectionHeader("Networks") {
                 // Bordered, not borderless: these do something, and borderless
                 // text in a header reads as a link (#104).
-                Button("Use \(profile.name) here") {
+                Button("Use \(Profile.quoted(profile.name)) here") {
                     profileClient.bindCurrentNetwork(toProfile: profile.name)
                 }
                 .controlSize(.small)

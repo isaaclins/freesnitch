@@ -609,7 +609,7 @@ struct RulesManagerView: View {
         if case .blocklist(let id) = categories.first,
            let blocklist = blocklists.first(where: { $0.id == id }) {
             let inUse = activeProfileUses(blocklist)
-            Button(inUse ? "Stop Using in \(activeProfileName)" : "Use in \(activeProfileName)") {
+            Button(inUse ? "Stop Using in \(Profile.quoted(activeProfileName))" : "Use in \(Profile.quoted(activeProfileName))") {
                 setBlocklist(blocklist, usedInActiveProfile: !inUse)
             }
             .disabled(!profileClient.isAvailable)

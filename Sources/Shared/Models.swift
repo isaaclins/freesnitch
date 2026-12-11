@@ -344,7 +344,7 @@ public struct ProfileSwitchNotice: Codable, Hashable, Sendable {
 
     public var message: String {
         guard let pausedProfile, pausedRuleCount > 0 else { return String(localized: "\(activeRuleCount) rules active") }
-        return String(localized: "\(activeRuleCount) rules active, \(pausedRuleCount) \(pausedProfile) rules paused")
+        return String(localized: "\(activeRuleCount) rules active, \(pausedRuleCount) \(Profile.quoted(pausedProfile)) rules paused")
     }
 }
 

@@ -80,12 +80,55 @@ quoted_arg_keys = [
     "Importing 1 rule replaces the rules in %@.",
     "The file has no rules for %@, so that rule stays as it is.",
     "There is no profile named %@ on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.",
+    "%lld rules active, %lld %@ rules paused",
+    "Use %@ here",
+    "Use in %@",
+    "Stop Using in %@",
 ]
+def values(node):
+    """Every translated text in an entry, plural and device variations included (#786)."""
+    if isinstance(node, dict):
+        for key, child in node.items():
+            if key == "value" and isinstance(child, str):
+                yield child
+            else:
+                yield from values(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from values(child)
 for key in quoted_arg_keys:
     assert key in strings, f"missing catalog entry {key!r}"
     for lang, loc in strings[key].get("localizations", {}).items():
-        value = loc.get("stringUnit", {}).get("value", "")
-        assert "«%" not in value and "“%" not in value, f"{lang} quotes an already quoted name twice: {value!r}"
+        for value in values(loc):
+            assert "«%" not in value and "“%" not in value, f"{lang} quotes an already quoted name twice: {value!r}"
+# A name reads the same way in English and in Russian: when the Russian text
+# puts a name argument in «», the English key quotes it too (#786). The few
+# entries below quote something that is not a name in Russian only, where the
+# grammar needs it (a category title, the name of a save operation).
+russian_only_quotes = {
+    "Nothing in %@",
+    "Persisted boot policy %@ failed while the filter is off: %@ Turning the filter on saves the current rules again.",
+    "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. FreeFirewall removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.",
+    "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones.",
+}
+import re
+placeholder = re.compile(r"%(?:\d+\$)?@")
+for key, entry in strings.items():
+    if key in russian_only_quotes:
+        continue
+    ru = entry.get("localizations", {}).get("ru")
+    if not ru:
+        continue
+    # Which arguments English quotes, by position (1-based).
+    quoted_in_english = {n for n, m in enumerate(placeholder.finditer(key), 1) if key[m.start() - 1:m.start()] == "“"}
+    for value in values(ru):
+        # Which arguments Russian puts in «», by explicit position or by order.
+        n = 0
+        for m in re.finditer(r"(«?)%(?:(\d+)\$)?@", value):
+            n += 1
+            arg = int(m.group(2)) if m.group(2) else n
+            assert not m.group(1) or arg in quoted_in_english, \
+                f"Russian quotes argument {arg} that English shows bare: {key!r} -> {value!r}"
 assert "ru" in strings["Could not switch to %@. %@"].get("localizations", {}), "the menu bar switch failure has no Russian translation"
 print(f"PASS: {len(strings) - len(markdown_keys)} catalog entries carry no backticks in any language")
 PY

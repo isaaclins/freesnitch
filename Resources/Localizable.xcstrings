@@ -2492,7 +2492,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%#@a@, %#@p@ (профиль «%3$@»)"
+            "value" : "%#@a@, %#@p@ (профиль %3$@)"
           },
           "substitutions" : {
             "a" : {
@@ -9144,16 +9144,6 @@
         }
       }
     },
-    "Nothing in %@ matches “%@”." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В «%@» нет совпадений с «%@»."
-          }
-        }
-      }
-    },
     "Nothing matches this search." : {
       "localizations" : {
         "ru" : {
@@ -10163,16 +10153,6 @@
         }
       }
     },
-    "Reading %@…" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтение «%@»…"
-          }
-        }
-      }
-    },
     "Reading the effective DoH upstream timed out. Restart the helper to finish the update." : {
       "localizations" : {
         "ru" : {
@@ -10389,26 +10369,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить"
-          }
-        }
-      }
-    },
-    "Remove %@ from %@?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить %@ из «%@»?"
-          }
-        }
-      }
-    },
-    "Remove %@?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить «%@»?"
           }
         }
       }
@@ -14216,7 +14176,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать «%@» здесь"
+            "value" : "Использовать %@ здесь"
           }
         }
       }
@@ -14266,7 +14226,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать в «%@»"
+            "value" : "Использовать в %@"
           }
         }
       }
@@ -16393,6 +16353,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Команда «freesnitch», оставшаяся с прежнего названия, больше не работает. %@"
+          }
+        }
+      }
+    },
+    "Nothing in “%@” matches “%@”." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В «%@» нет совпадений с «%@»."
+          }
+        }
+      }
+    },
+    "Reading “%@”…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение «%@»…"
+          }
+        }
+      }
+    },
+    "Remove %@ from “%@”?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить %@ из «%@»?"
+          }
+        }
+      }
+    },
+    "Remove “%@”?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить «%@»?"
+          }
+        }
+      }
+    },
+    "Remove this blocklist?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить этот список блокировки?"
           }
         }
       }
