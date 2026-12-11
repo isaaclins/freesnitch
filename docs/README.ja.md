@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="../screenshot-light.png">
-    <img src="../screenshot.png" alt="FreeSnitch - macOS 向けオープンソース アプリケーション ファイアウォール" width="800">
+    <img src="../screenshot.png" alt="FreeFirewall - macOS 向けオープンソース アプリケーション ファイアウォール" width="800">
   </picture>
 </p>
 
@@ -14,7 +14,7 @@
   <a href="README.zh-Hant.md">繁體中文</a>
 </p>
 
-<h1 align="center">FreeSnitch</h1>
+<h1 align="center">FreeFirewall</h1>
 
 <p align="center">
   <b>Mac が何と通信しているかを確認し、信頼できないものをブロックします。</b><br>
@@ -23,15 +23,15 @@
 
 ## インストール
 
-署名・公証済みの `.dmg` を [Releases](https://github.com/isaaclins/freesnitch/releases/latest) からダウンロードし、FreeSnitch を `/Applications` にドラッグします。macOS 13 以降（Apple Silicon / Intel）が必要です。初回起動時に **システム設定 > 一般 > ログイン項目と機能拡張** でヘルパーを許可し、macOS に求められたらシステム拡張も許可してください。詳しくは [英語版 README](../README.md#install) を参照してください。
+署名・公証済みの `.dmg` を [Releases](https://github.com/isaaclins/freefirewall/releases/latest) からダウンロードし、FreeFirewall を `/Applications` にドラッグします。macOS 13 以降（Apple Silicon / Intel）が必要です。初回起動時に **システム設定 > 一般 > ログイン項目と機能拡張** でヘルパーを許可し、macOS に求められたらシステム拡張も許可してください。詳しくは [英語版 README](../README.md#install) を参照してください。
 
 ## なぜ作ったか
 
 Little Snitch は macOS アプリケーション ファイアウォールのゴールド スタンダードですが、1 台あたり 59 ドルかかります。LuLu は無料でプロセス単位のカーネル レベルでは優秀ですが、ルール マネージャーが簡素で、世界地図もトラフィック グラフもブロックリスト ライブラリもありません。macOS 標準のファイアウォールは受信のみブロックします - 送信トラフィックには何もしません。
 
-FreeSnitch は 4 番目の選択肢です:
+FreeFirewall は 4 番目の選択肢です:
 
-- **Little Snitch 6 と同じ UI パターン** - メニューバー、世界地図、ルール マネージャー、接続アラート
+- **充実した UI** - メニューバー、世界地図、ルール マネージャー、接続アラート
 - **MIT ライセンスのオープンソース** - コードを読み、フォークし、監査できます
 - **テレメトリーなし** - アナリティクス SDK もクラッシュ レポートも外部に送信しません
 - **ネイティブの Mac アプリとして構築** - 真の SwiftUI、移植版ではありません
@@ -40,7 +40,7 @@ FreeSnitch は 4 番目の選択肢です:
 ## 主な機能
 
 - アクティブな全接続を表示する世界地図、プロセス・ドメイン・国別のサマリー
-- Little Snitch スタイルの完全なルール マネージャー - グループ、ブロックリスト、検索
+- 完全なルール マネージャー - グループ、ブロックリスト、検索
 - Cloudflare / Quad9 / Google または任意の DoH エンドポイントへの DNS over HTTPS
 - `127.0.0.1:53` のローカル DNS プロキシ。Enforcement が有効なとき、このプロキシに送られたクエリをフィルタリング
 - 1Hosts / OISD / StevenBlack / HaGeZi によるドメイン ブロック

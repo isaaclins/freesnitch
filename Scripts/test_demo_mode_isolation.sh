@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays #388 and #389: FREESNITCH_DEMO=1 on a Mac where FreeSnitch is really
+# Replays #388 and #389: FREESNITCH_DEMO=1 on a Mac where FreeFirewall is really
 # installed, under the same bundle id. The demo must leave that install alone:
 # no reads or saves of the content filter configuration, no system extension
 # requests, no helper registration, repair or removal, no login item change and

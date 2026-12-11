@@ -19,7 +19,7 @@ import Combine
 /// removed while its extension still runs leaves that extension behind.
 ///
 /// This is a deliberate, user-confirmed teardown. It is NOT the repair path and
-/// shares no code with it. It is also the one and only place in FreeSnitch that
+/// shares no code with it. It is also the one and only place in FreeFirewall that
 /// unregisters the privileged helper: doing that silently, outside an uninstall
 /// the user asked for, is the incident in #24.
 @MainActor
@@ -65,7 +65,7 @@ final class UninstallFlowModel: ObservableObject {
     /// hasn't failed. Read by every ending after the helper step, so none of
     /// them claims the helper is gone when it isn't (#215).
     @Published private(set) var helperProblem: String?
-    /// The person's own FreeSnitch files still on disk after the uninstall
+    /// The person's own FreeFirewall files still on disk after the uninstall
     /// tried to delete them, as shown to them. Read by every ending after
     /// that step, so none of them says the data is gone when it isn't (#272).
     @Published private(set) var userDataLeft: [String] = []
@@ -304,12 +304,12 @@ struct UninstallView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Uninstall FreeSnitch").font(.headline)
-                Text("Removes FreeSnitch and everything it installed from this Mac.")
+                Text("Uninstall FreeFirewall").font(.headline)
+                Text("Removes FreeFirewall and everything it installed from this Mac.")
                     .font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button(flow.hasStarted ? "Continue Uninstalling…" : "Uninstall FreeSnitch…",
+            Button(flow.hasStarted ? "Continue Uninstalling…" : "Uninstall FreeFirewall…",
                    role: .destructive) { flow.present() }
             Spacer(minLength: 0)
         }
@@ -342,13 +342,13 @@ struct UninstallFlowSheet: View {
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .interactiveDismissDisabled(!flow.canClose)
-        .confirmationDialog("Uninstall FreeSnitch?",
+        .confirmationDialog("Uninstall FreeFirewall?",
                             isPresented: $flow.confirming,
                             titleVisibility: .visible) {
             Button("Uninstall", role: .destructive) { flow.begin() }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("FreeSnitch stops protecting this Mac right away.")
+            Text("FreeFirewall stops protecting this Mac right away.")
         }
     }
 
@@ -381,24 +381,24 @@ struct UninstallFlowSheet: View {
     private var content: some View {
         switch flow.phase {
         case .ready:
-            Text("Uninstall FreeSnitch").font(.headline)
-            Text("This turns off FreeSnitch and removes everything it installed: its network filter, its background helper and its firewall rules. Then FreeSnitch moves itself to the Trash and quits.")
+            Text("Uninstall FreeFirewall").font(.headline)
+            Text("This turns off FreeFirewall and removes everything it installed: its network filter, its background helper and its firewall rules. Then FreeFirewall moves itself to the Trash and quits.")
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 2) {
                 Toggle("Also delete my rules and profiles", isOn: $flow.removeDatabase)
                     .toggleStyle(.checkbox)
                 Text(flow.removeDatabase
                      ? "They can’t be recovered."
-                     : "They are kept, so they come back if you install FreeSnitch again. So is the record of every connection FreeSnitch has seen, unless you delete history in Insights first.")
+                     : "They are kept, so they come back if you install FreeFirewall again. So is the record of every connection FreeFirewall has seen, unless you delete history in Insights first.")
                     .font(.caption).foregroundColor(.secondary)
                     .padding(.leading, 20)
             }
         case .removingFilter, .removingHelper, .movingToTrash:
-            Text("Uninstalling FreeSnitch").font(.headline)
+            Text("Uninstalling FreeFirewall").font(.headline)
             steps
         case .doneUntilRestart:
-            headline(String(localized: "FreeSnitch is uninstalled"), icon: "checkmark.circle.fill", tint: Color(nsColor: .systemGreen))
-            Text("FreeSnitch isn’t filtering anything now, and macOS finishes removing it the next time you restart.")
+            headline(String(localized: "FreeFirewall is uninstalled"), icon: "checkmark.circle.fill", tint: Color(nsColor: .systemGreen))
+            Text("FreeFirewall isn’t filtering anything now, and macOS finishes removing it the next time you restart.")
                 .fixedSize(horizontal: false, vertical: true)
         case .leftBehind(let leftovers):
             leftBehindText(leftovers)
@@ -418,7 +418,7 @@ struct UninstallFlowSheet: View {
                     active: flow.phase == .removingHelper,
                     warning: flow.helperProblem != nil || !flow.userDataLeft.isEmpty,
                     note: flow.phase == .removingHelper ? String(localized: "Enter your password when macOS asks.") : nil)
-            stepRow(String(localized: "Moving FreeSnitch to the Trash"), done: false,
+            stepRow(String(localized: "Moving FreeFirewall to the Trash"), done: false,
                     active: flow.phase == .movingToTrash, note: nil)
         }
     }
@@ -460,19 +460,19 @@ struct UninstallFlowSheet: View {
         switch failure {
         case .filterKept(let reason):
             failureHeadline(reason == SystemExtensionManager.noAnswer
-                            ? String(localized: "macOS didn’t answer FreeSnitch’s request to remove its network filter")
-                            : String(localized: "macOS didn’t let FreeSnitch remove its network filter"))
-            Text("FreeSnitch is turned off and isn’t protecting this Mac, but nothing else was removed. Try again, or quit and reopen FreeSnitch and turn Enforcement back on to keep using it.")
+                            ? String(localized: "macOS didn’t answer FreeFirewall’s request to remove its network filter")
+                            : String(localized: "macOS didn’t let FreeFirewall remove its network filter"))
+            Text("FreeFirewall is turned off and isn’t protecting this Mac, but nothing else was removed. Try again, or quit and reopen FreeFirewall and turn Enforcement back on to keep using it.")
                 .fixedSize(horizontal: false, vertical: true)
             reasonText(reason)
         case .passwordCancelled:
             failureHeadline(String(localized: "The password prompt was cancelled"))
-            Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
+            Text("FreeFirewall is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                 .fixedSize(horizontal: false, vertical: true)
         case .cleanupFailed(let reason, let step):
             // `step` names what is left, so a failed data step no longer says
             // the firewall rules stayed, and a failed flush no longer says
-            // FreeSnitch stopped filtering (#619).
+            // FreeFirewall stopped filtering (#619).
             if let step {
                 failureHeadline(step.failureHeadline)
                 Text(step.failureBody)
@@ -482,25 +482,25 @@ struct UninstallFlowSheet: View {
                 let detail = step.commandMessage(in: reason)
                 if !detail.isEmpty { reasonText(detail) }
             } else {
-                failureHeadline(String(localized: "FreeSnitch couldn’t finish removing its firewall rules and data"))
-                Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
+                failureHeadline(String(localized: "FreeFirewall couldn’t finish removing its firewall rules and data"))
+                Text("FreeFirewall is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                     .fixedSize(horizontal: false, vertical: true)
                 reasonText(reason)
             }
         case .appKept(let reason):
-            failureHeadline(String(localized: "FreeSnitch couldn’t move itself to the Trash"))
+            failureHeadline(String(localized: "FreeFirewall couldn’t move itself to the Trash"))
             if flow.helperProblem == nil && flow.userDataLeft.isEmpty {
-                Text("Everything else is removed. Drag FreeSnitch from Applications to the Trash to finish.")
+                Text("Everything else is removed. Drag FreeFirewall from Applications to the Trash to finish.")
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 if flow.helperProblem != nil {
-                    Text("Its background helper is also still there. Open Login Items & Extensions in System Settings and turn FreeSnitch off under “Allow in the Background”.")
+                    Text("Its background helper is also still there. Open Login Items & Extensions in System Settings and turn FreeFirewall off under “Allow in the Background”.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !flow.userDataLeft.isEmpty {
                     leftoverFilesList(flow.userDataLeft)
                 }
-                Text("Then quit FreeSnitch and drag it from Applications to the Trash.")
+                Text("Then quit FreeFirewall and drag it from Applications to the Trash.")
                     .fixedSize(horizontal: false, vertical: true)
             }
             reasonText(reason)
@@ -512,23 +512,23 @@ struct UninstallFlowSheet: View {
     @ViewBuilder
     private func leftBehindText(_ leftovers: UninstallEnding.Leftovers) -> some View {
         if leftovers.helper != nil && !leftovers.userData.isEmpty {
-            failureHeadline(String(localized: "FreeSnitch couldn’t remove everything"))
+            failureHeadline(String(localized: "FreeFirewall couldn’t remove everything"))
         } else if leftovers.helper != nil {
-            failureHeadline(String(localized: "FreeSnitch couldn’t remove its background helper"))
+            failureHeadline(String(localized: "FreeFirewall couldn’t remove its background helper"))
         } else {
-            failureHeadline(String(localized: "FreeSnitch couldn’t delete some of its files"))
+            failureHeadline(String(localized: "FreeFirewall couldn’t delete some of its files"))
         }
-        Text("FreeSnitch isn’t filtering anything, and everything else you asked to remove is gone.")
+        Text("FreeFirewall isn’t filtering anything, and everything else you asked to remove is gone.")
             .fixedSize(horizontal: false, vertical: true)
         if let reason = leftovers.helper {
-            Text("To remove the background helper, open Login Items & Extensions in System Settings and turn FreeSnitch off under “Allow in the Background”.")
+            Text("To remove the background helper, open Login Items & Extensions in System Settings and turn FreeFirewall off under “Allow in the Background”.")
                 .fixedSize(horizontal: false, vertical: true)
             reasonText(reason)
         }
         if !leftovers.userData.isEmpty {
             leftoverFilesList(leftovers.userData)
         }
-        Text("Then quit FreeSnitch and delete it from the Trash.")
+        Text("Then quit FreeFirewall and delete it from the Trash.")
             .fixedSize(horizontal: false, vertical: true)
         if systemExtension.uninstallState == .pendingReboot {
             Text("macOS finishes removing the network filter the next time you restart.")
@@ -566,7 +566,7 @@ struct UninstallFlowSheet: View {
         .font(.headline)
     }
 
-    /// What macOS said, kept apart from FreeSnitch's own sentence.
+    /// What macOS said, kept apart from FreeFirewall's own sentence.
     private func reasonText(_ reason: String) -> some View {
         Text(reason)
             .font(.caption).foregroundColor(.secondary)
@@ -604,7 +604,7 @@ struct UninstallFlowSheet: View {
         case .removingFilter, .removingHelper, .movingToTrash:
             EmptyView()
         case .doneUntilRestart, .leftBehind, .failed(.appKept):
-            Button("Quit FreeSnitch") { flow.quit() }
+            Button("Quit FreeFirewall") { flow.quit() }
                 .keyboardShortcut(.defaultAction)
         case .failed:
             Button("Try Again") { flow.retry() }

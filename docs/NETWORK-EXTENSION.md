@@ -24,7 +24,7 @@ The release build requires the Developer ID profiles that grant them.
 
 Two concrete consequences we hit while building v0.2.0:
 
-- `xcodebuild` refused outright: *"FreeSnitch requires a provisioning profile
+- `xcodebuild` refused outright: *"FreeFirewall requires a provisioning profile
   with the Network Extensions and System Extension features."* There was no way
   to produce a signed release with those entitlements and no profile.
 - The 0.1.0 users in issue #5 already had an app that looked dead. Shipping a

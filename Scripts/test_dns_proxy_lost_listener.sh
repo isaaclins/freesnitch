@@ -7,7 +7,7 @@
 #
 #   1. pf loaded with the proxy stopped by a failed 127.0.0.1 listener reports
 #      the lost listeners, for a TCP-only failure as well as for all four.
-#   2. Nothing is reported when pf is unloaded (also after `freesnitch
+#   2. Nothing is reported when pf is unloaded (also after `freefirewall
 #      enforcement off` from the command line), when the proxy runs again,
 #      when the proxy was stopped on purpose (a turn-off that could not empty
 #      the anchor, #211), when pf only holds rules left over from an earlier
@@ -165,12 +165,12 @@ strings = json.load(open(sys.argv[1]))["strings"]
 keys = [
     "The DNS proxy is not fully running, so some lookups aren't filtered. Turn this off and on again to restart it.",
     "On, but the DNS proxy is not fully running. Turn this off and on again to restart it.",
-    "This Mac's DNS server is FreeSnitch, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it.",
+    "This Mac's DNS server is FreeFirewall, but the DNS proxy is not fully running, so some lookups may fail or go unfiltered. Turn enforcement off and on again in General to restart it.",
     "The DNS proxy is not fully running. Turn enforcement off and on again in General to restart it.",
     "Partly",
     "The DNS proxy is not running, so lookups aren't filtered. Turn this off and on again to restart it.",
     "On, but the DNS proxy is not running. Turn this off and on again to restart it.",
-    "This Mac's DNS server is set to this Mac, but the FreeSnitch DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network.",
+    "This Mac's DNS server is set to this Mac, but the FreeFirewall DNS proxy is not running. Unless another DNS app answers there, names cannot be looked up. Turn enforcement off and on again in General to restart it, or set the DNS server back in System Settings > Network.",
     "The DNS proxy is not running. Turn enforcement off and on again in General to restart it.",
     "Not fully running",
     "%@ on %@ failed: %@",

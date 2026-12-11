@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Name lookups keep working while FreeSnitch sets itself up (issue #422).
+# Name lookups keep working while FreeFirewall sets itself up (issue #422).
 #
 # Every app's name lookup leaves the Mac through one process, the system
 # resolver mDNSResponder. Right after setup the network extension holds the
@@ -10,7 +10,7 @@
 # Compiled from the real shared sources and the extension's signature check,
 # and run through the prepared verdict path the extension uses. The default
 # allow needs both the system path and Apple's signature; every other process
-# keeps the default mode on port 53 too, so DNS stays a channel FreeSnitch
+# keeps the default mode on port 53 too, so DNS stays a channel FreeFirewall
 # can ask about and block for apps (#30). Bonjour answers that come back
 # to the resolver as incoming multicast on 5353 get the same default (#431).
 set -euo pipefail

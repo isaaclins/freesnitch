@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates the FreeSnitch app icon (both the flat icon set and the layers
+# Regenerates the FreeFirewall app icon (both the flat icon set and the layers
 # of the Icon Composer document), favicon, and social preview from
 # Scripts/render_icon.swift, which draws the mark procedurally. There is no
 # external design tool or vector dependency: swift is the only requirement.

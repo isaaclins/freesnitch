@@ -37,7 +37,7 @@ import Foundation
 
     func startMonitoring(reply: @escaping (Bool, String?) -> Void)
     /// Turns the enforcing parts on/off: the pf anchor and the DNS proxy.
-    /// Off by default. FreeSnitch observes until the user opts in.
+    /// Off by default. FreeFirewall observes until the user opts in.
     func setEnforcementEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
     func stopMonitoring(reply: @escaping (Bool, String?) -> Void)
     func currentConnections(reply: @escaping (Data) -> Void)
@@ -111,7 +111,7 @@ import Foundation
     /// back with its specific state, not a generic failure.
     @objc optional func answerPendingAlert(request: Data, reply: @escaping (Data, String?) -> Void)
 
-    /// "Use FreeSnitch for this Mac's DNS" (#160). Saved in the helper; while
+    /// "Use FreeFirewall for this Mac's DNS" (#160). Saved in the helper; while
     /// it and enforcement are on, the Mac's network DNS points at the proxy.
     /// Optional because older helpers do not have it; the status says whether
     /// one does (`HelperStatus.systemDNS`).
@@ -134,7 +134,7 @@ public enum HelperBridge {
     public static let machServiceName = AppConstants.xpcMachServiceName
     /// What an app from before #300 is told when it sends the old import
     /// request to a newer helper. The older app shows this text as is (#344).
-    public static let legacyImportRefusal = "FreeSnitch was updated. Quit and reopen FreeSnitch, then import the rules again. Nothing was imported."
+    public static let legacyImportRefusal = "FreeFirewall was updated. Quit and reopen FreeFirewall, then import the rules again. Nothing was imported."
 
     public static func remoteInterface() -> NSXPCInterface {
         let iface = NSXPCInterface(with: HelperProtocol.self)

@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RELEASE="$ROOT/Scripts/release.sh"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-update-tap.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-update-tap.XXXXXX")"
 trap '[[ -n "${FREESNITCH_KEEP_WORK:-}" ]] || rm -rf "$WORK"' EXIT
 
 failures=0
@@ -39,20 +39,20 @@ reset_tap() {
   git init --quiet --bare "$WORK/tap.git"
   git init --quiet "$WORK/seed"
   mkdir -p "$WORK/seed/Casks"
-  cat >"$WORK/seed/Casks/freesnitch.rb" <<CASK
-cask "freesnitch" do
+  cat >"$WORK/seed/Casks/freefirewall.rb" <<CASK
+cask "freefirewall" do
   version "$1"
   sha256 "${2:-$OLD_SHA}"
 end
 CASK
-  git -C "$WORK/seed" add Casks/freesnitch.rb
+  git -C "$WORK/seed" add Casks/freefirewall.rb
   git -C "$WORK/seed" -c user.name=t -c user.email=t@t commit --quiet -m seed
   git -C "$WORK/seed" push --quiet "$WORK/tap.git" HEAD:main
   git -C "$WORK/tap.git" symbolic-ref HEAD refs/heads/main
 }
 
 tap_version() {
-  git -C "$WORK/tap.git" show main:Casks/freesnitch.rb | sed -nE 's/^  version "(.*)"$/\1/p'
+  git -C "$WORK/tap.git" show main:Casks/freefirewall.rb | sed -nE 's/^  version "(.*)"$/\1/p'
 }
 
 run_update() {
@@ -68,7 +68,7 @@ for case in "1.1.0 1.0.0" "1.1.0 1.0.9" "2.0.0 1.9.9" "1.10.0 1.9.0" "1.0.10 1.0
   if run_update "$requested"; then
     fail "--update-tap $requested succeeded while the cask was at $current"
   fi
-  grep -Fq "already points at FreeSnitch $current, which is newer than $requested" "$WORK/out" || \
+  grep -Fq "already points at FreeFirewall $current, which is newer than $requested" "$WORK/out" || \
     fail "refusing $requested over $current did not name $current: $(cat "$WORK/out")"
   [[ "$(tap_version)" == "$current" ]] || fail "the cask moved from $current to $(tap_version)"
 done
@@ -85,7 +85,7 @@ done
 reset_tap "1.1.0" "$NEW_SHA"
 before="$(git -C "$WORK/tap.git" rev-parse main)"
 run_update "1.1.0" || fail "--update-tap 1.1.0 at 1.1.0 failed: $(cat "$WORK/out")"
-grep -Fq "already points at FreeSnitch 1.1.0." "$WORK/out" || fail "same version was not reported as a no-op: $(cat "$WORK/out")"
+grep -Fq "already points at FreeFirewall 1.1.0." "$WORK/out" || fail "same version was not reported as a no-op: $(cat "$WORK/out")"
 [[ "$(git -C "$WORK/tap.git" rev-parse main)" == "$before" ]] || fail "same version pushed a commit"
 
 # A digest GitHub didn't report, or one that isn't a SHA-256, is refused and

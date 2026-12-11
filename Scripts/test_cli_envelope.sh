@@ -25,7 +25,7 @@ struct Check {
         let keys: Set<String> = ["schema", "command", "ok", "exitCode", "data", "error"]
         let unreachable = CLIError(.helperUnreachable,
                                    message: "The helper could not be reached.",
-                                   remediation: "Approve FreeSnitch in Login Items.")
+                                   remediation: "Approve FreeFirewall in Login Items.")
 
         // A success: `error` is present and null.
         let success = object(try! CLIJSON.encode(

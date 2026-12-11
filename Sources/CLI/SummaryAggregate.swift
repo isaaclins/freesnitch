@@ -35,7 +35,7 @@ struct AggregateCountry: Encodable {
 }
 
 extension AggregateSummary {
-    /// `freesnitch summary`: Top Processes, Top Domains and Top Countries
+    /// `freefirewall summary`: Top Processes, Top Domains and Top Countries
     /// from the saved connections and nettop's per-process totals.
     /// Scripts/test_cli_summary.sh checks the totals (#469).
     init(connections saved: [Connection], usage: [ProcessUsage], limit: Int) {

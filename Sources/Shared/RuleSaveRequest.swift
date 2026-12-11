@@ -35,7 +35,7 @@ enum RuleSaveRequest {
             finish(ok, message)
         })
         if !sent {
-            finish(false, String(localized: "The FreeSnitch helper is not connected."))
+            finish(false, String(localized: "The FreeFirewall helper is not connected."))
         }
     }
 

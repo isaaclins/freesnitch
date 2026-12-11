@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Moves FreeSnitch into /Applications when it was opened from somewhere
+/// Moves FreeFirewall into /Applications when it was opened from somewhere
 /// macOS won't install its helper from (#370).
 ///
 /// macOS refuses background helpers and system extensions for an app that runs
@@ -9,14 +9,14 @@ import Foundation
 /// a banner and leave the dragging to the user. This copies the bundle into
 /// /Applications, removes the Downloads original, and reopens from there.
 ///
-/// It never replaces or deletes a FreeSnitch that is already in Applications:
+/// It never replaces or deletes a FreeFirewall that is already in Applications:
 /// that copy may host the running system extension, and throwing it away is
 /// what removes the extension (see PrivilegedUninstall.trashApplicationBundle).
 enum InstallLocation {
-    static let bundleName = "FreeSnitch.app"
+    static let bundleName = "FreeFirewall.app"
 
     /// Why a firewall build in ~/Applications is asked to move (#412).
-    static let userApplicationsReason = String(localized: "macOS only turns on FreeSnitch's network filter when it runs from the main Applications folder, not the one in your home folder.")
+    static let userApplicationsReason = String(localized: "macOS only turns on FreeFirewall's network filter when it runs from the main Applications folder, not the one in your home folder.")
 
     enum Plan: Equatable {
         /// Nothing at the destination yet: copy this bundle there.
@@ -46,7 +46,7 @@ enum InstallLocation {
     }
 
     /// Copies `source` to `destination` through a hidden staging name, so a
-    /// copy that fails halfway never leaves a broken FreeSnitch.app behind,
+    /// copy that fails halfway never leaves a broken FreeFirewall.app behind,
     /// and clears the download quarantine on the copy.
     ///
     /// Clearing quarantine matters: a quarantined app that was not moved by
@@ -153,7 +153,7 @@ enum InstallLocation {
         return original.takeRetainedValue() as URL
     }
 
-    /// The one rule for "FreeSnitch is installed" (#401): the move question,
+    /// The one rule for "FreeFirewall is installed" (#401): the move question,
     /// helper registration and the banner all ask this.
     ///
     /// /Applications always counts. ~/Applications counts only for a build
@@ -178,7 +178,7 @@ enum InstallLocation {
         return url.resolvingSymlinksInPath().path.hasPrefix(userApps)
     }
 
-    /// Whether a FreeSnitch already in ~/Applications is where the move should
+    /// Whether a FreeFirewall already in ~/Applications is where the move should
     /// stop. Not when either build carries the network filter: a firewall
     /// build must land in /Applications, and an old monitor copy there is not
     /// a substitute for it (#412).
@@ -194,6 +194,102 @@ enum InstallLocation {
 
     /// Set by a copy out of ~/Applications to the path of the new copy (#418).
     static let reregisterKey = "PSReregisterHelperAfterMoveTo"
+
+    // MARK: - FreeSnitch.app becomes FreeFirewall.app (#812)
+
+    /// The app's file name before the rename. Sparkle installs an update
+    /// under the name the installed copy already has, so an update from
+    /// FreeSnitch lands in FreeSnitch.app.
+    static let legacyBundleName = "FreeSnitch.app"
+
+    /// Where the rename takes `bundle`, or nil when it is left alone: only a
+    /// copy of this app named FreeSnitch.app that is installed in an
+    /// Applications folder, never a translocated or read-only one.
+    static func legacyRenameDestination(for bundle: URL, bundleIdentifier: String?,
+                                        home: String = NSHomeDirectory()) -> URL? {
+        guard bundle.lastPathComponent == legacyBundleName,
+              bundleIdentifier == AppConstants.bundleIdGUI,
+              !bundle.pathComponents.contains("AppTranslocation"),
+              isInApplications(bundle, home: home, embedsSystemExtension: false) else { return nil }
+        return bundle.deletingLastPathComponent().appendingPathComponent(bundleName, isDirectory: true)
+    }
+
+    enum LegacyRename: Equatable {
+        case notNeeded
+        case renamed(URL)
+        /// The rename failed (another FreeFirewall.app is there, no write
+        /// access to the folder): this copy runs on under its old name.
+        case failed(String)
+    }
+
+    /// Renames the bundle in place. The network extension, which macOS tracks
+    /// by bundle id, is untouched. A helper started from this same bundle
+    /// follows the rename (BundlePresenceWatcher tracks the bundle it holds
+    /// open). Right after a Sparkle update the running helper still holds the
+    /// replaced bundle instead; the handover below registers it again from
+    /// FreeFirewall.app, and the version check restarts it from there.
+    /// RENAME_EXCL: never replaces anything already at the new name, and
+    /// nothing is copied or deleted.
+    static func renameLegacyBundle(_ bundle: URL, bundleIdentifier: String?,
+                                   home: String = NSHomeDirectory()) -> LegacyRename {
+        guard let destination = legacyRenameDestination(for: bundle, bundleIdentifier: bundleIdentifier, home: home) else {
+            return .notNeeded
+        }
+        let result = bundle.withUnsafeFileSystemRepresentation { old in
+            destination.withUnsafeFileSystemRepresentation { new in
+                renamex_np(old, new, UInt32(RENAME_EXCL))
+            }
+        }
+        guard result == 0 else { return .failed(String(cString: strerror(errno))) }
+        return .renamed(destination)
+    }
+
+    /// Called first at launch. Returns true when this copy was renamed and is
+    /// reopening from FreeFirewall.app; the caller then stops launching. The
+    /// renamed copy hands the helper and login item over to its new path
+    /// (needsRenameHandover).
+    ///
+    /// A Homebrew install is left as it is: Homebrew records the app under the
+    /// name it installed, and its upgrade and uninstall work from that record.
+    /// `brew upgrade --greedy` or `brew reinstall` puts FreeFirewall.app in
+    /// its place the Homebrew way.
+    @MainActor
+    static func renameLegacyBundleAtLaunch() -> Bool {
+        guard !isDemo, !installedWithHomebrew() else { return false }
+        let running = Bundle.main.bundleURL
+        switch renameLegacyBundle(running, bundleIdentifier: Bundle.main.bundleIdentifier) {
+        case .notNeeded:
+            return false
+        case .failed(let reason):
+            PSLog.info(PSLog.app, "FreeSnitch.app could not be renamed to FreeFirewall.app; it keeps running under its old name: \(reason)")
+            return false
+        case .renamed(let destination):
+            LSRegisterURL(destination as CFURL, true)
+            PSLog.info(PSLog.app, "Renamed FreeSnitch.app to FreeFirewall.app; reopening from there.")
+            relaunch(at: destination, arguments: Array(CommandLine.arguments.dropFirst()))
+            return true
+        }
+    }
+
+    /// Set once a FreeFirewall.app handed the helper and login item over.
+    static let renameHandoverKey = "PSHandedOverToFreeFirewallApp"
+
+    /// Whether this copy still has to hand over: the first launches from a
+    /// bundle named FreeFirewall.app, however it got there (renamed above,
+    /// dragged in from a new disk image, or put there by Homebrew), until the
+    /// helper registered again from it. The helper and the login item were
+    /// registered from FreeSnitch.app, and launchd and macOS may still run
+    /// them from that path. Registering again never unregisters (#24).
+    static func needsRenameHandover(running: URL = Bundle.main.bundleURL,
+                                    defaults: UserDefaults = .standard) -> Bool {
+        running.lastPathComponent == bundleName && !defaults.bool(forKey: renameHandoverKey)
+    }
+
+    /// Called only once the helper registered again from this copy, so a
+    /// registration that failed is tried again on the next launch.
+    static func markRenameHandoverDone(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: renameHandoverKey)
+    }
 
     /// Whether this launch is the new copy a ~/Applications copy just made,
     /// which must register the helper again even though macOS reports it
@@ -224,7 +320,7 @@ enum InstallLocation {
         embeddedExtension(bundle) == .absent
     }
 
-    /// Passed to the copy FreeSnitch reopens after clearing the flag on its
+    /// Passed to the copy FreeFirewall reopens after clearing the flag on its
     /// own Applications copy (#375). If macOS still translocates that copy,
     /// the reopened app sees this and explains instead of reopening again, so
     /// the automatic reopen happens at most once per launch.
@@ -268,9 +364,12 @@ enum InstallLocation {
     }
 
     /// Where Homebrew keeps the casks it installed, on Apple silicon and Intel.
-    static let homebrewCaskrooms = ["/opt/homebrew/Caskroom/freesnitch", "/usr/local/Caskroom/freesnitch"]
+    /// The cask was called freesnitch before the rename (#812); Homebrew moves
+    /// an install to the new name on its next `brew update`, so both count.
+    static let homebrewCaskrooms = ["/opt/homebrew/Caskroom/freefirewall", "/usr/local/Caskroom/freefirewall",
+                                    "/opt/homebrew/Caskroom/freesnitch", "/usr/local/Caskroom/freesnitch"]
 
-    /// Whether FreeSnitch was installed with `brew install --cask` (#407):
+    /// Whether FreeFirewall was installed with `brew install --cask` (#407):
     /// Homebrew then owns the copy, and reinstalling goes through it. Only the
     /// two standard Homebrew prefixes are known; anything else gets the disk
     /// image advice, which also works.
@@ -280,7 +379,7 @@ enum InstallLocation {
     }
 
     /// The command a Homebrew install reinstalls with (#407, #408).
-    static let brewReinstallCommand = "brew reinstall --cask freesnitch"
+    static let brewReinstallCommand = "brew reinstall --cask freefirewall"
 
     /// How to put a stuck installed copy back so macOS runs it from
     /// Applications again, for the way it was installed (#375, #407).
@@ -290,7 +389,7 @@ enum InstallLocation {
     static func reinstallSteps(homebrew: Bool) -> String {
         homebrew
             ? String(localized: "Reinstall it with \(brewReinstallCommand) in Terminal.")
-            : String(localized: "Move FreeSnitch from Applications to the Trash in Finder, then drag it in again from the disk image.")
+            : String(localized: "Move FreeFirewall from Applications to the Trash in Finder, then drag it in again from the disk image.")
     }
 
     /// Whether this Mac's copy came from Homebrew. Worked out once: the
@@ -306,14 +405,14 @@ enum InstallLocation {
     /// user could clear the flag, i.e. owns the copy. A copy whose flag stays
     /// belongs to another account, whose Homebrew this user can't run
     /// either, so it gets the Finder and disk image advice.
-    /// `canRunBrew`: this user can write to FreeSnitch's Caskroom folder, so
+    /// `canRunBrew`: this user can write to FreeFirewall's Caskroom folder, so
     /// the brew command will work for them; a missing flag alone doesn't
     /// prove the copy is theirs.
     static func homebrewRouteApplies(homebrew: Bool, flagCleared: Bool, canRunBrew: Bool) -> Bool {
         homebrew && flagCleared && canRunBrew
     }
 
-    /// Whether this user can write to an existing FreeSnitch Caskroom folder.
+    /// Whether this user can write to an existing FreeFirewall Caskroom folder.
     static func canRunBrewReinstall(caskrooms: [String] = homebrewCaskrooms,
                                     writable: (String) -> Bool = { access($0, W_OK) == 0 }) -> Bool {
         caskrooms.contains(where: writable)
@@ -341,7 +440,7 @@ enum InstallLocation {
     /// command; a disk image install is fixed in Finder.
     @MainActor
     static var stuckCopyTitle: String {
-        usesHomebrewRoute ? String(localized: "Reinstall FreeSnitch with Homebrew") : String(localized: "Put FreeSnitch into Applications again")
+        usesHomebrewRoute ? String(localized: "Reinstall FreeFirewall with Homebrew") : String(localized: "Put FreeFirewall into Applications again")
     }
     @MainActor
     static var stuckCopyButton: String { usesHomebrewRoute ? String(localized: "Copy Command") : String(localized: "Show in Finder") }
@@ -358,7 +457,7 @@ enum InstallLocation {
             if confirm {
                 let alert = NSAlert()
                 alert.messageText = String(localized: "Command copied")
-                alert.informativeText = String(localized: "Paste it into Terminal and press Return, then open FreeSnitch again.")
+                alert.informativeText = String(localized: "Paste it into Terminal and press Return, then open FreeFirewall again.")
                 alert.addButton(withTitle: String(localized: "OK"))
                 alert.runModal()
             }
@@ -386,7 +485,7 @@ enum InstallLocation {
         cameFromDownload(url, home: home) || isInUserApplications(url, home: home)
     }
 
-    /// With a FreeSnitch already installed, "Open It" only makes sense for a
+    /// With a FreeFirewall already installed, "Open It" only makes sense for a
     /// downloaded copy of the same or an older build. An older install, or a
     /// build from a folder (a rebuilt build keeps its build number, so it can
     /// be newer code than the installed one), gets "replace it in Finder"
@@ -406,25 +505,25 @@ enum InstallLocation {
     /// What the "already in Applications" question says when it doesn't offer
     /// Open It: which build is installed and how to replace it.
     static func replaceMessage(isOlder: Bool, sourceIsFirewall: Bool, installedIsFirewall: Bool) -> (title: String, text: String) {
-        let howTo = String(localized: "Quit FreeSnitch, then drag this copy onto it in Finder and choose Replace.")
+        let howTo = String(localized: "Quit FreeFirewall, then drag this copy onto it in Finder and choose Replace.")
         guard sourceIsFirewall != installedIsFirewall else {
-            return (isOlder ? String(localized: "An older FreeSnitch is already in Applications") : String(localized: "FreeSnitch is already in Applications"),
-                    String(localized: "FreeSnitch won't replace it for you, because that copy may be running the network filter. \(howTo)"))
+            return (isOlder ? String(localized: "An older FreeFirewall is already in Applications") : String(localized: "FreeFirewall is already in Applications"),
+                    String(localized: "FreeFirewall won't replace it for you, because that copy may be running the network filter. \(howTo)"))
         }
         if sourceIsFirewall {
-            return (String(localized: "Applications has the monitor-only FreeSnitch"),
+            return (String(localized: "Applications has the monitor-only FreeFirewall"),
                     String(localized: "The copy in Applications is the build without the network filter, so opening it would leave per-app filtering off. This copy is the firewall build. \(howTo)"))
         }
-        return (String(localized: "Applications has the firewall build of FreeSnitch"),
-                String(localized: "The copy in Applications is the build with the network filter. This copy is the monitor-only build, so replacing it turns per-app filtering off. To keep filtering, open FreeSnitch from Applications instead. To replace it anyway: \(howTo)"))
+        return (String(localized: "Applications has the firewall build of FreeFirewall"),
+                String(localized: "The copy in Applications is the build with the network filter. This copy is the monitor-only build, so replacing it turns per-app filtering off. To keep filtering, open FreeFirewall from Applications instead. To replace it anyway: \(howTo)"))
     }
 
     /// What the "already in Applications" question says when either copy's
     /// extension folder can't be read: which build is which is unknown, so it
     /// doesn't offer Open It and shows the error instead (#602).
     static func unreadableFlavourMessage(_ error: String) -> (title: String, text: String) {
-        (String(localized: "FreeSnitch can't tell which builds these are"),
-         String(localized: "\(error). FreeSnitch won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeSnitch, drag this copy onto it in Finder and choose Replace."))
+        (String(localized: "FreeFirewall can't tell which builds these are"),
+         String(localized: "\(error). FreeFirewall won't open or replace that copy for you, because it can't tell whether it has the network filter. Check the permissions of both copies, or quit FreeFirewall, drag this copy onto it in Finder and choose Replace."))
     }
 
     /// The disk image case: there is no original to tidy up there.
@@ -439,7 +538,7 @@ enum InstallLocation {
 extension InstallLocation {
     private static var isDemo: Bool { DemoMode.isOn }
 
-    /// Asks once at launch. Returns true when FreeSnitch is about to quit and
+    /// Asks once at launch. Returns true when FreeFirewall is about to quit and
     /// reopen from Applications, so the caller must start nothing else.
     @discardableResult
     static func offerMoveAtLaunch() -> Bool {
@@ -452,7 +551,7 @@ extension InstallLocation {
                 _ = moveAlert().runModal()
             case "stuck":
                 // The Homebrew advice only goes with a cleared flag, as for real.
-                explainStuckInstalledCopy(URL(fileURLWithPath: "/Applications/FreeSnitch.app"), flagCleared: isHomebrewInstall)
+                explainStuckInstalledCopy(URL(fileURLWithPath: "/Applications/FreeFirewall.app"), flagCleared: isHomebrewInstall)
             default: break
             }
             return false
@@ -491,28 +590,28 @@ extension InstallLocation {
     /// The demo never touches the real bundle; FREESNITCH_DEMO_STUCK=1 makes
     /// it act as such a copy so the banner can be reviewed.
     static let stuckInstalledCopy: URL? = isDemo
-        ? (ProcessInfo.processInfo.environment["FREESNITCH_DEMO_STUCK"] == "1" ? URL(fileURLWithPath: "/Applications/FreeSnitch.app") : nil)
+        ? (ProcessInfo.processInfo.environment["FREESNITCH_DEMO_STUCK"] == "1" ? URL(fileURLWithPath: "/Applications/FreeFirewall.app") : nil)
         : translocatedInstalledCopy(original: translocatedOriginal(of: Bundle.main.bundleURL))
 
-    /// What the helper repair says when FreeSnitch isn't running from
+    /// What the helper repair says when FreeFirewall isn't running from
     /// Applications. A stuck installed copy needs a reinstall, not a move.
     static var wrongLocationRepairAdvice: String {
         stuckInstalledCopy == nil
-            ? String(localized: "Move FreeSnitch to /Applications before registering the helper.")
-            : String(localized: "macOS runs FreeSnitch from a temporary copy. \(reinstallAdvice) Then register the helper.")
+            ? String(localized: "Move FreeFirewall to /Applications before registering the helper.")
+            : String(localized: "macOS runs FreeFirewall from a temporary copy. \(reinstallAdvice) Then register the helper.")
     }
 
     /// Says what the user has to do (in Finder, or in Terminal for a
-    /// Homebrew install), since FreeSnitch can't.
+    /// Homebrew install), since FreeFirewall can't.
     static func explainStuckInstalledCopy(_ installed: URL, flagCleared: Bool) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = usesHomebrewRoute ? stuckCopyTitle : String(localized: "macOS is running FreeSnitch from a temporary copy")
+        alert.messageText = usesHomebrewRoute ? stuckCopyTitle : String(localized: "macOS is running FreeFirewall from a temporary copy")
         let why = flagCleared
             ? String(localized: "macOS still runs the copy in Applications from a temporary location")
-            : String(localized: "The copy in Applications still carries the download flag and FreeSnitch isn't allowed to clear it")
-        alert.informativeText = String(localized: "\(why), so FreeSnitch can't install its helper. \(reinstallAdvice)")
+            : String(localized: "The copy in Applications still carries the download flag and FreeFirewall isn't allowed to clear it")
+        alert.informativeText = String(localized: "\(why), so FreeFirewall can't install its helper. \(reinstallAdvice)")
         alert.addButton(withTitle: stuckCopyButton)
         alert.addButton(withTitle: String(localized: "Not Now"))
         if alert.runModal() == .alertFirstButtonReturn {
@@ -527,11 +626,11 @@ extension InstallLocation {
         // deleting that copy.
         let fromHome = isInUserApplications(runningOriginal)
         if fromHome {
-            alert.messageText = String(localized: "Copy FreeSnitch to the main Applications folder?")
-            alert.informativeText = String(localized: "\(userApplicationsReason) FreeSnitch can copy itself there and reopen.")
+            alert.messageText = String(localized: "Copy FreeFirewall to the main Applications folder?")
+            alert.informativeText = String(localized: "\(userApplicationsReason) FreeFirewall can copy itself there and reopen.")
         } else {
-            alert.messageText = String(localized: "Move FreeSnitch to Applications?")
-            alert.informativeText = String(localized: "macOS only lets FreeSnitch install its helper and network filter when it runs from the Applications folder. FreeSnitch can move itself there and reopen.")
+            alert.messageText = String(localized: "Move FreeFirewall to Applications?")
+            alert.informativeText = String(localized: "macOS only lets FreeFirewall install its helper and network filter when it runs from the Applications folder. FreeFirewall can move itself there and reopen.")
         }
         alert.addButton(withTitle: fromHome ? String(localized: "Copy to Applications") : String(localized: "Move to Applications"))
         alert.addButton(withTitle: String(localized: "Not Now"))
@@ -592,7 +691,7 @@ extension InstallLocation {
                 }
                 return false
             }
-            alert.messageText = String(localized: "FreeSnitch is already in Applications")
+            alert.messageText = String(localized: "FreeFirewall is already in Applications")
             alert.informativeText = String(localized: "Open that copy instead of this one.")
             alert.addButton(withTitle: String(localized: "Open It"))
             alert.addButton(withTitle: String(localized: "Cancel"))
@@ -604,8 +703,8 @@ extension InstallLocation {
             case .failure(.failed(let reason)):
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = String(localized: "FreeSnitch couldn't move itself")
-                alert.informativeText = String(localized: "\(reason) Drag FreeSnitch into Applications in Finder, then open it from there.")
+                alert.messageText = String(localized: "FreeFirewall couldn't move itself")
+                alert.informativeText = String(localized: "\(reason) Drag FreeFirewall into Applications in Finder, then open it from there.")
                 alert.addButton(withTitle: String(localized: "Show in Finder"))
                 alert.addButton(withTitle: String(localized: "Cancel"))
                 if alert.runModal() == .alertFirstButtonReturn {

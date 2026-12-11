@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         super.init()
     }
 
-    /// Started by `brew uninstall --cask freesnitch` (`open -n -W FreeSnitch.app
+    /// Started by `brew uninstall --cask freefirewall` (`open -n -W FreeFirewall.app
     /// --args --remove-network-extension`): only this app may deactivate its
     /// own network extension, so Homebrew asks it to. This run shows no
     /// window, starts nothing else, removes the filter and the extension, and
@@ -178,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 case .idle, .deactivating:
                     return
                 case .failed(let reason):
-                    FileHandle.standardError.write(Data("FreeSnitch could not remove its network extension: \(reason)\n".utf8))
+                    FileHandle.standardError.write(Data("FreeFirewall could not remove its network extension: \(reason)\n".utf8))
                     if let report = RemovalReport.path(in: CommandLine.arguments) {
                         RemovalReport.write(reason, to: report)
                     }
@@ -195,6 +195,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             removeNetworkExtensionAndExit()
             return
         }
+        // An update from FreeSnitch lands in FreeSnitch.app: rename it and
+        // reopen from FreeFirewall.app before anything registers (#812).
+        if InstallLocation.renameLegacyBundleAtLaunch() { return }
         state.applyDockIconPolicy()
         // Opened from the disk image or Downloads: offer to move into
         // Applications first, because nothing else can work from there (#370).
@@ -206,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         menubar.install()
         if DemoMode.isOn {
             // The demo shows sample data only. It never registers the helper
-            // and never talks to one, so on a Mac where FreeSnitch is installed
+            // and never talks to one, so on a Mac where FreeFirewall is installed
             // the owner's real traffic cannot end up in a screenshot, and the
             // "approve the helper" banner does not cover the screen under review.
             state.helperInstallState = .enabled
@@ -303,9 +306,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                     self.state.helperInstallState = .wrongLocation
                     self.windowManager.showNetworkMonitor()
                 // The banner a copy shows when the helper runs from another
-                // copy of FreeSnitch (#418), for review.
+                // copy of FreeFirewall (#418), for review.
                 case "other-copy-banner":
-                    self.state.helperOtherCopyPath = NSHomeDirectory() + "/Applications/FreeSnitch.app"
+                    self.state.helperOtherCopyPath = NSHomeDirectory() + "/Applications/FreeFirewall.app"
                     self.windowManager.showNetworkMonitor()
                 // The connection alert is the app's most consequential screen
                 // and the only one that cannot be reached from the sidebar, so
@@ -388,7 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             destination: "edgeapi.slack.com",
             allow: false,
             rule: rule,
-            reason: String(localized: "The FreeSnitch helper is not connected.")))
+            reason: String(localized: "The FreeFirewall helper is not connected.")))
     }
 
     private func seedDemoState() {

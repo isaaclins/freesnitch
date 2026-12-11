@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where `brew uninstall --cask freesnitch` wants to read why the network
+/// Where `brew uninstall --cask freefirewall` wants to read why the network
 /// extension could not be removed (#396).
 ///
 /// The cask starts this app with `open -n -W`, which drops both the exit status

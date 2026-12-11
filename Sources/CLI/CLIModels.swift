@@ -282,7 +282,7 @@ struct AlertAnswerReport: Encodable {
     let message: String
 }
 
-/// `freesnitch alerts ...`. Parsing lives here rather than in the shared token
+/// `freefirewall alerts ...`. Parsing lives here rather than in the shared token
 /// parser so the answer shape stays next to the model it produces.
 enum AlertsCommand {
     case list
@@ -301,7 +301,7 @@ enum AlertsCommandParser {
         guard let subcommand = tokens.first else {
             throw CLIError(.invalidArgument,
                            message: "alerts requires a subcommand.",
-                           remediation: "Use `freesnitch alerts list` or `freesnitch alerts answer ID --allow|--deny`.")
+                           remediation: "Use `freefirewall alerts list` or `freefirewall alerts answer ID --allow|--deny`.")
         }
         let rest = Array(tokens.dropFirst())
         switch subcommand {
@@ -309,7 +309,7 @@ enum AlertsCommandParser {
             guard rest.isEmpty else {
                 throw CLIError(.invalidArgument,
                                message: "unexpected argument `\(rest[0])` for alerts list.",
-                               remediation: "Run `freesnitch alerts list --help` for usage.")
+                               remediation: "Run `freefirewall alerts list --help` for usage.")
             }
             return .list
         case "answer":
@@ -325,12 +325,12 @@ enum AlertsCommandParser {
         guard let idToken = tokens.first, !idToken.hasPrefix("-") else {
             throw CLIError(.invalidArgument,
                            message: "alerts answer requires an alert ID.",
-                           remediation: "Run `freesnitch alerts list` to see the pending alert IDs.")
+                           remediation: "Run `freefirewall alerts list` to see the pending alert IDs.")
         }
         guard let id = UUID(uuidString: idToken) else {
             throw CLIError(.invalidArgument,
                            message: "`\(idToken)` is not a valid alert ID.",
-                           remediation: "Use the ID printed by `freesnitch alerts list`.")
+                           remediation: "Use the ID printed by `freefirewall alerts list`.")
         }
 
         var allow: Bool?
@@ -342,7 +342,7 @@ enum AlertsCommandParser {
             guard index < tokens.count, !tokens[index].isEmpty else {
                 throw CLIError(.invalidArgument,
                                message: "\(flag) requires a value.",
-                               remediation: "Run `freesnitch alerts answer --help` for usage.")
+                               remediation: "Run `freefirewall alerts answer --help` for usage.")
             }
             return tokens[index]
         }
@@ -379,7 +379,7 @@ enum AlertsCommandParser {
             default:
                 throw CLIError(.invalidArgument,
                                message: "unexpected argument `\(token)` for alerts answer.",
-                               remediation: "Run `freesnitch alerts answer --help` for usage.")
+                               remediation: "Run `freefirewall alerts answer --help` for usage.")
             }
             index += 1
         }
@@ -400,7 +400,7 @@ enum AlertsCommandParser {
         catch let error as PendingAlertError {
             throw CLIError(.invalidArgument,
                            message: error.errorDescription ?? "the answer was rejected.",
-                           remediation: "Run `freesnitch alerts answer --help` for usage.")
+                           remediation: "Run `freefirewall alerts answer --help` for usage.")
         }
         return PendingAlertAnswerRequest(id: id, answer: answer)
     }

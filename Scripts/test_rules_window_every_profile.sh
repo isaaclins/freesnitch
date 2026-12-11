@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-rules-every-profile.XXXXXX")"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-rules-every-profile.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 fail() { printf 'rules window every profile: FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'rules window every profile: PASS: %s\n' "$*"; }

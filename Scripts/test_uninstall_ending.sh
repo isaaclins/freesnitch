@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replays #215: when macOS refuses to unregister the helper during an uninstall,
-# the uninstall still finishes the rest, but it must not end on "FreeSnitch is
+# the uninstall still finishes the rest, but it must not end on "FreeFirewall is
 # uninstalled" or quit silently. Replays #272 the same way for the person's own
 # files: a folder holding a locked file (chflags uchg) is really created in a
 # scratch folder, the shipping cleanup tries to delete it, and the folder must

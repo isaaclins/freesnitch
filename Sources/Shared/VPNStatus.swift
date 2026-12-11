@@ -183,34 +183,34 @@ public enum VPNStatus {
         return name
     }
 
-    // MARK: - What it means for FreeSnitch
+    // MARK: - What it means for FreeFirewall
 
     /// The VPN whose DNS takes every lookup, if any.
     public static func dnsOwner(_ vpns: [ActiveVPN]) -> ActiveVPN? {
         vpns.first { $0.handlesAllLookups }
     }
 
-    /// One plain sentence on what the connected VPNs mean for FreeSnitch's
+    /// One plain sentence on what the connected VPNs mean for FreeFirewall's
     /// rules, or nil when none is connected. Per-app rules are enforced by the
     /// content filter on each app's own connection, before macOS picks the
     /// interface it leaves by, so they hold inside the tunnel too.
     public static func rulesSummary(_ vpns: [ActiveVPN]) -> String? {
         guard let first = vpns.first else { return nil }
         if vpns.count == 1 {
-            return String(localized: "\(first.displayName) is connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules.")
+            return String(localized: "\(first.displayName) is connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeFirewall is on, check that neither the VPN app nor its network extension is denied in Rules.")
         }
-        return String(localized: "\(vpns.count) VPNs are connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules.")
+        return String(localized: "\(vpns.count) VPNs are connected. Your rules still apply to every app's connections through the tunnel. If the VPN stops connecting while FreeFirewall is on, check that neither the VPN app nor its network extension is denied in Rules.")
     }
 
     /// True when Tailscale takes every lookup but passes the ones outside
-    /// the tailnet on to FreeSnitch's DNS proxy, because the network's own
+    /// the tailnet on to FreeFirewall's DNS proxy, because the network's own
     /// DNS server (`networkResolvers`) is the proxy (#437). Tailscale's
     /// resolver forwards to the DNS servers the Mac had before it, loopback
     /// included, unless the tailnet's admin console overrides local DNS.
     ///
     /// Every one of the network's servers must be the proxy: Tailscale asks
     /// all of them and takes the first answer, so a second, outside resolver
-    /// would answer names FreeSnitch blocks.
+    /// would answer names FreeFirewall blocks.
     ///
     /// This is only what the settings say. Whether lookups really arrive is
     /// told by `DNSLookupArrivals`: a tailnet whose admin console overrides
@@ -221,34 +221,34 @@ public enum VPNStatus {
         return networkResolvers.allSatisfy(DNSProxyAddress.reachesProxy)
     }
 
-    /// What the connected VPNs mean for FreeSnitch's DNS protection, or nil
+    /// What the connected VPNs mean for FreeFirewall's DNS protection, or nil
     /// when no VPN handles any lookups. `routesThroughProxy` is whether the
-    /// Mac's lookups reach FreeSnitch's DNS proxy right now; `networkResolvers`
+    /// Mac's lookups reach FreeFirewall's DNS proxy right now; `networkResolvers`
     /// are the DNS servers of the network underneath the VPN.
     /// `lookupsArrive` is whether the proxy has received lookups lately. It is a
     /// sign, not proof, that Tailscale passes them on: a lookup sent straight
     /// to 127.0.0.1 counts too, so the text never claims more than that. nil
-    /// means FreeSnitch hasn't watched the count yet (`DNSLookupArrivals`), so
+    /// means FreeFirewall hasn't watched the count yet (`DNSLookupArrivals`), so
     /// the text says it is still checking rather than that nothing arrived.
     public static func dnsSummary(_ vpns: [ActiveVPN], routesThroughProxy: Bool, networkResolvers: [String] = [],
                                   lookupsArrive: Bool? = false) -> String? {
         if let owner = dnsOwner(vpns), !routesThroughProxy, forwardsToProxy(vpns, networkResolvers: networkResolvers) {
             let servers = owner.dnsServers.joined(separator: ", ")
             guard let lookupsArrive else {
-                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch, this Mac's DNS server. FreeSnitch is still checking whether lookups reach it. That takes a few seconds when they do and two minutes when they don't.")
+                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeFirewall, this Mac's DNS server. FreeFirewall is still checking whether lookups reach it. That takes a few seconds when they do and two minutes when they don't.")
             }
             if lookupsArrive {
-                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeSnitch. Lookups are reaching FreeSnitch, so that looks to be working, though FreeSnitch can't tell who sent them. Insights shows which names arrive.")
+                return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). It answers names in your tailnet itself and should pass every other lookup on to FreeFirewall. Lookups are reaching FreeFirewall, so that looks to be working, though FreeFirewall can't tell who sent them. Insights shows which names arrive.")
             }
-            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeSnitch, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeSnitch's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console.")
+            return String(localized: "\(owner.displayName) is handling DNS right now (\(servers)). This Mac's DNS server is FreeFirewall, but no lookups have reached it in the last two minutes, so your tailnet's DNS settings or an exit node are probably sending them elsewhere and FreeFirewall's DNS blocking doesn't apply. Check the exit node in the Tailscale menu and Override DNS servers in the Tailscale admin console.")
         }
         if let owner = dnsOwner(vpns), !routesThroughProxy {
             let servers = owner.dnsServers.joined(separator: ", ")
-            var text = String(localized: "\(owner.displayName) is handling DNS right now (\(servers)), so FreeSnitch's DNS blocking and upstream don't apply while it is connected.")
+            var text = String(localized: "\(owner.displayName) is handling DNS right now (\(servers)), so FreeFirewall's DNS blocking and upstream don't apply while it is connected.")
             if isTailscale(owner) {
-                text += " " + String(localized: "To use FreeSnitch's DNS while it is connected, turn off Use Tailscale DNS Settings in the Tailscale menu, then set this Mac's DNS server to 127.0.0.1 if it isn't already.")
+                text += " " + String(localized: "To use FreeFirewall's DNS while it is connected, turn off Use Tailscale DNS Settings in the Tailscale menu, then set this Mac's DNS server to 127.0.0.1 if it isn't already.")
             } else {
-                text += " " + String(localized: "To use FreeSnitch's DNS while it is connected, turn off the VPN's own DNS in its settings, if it has that option, then set this Mac's DNS server to 127.0.0.1 if it isn't already.")
+                text += " " + String(localized: "To use FreeFirewall's DNS while it is connected, turn off the VPN's own DNS in its settings, if it has that option, then set this Mac's DNS server to 127.0.0.1 if it isn't already.")
             }
             return text
         }
@@ -258,9 +258,9 @@ public enum VPNStatus {
             let domains = vpn.matchDomains.prefix(3).joined(separator: ", ")
             if vpn.matchDomains.count > 3 {
                 let more = vpn.matchDomains.count - 3
-                return String(localized: "Lookups for \(domains) and \(more) more go to \(vpn.displayName), so FreeSnitch's DNS blocking doesn't apply to those names.")
+                return String(localized: "Lookups for \(domains) and \(more) more go to \(vpn.displayName), so FreeFirewall's DNS blocking doesn't apply to those names.")
             }
-            return String(localized: "Lookups for \(domains) go to \(vpn.displayName), so FreeSnitch's DNS blocking doesn't apply to those names.")
+            return String(localized: "Lookups for \(domains) go to \(vpn.displayName), so FreeFirewall's DNS blocking doesn't apply to those names.")
         }.joined(separator: " ")
     }
 
@@ -280,7 +280,7 @@ public struct DNSLookupArrivals: Equatable, Sendable {
 
     private var lastCount: Int?
     private var lastReading: Date?
-    /// When FreeSnitch started watching the count without a break: the first
+    /// When FreeFirewall started watching the count without a break: the first
     /// reading, or the first after a restarted proxy or a gap longer than the
     /// window. Until it has watched for the whole window it can't say that
     /// nothing arrived in it (#729).
@@ -316,7 +316,7 @@ public struct DNSLookupArrivals: Equatable, Sendable {
         return now.timeIntervalSince(lastArrival) <= Self.window
     }
 
-    /// True when lookups arrived lately, false when FreeSnitch watched the
+    /// True when lookups arrived lately, false when FreeFirewall watched the
     /// count for the whole window and none did, nil while it is still
     /// checking: for the first two minutes after launch, a restarted proxy
     /// or a long gap between statuses, and when the last reading is older

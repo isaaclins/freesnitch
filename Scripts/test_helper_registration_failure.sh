@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression harness for the failed-registration banner (issue #409).
 #
-# Every helper registration error used to end with "Move FreeSnitch into
+# Every helper registration error used to end with "Move FreeFirewall into
 # /Applications and try again", although registration only runs from
 # Applications. The message is now built from what macOS reported. This
 # compiles the real HelperRegistrationFailure.swift and checks that
@@ -25,7 +25,7 @@ func expect(_ ok: Bool, _ what: String) {
 func msg(_ domain: String, _ code: Int, _ text: String, _ inApps: Bool) -> String {
     HelperRegistrationFailure.message(domain: domain, code: code, description: text, inApplications: inApps)
 }
-let move = "Move FreeSnitch into /Applications"
+let move = "Move FreeFirewall into /Applications"
 
 let denied = msg("SMAppServiceErrorDomain", 1, "Operation not permitted", true)
 expect(!denied.contains(move), "in Applications: no move advice")
@@ -68,7 +68,7 @@ swiftc "$ROOT/Sources/GUI/App/HelperRegistrationFailure.swift" "$TMP/main.swift"
 "$TMP/harness"
 
 # The banner and the registration path must use the built message.
-if grep -q 'Move FreeSnitch into /Applications and try again' "$ROOT/Sources/GUI/Views/HelperBanner.swift"; then
+if grep -q 'Move FreeFirewall into /Applications and try again' "$ROOT/Sources/GUI/Views/HelperBanner.swift"; then
   echo "FAIL the banner still appends the move advice to every failure"; exit 1
 fi
 [ "$(grep -c 'HelperRegistrationFailure.message(' "$ROOT/Sources/GUI/App/HelperClient.swift")" -ge 2 ] \

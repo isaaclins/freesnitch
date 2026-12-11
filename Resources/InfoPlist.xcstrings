@@ -8,7 +8,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "FreeSnitch"
+            "value" : "FreeFirewall"
           }
         }
       },
@@ -21,7 +21,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "FreeSnitch"
+            "value" : "FreeFirewall"
           }
         }
       },
@@ -34,13 +34,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "© 2026 FreeSnitch contributors. MIT License."
+            "value" : "© 2026 FreeFirewall contributors. MIT License."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "© 2026 участники проекта FreeSnitch. Лицензия MIT."
+            "value" : "© 2026 участники проекта FreeFirewall. Лицензия MIT."
           }
         }
       }
@@ -52,13 +52,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "FreeSnitch shows your Mac on the connection map so you can see where your traffic goes."
+            "value" : "FreeFirewall shows your Mac on the connection map so you can see where your traffic goes."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "FreeSnitch показывает ваш Mac на карте соединений, чтобы вы видели, куда идет ваш трафик."
+            "value" : "FreeFirewall показывает ваш Mac на карте соединений, чтобы вы видели, куда идет ваш трафик."
           }
         }
       }

@@ -130,7 +130,7 @@ final class MonitorTreeController: ObservableObject {
                teamID: String? = nil,
                state: AppState) {
         guard state.helperConnected else {
-            errorMessage = String(localized: "Approve the FreeSnitch helper before deciding anything here. Rules are stored by the helper, not by this window.")
+            errorMessage = String(localized: "Approve the FreeFirewall helper before deciding anything here. Rules are stored by the helper, not by this window.")
             return
         }
         let existing = decisions.rule(for: target)
@@ -162,7 +162,7 @@ final class MonitorTreeController: ObservableObject {
     func clearDecision(for target: MonitorRuleTarget, state: AppState) {
         guard let rule = decisions.rule(for: target) else { return }
         guard state.helperConnected else {
-            errorMessage = String(localized: "Approve the FreeSnitch helper before deciding anything here. Rules are stored by the helper, not by this window.")
+            errorMessage = String(localized: "Approve the FreeFirewall helper before deciding anything here. Rules are stored by the helper, not by this window.")
             return
         }
         pendingTargets.insert(target)

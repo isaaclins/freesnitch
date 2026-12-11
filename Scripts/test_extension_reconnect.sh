@@ -154,7 +154,7 @@ check_wiring() {
     || { echo "the filter restart limit is handed back somewhere other than after delivered rules"; return 1; }
   # Once the attempts are used up, it says so where the user sees it, and
   # sending the rules again starts a new round instead of failing.
-  grep -Fq 'state?.recordFilterRecovery(String(localized: "FreeSnitch lost its connection' <<<"$lost" \
+  grep -Fq 'state?.recordFilterRecovery(String(localized: "FreeFirewall lost its connection' <<<"$lost" \
     || { echo "giving up on the extension is not shown in the banner"; return 1; }
   grep -Fq 'if delivered, ipcReconnect.hasGivenUp, filterConfigurationActive,' <<<"$record" \
     || { echo "sending the rules again after giving up does not reconnect"; return 1; }
@@ -218,7 +218,7 @@ mutate_and_expect_failure healthy-on-any-ready Sources/GUI/App/SystemExtensionMa
 mutate_and_expect_failure restart-limit-never-returned Sources/GUI/App/SystemExtensionManager.swift \
   '                snapshotRecovery.noteHealthy()' ''
 mutate_and_expect_failure give-up-only-logged Sources/GUI/App/SystemExtensionManager.swift \
-  'state?.recordFilterRecovery(String(localized: "FreeSnitch lost its connection' 'state?.appendLog(level: "error", message: String(localized: "FreeSnitch lost its connection'
+  'state?.recordFilterRecovery(String(localized: "FreeFirewall lost its connection' 'state?.appendLog(level: "error", message: String(localized: "FreeFirewall lost its connection'
 mutate_and_expect_failure resend-after-give-up-fails Sources/GUI/App/SystemExtensionManager.swift \
   'if delivered, ipcReconnect.hasGivenUp, filterConfigurationActive,' 'if false, ipcReconnect.hasGivenUp, filterConfigurationActive,'
 mutate_and_expect_failure registration-counts-as-delivery Sources/GUI/App/SystemExtensionManager.swift \

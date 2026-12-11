@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-rules-read-failure.XXXXXX")"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-rules-read-failure.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 cat > "$TMP/verify.swift" <<'SWIFT'

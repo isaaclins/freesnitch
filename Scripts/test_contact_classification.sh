@@ -91,7 +91,7 @@ struct ContactHarness {
         check(classifier.decision(for: seen) == .knownContact,
               "known contact has an explicit silent allow verdict")
 
-        // #451: a destination FreeSnitch only ever blocked for the app is not
+        // #451: a destination FreeFirewall only ever blocked for the app is not
         // a known contact, so a Deny (once, or by a rule deleted later) keeps
         // asking. One connection that got through, or one recorded before
         // decisions were kept, still makes the pair known.

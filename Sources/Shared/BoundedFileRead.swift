@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Reads a file that someone other than FreeSnitch controls (an app's
+/// Reads a file that someone other than FreeFirewall controls (an app's
 /// Info.plist, an app's InternetAccessPolicy file), taking no more than a
 /// set number of bytes and never blocking on something that is not a file.
 ///

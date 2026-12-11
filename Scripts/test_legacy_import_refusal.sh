@@ -90,9 +90,9 @@ func check(_ name: String, _ condition: Bool) {
 let answered = done.wait(timeout: .now() + 10) == .success
 check("an app from before the update gets an answer to its import", answered)
 check("the answer is a refusal", answer?.0 == false)
-check("the refusal tells the user to reopen FreeSnitch and that nothing was imported",
+check("the refusal tells the user to reopen FreeFirewall and that nothing was imported",
       answer?.1 == HelperBridge.legacyImportRefusal
-      && (answer?.1 ?? "").contains("Quit and reopen FreeSnitch")
+      && (answer?.1 ?? "").contains("Quit and reopen FreeFirewall")
       && (answer?.1 ?? "").contains("Nothing was imported"))
 check("the old request reached the refusal, not the new import", delegate.helper.legacyCalls == 1 && delegate.helper.newImportCalls == 0)
 conn.invalidate()

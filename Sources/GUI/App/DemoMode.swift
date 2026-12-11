@@ -2,7 +2,7 @@ import Foundation
 
 /// `FREESNITCH_DEMO=1`: the app shows sample data for screenshots and review.
 ///
-/// A demo can run on a Mac where FreeSnitch is really installed, under the same
+/// A demo can run on a Mac where FreeFirewall is really installed, under the same
 /// bundle id. It must leave that install alone: no reads or saves of the real
 /// content filter configuration (#388), no system extension requests, no helper
 /// registration, repair or removal, no login item change and no files removed
@@ -31,7 +31,7 @@ enum DemoMode {
     /// for reviewing what the app says then (#510).
     static let showsPFLeftover = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_LEFTOVER"] == "1"
     /// `FREESNITCH_DEMO_HELPER_RESTART=1`: the helper still runs the build
-    /// from before an update and FreeSnitch's automatic restart is under way,
+    /// from before an update and FreeFirewall's automatic restart is under way,
     /// for reviewing what the helper banner says then (#547).
     static let showsHelperUpdateRestart = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_RESTART"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
@@ -49,7 +49,7 @@ enum DemoMode {
 
     /// `FREESNITCH_DEMO_NETWORK_DNS=127.0.0.1`: the DNS servers a demo reports
     /// for the network underneath a VPN, for reviewing what Settings says when
-    /// Tailscale passes lookups on to FreeSnitch (#437). Without it a demo
+    /// Tailscale passes lookups on to FreeFirewall (#437). Without it a demo
     /// shows 192.168.1.1.
     static var sampleNetworkResolvers: [String]? {
         guard isOn, let list = ProcessInfo.processInfo.environment["FREESNITCH_DEMO_NETWORK_DNS"] else { return nil }
@@ -57,7 +57,7 @@ enum DemoMode {
         return servers.isEmpty ? nil : servers
     }
 
-    /// `FREESNITCH_DEMO_SYSTEM_DNS=on`: "Use FreeSnitch for this Mac's DNS"
+    /// `FREESNITCH_DEMO_SYSTEM_DNS=on`: "Use FreeFirewall for this Mac's DNS"
     /// is on and the Mac points at the proxy (pair it with
     /// `FREESNITCH_DEMO_DNS=127.0.0.1`); `=problem` shows it on with the
     /// watchdog having put the Mac's own servers back, `=unencrypted` shows it
@@ -69,15 +69,15 @@ enum DemoMode {
         case "unencrypted": return SystemDNSStatus(enabled: true, pointed: true, unencryptedRecently: 14)
         case "problem":
             return SystemDNSStatus(enabled: true, pointed: false,
-                                   problem: "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeSnitch again.")
+                                   problem: "The DNS proxy stopped answering, so this Mac got its own DNS servers back. Turn enforcement off and on to use FreeFirewall again.")
         default: return SystemDNSStatus(enabled: false, pointed: false)
         }
     }
 
     /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
     /// arriving, for reviewing what Settings says when Tailscale should pass
-    /// lookups on to FreeSnitch but doesn't (#437). Without it they arrive.
-    /// `FREESNITCH_DEMO_LOOKUPS_CHECKING=1`: FreeSnitch hasn't watched the
+    /// lookups on to FreeFirewall but doesn't (#437). Without it they arrive.
+    /// `FREESNITCH_DEMO_LOOKUPS_CHECKING=1`: FreeFirewall hasn't watched the
     /// count across a status yet, as right after launch (#729).
     static var lookupsArrive: Bool? {
         guard isOn else { return false }
@@ -110,7 +110,7 @@ enum DemoMode {
     }
 
     /// `FREESNITCH_DEMO_PF_RESTART=1`: enforcement is on, but pf only attaches
-    /// FreeSnitch's anchor after the next restart, for reviewing what Settings
+    /// FreeFirewall's anchor after the next restart, for reviewing what Settings
     /// and the Rules sidebar say about it (#485).
     static var pfWaitsForRestart: Bool {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_RESTART"] == "1"

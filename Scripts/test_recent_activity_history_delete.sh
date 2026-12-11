@@ -8,7 +8,7 @@
 # Delete History promises to remove every connection and DNS answer, but that
 # list kept showing the names until newer lines pushed them out. This replays the
 # issue: a lookup is logged, the delete succeeds, and the name must be gone
-# while FreeSnitch's own messages stay. Only a delete that worked cleans up.
+# while FreeFirewall's own messages stay. Only a delete that worked cleans up.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -80,7 +80,7 @@ struct Verify {
 
         // What Recent activity held in the issue's steps.
         var logs = [
-            Entry(level: "info", message: "Registered the helper again from /Applications/FreeSnitch.app.", namesHistory: false),
+            Entry(level: "info", message: "Registered the helper again from /Applications/FreeFirewall.app.", namesHistory: false),
             helper("resolve", "private-example.test -> 192.0.2.7"),
             helper("block", "blocked: tracker.example (via cdn.example)"),
             helper("info", "The active profile changed."),
@@ -95,8 +95,8 @@ struct Verify {
         check("the answered lookup is gone", !shown().contains("private-example.test"))
         check("the refused lookup is gone", !shown().contains("tracker.example"))
         check("the connection allowed without asking is gone", !shown().contains("visited.example"))
-        check("FreeSnitch's own messages stay, in order",
-              logs.map(\.message) == ["Registered the helper again from /Applications/FreeSnitch.app.",
+        check("FreeFirewall's own messages stay, in order",
+              logs.map(\.message) == ["Registered the helper again from /Applications/FreeFirewall.app.",
                                       "The active profile changed.",
                                       "The helper rejected the remembered rule: refused",
                                       "The filter could not be saved for the next start."])

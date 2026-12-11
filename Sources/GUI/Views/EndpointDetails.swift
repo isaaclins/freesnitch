@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// What FreeSnitch knows about the destination selected in the Monitor (#194):
+/// What FreeFirewall knows about the destination selected in the Monitor (#194):
 /// who runs the network, its AS number and range, and where the address is
 /// estimated to be. All of it comes from offline databases on this Mac.
 ///
@@ -21,7 +21,7 @@ struct EndpointDetailsSection: View {
                     .id(ip)
             } else {
                 LabeledContent("Name") { CopyableValue(value: destination.label) }
-                Text("FreeSnitch has not seen the address for this destination yet.")
+                Text("FreeFirewall has not seen the address for this destination yet.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -101,7 +101,7 @@ private struct EndpointAddressDetails: View {
             return String(localized: "Network owner data is still downloading.")
         }
         if !status.hasDatabase {
-            return String(localized: "Network owner data could not be downloaded. FreeSnitch tries again on the next launch.")
+            return String(localized: "Network owner data could not be downloaded. FreeFirewall tries again on the next launch.")
         }
         return String(localized: "This address is not in the network owner data.")
     }

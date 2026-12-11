@@ -174,7 +174,7 @@ struct RulesManagerView: View {
         .fileExporter(isPresented: $showingExporter,
                       document: exportDocument,
                       contentType: .json,
-                      defaultFilename: "freesnitch-rules") { result in
+                      defaultFilename: "freefirewall-rules") { result in
             if case .failure(let error) = result {
                 showError(String(localized: "Could not export the rules"), error.localizedDescription)
             }
@@ -205,8 +205,8 @@ struct RulesManagerView: View {
             Button("Cancel", role: .cancel) { pendingRemovalIDs.removeAll() }
         } message: {
             Text(pendingRemovalIDs.count == 1
-                 ? "The rule is deleted from FreeSnitch. The connection it covered follows the current mode again."
-                 : "This permanently removes \(pendingRemovalIDs.count) rules from FreeSnitch.")
+                 ? "The rule is deleted from FreeFirewall. The connection it covered follows the current mode again."
+                 : "This permanently removes \(pendingRemovalIDs.count) rules from FreeFirewall.")
         }
         // The title states the problem. It used to be the name of this pane,
         // which told the reader nothing (#117).
@@ -347,7 +347,7 @@ struct RulesManagerView: View {
                                    : String(localized: "Turning enforcement off…"),
                                    tint: .secondary)
         } else if !state.helperConnected {
-            enforcementCaptionText(String(localized: "Approve the FreeSnitch helper to change this."), tint: .secondary)
+            enforcementCaptionText(String(localized: "Approve the FreeFirewall helper to change this."), tint: .secondary)
         } else if state.enforcementOnlyLeftover {
             enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
         } else if EnforcementControl.showsDNSProxyLost(state) {
@@ -359,7 +359,7 @@ struct RulesManagerView: View {
         } else if blocklists.contains(where: { activeProfileUses($0) }) {
             enforcementCaptionText(Self.enforcementOffExplanation, tint: .secondary)
         } else {
-            enforcementCaptionText(String(localized: "Off: FreeSnitch is only watching."), tint: .secondary)
+            enforcementCaptionText(String(localized: "Off: FreeFirewall is only watching."), tint: .secondary)
         }
     }
 
@@ -416,7 +416,7 @@ struct RulesManagerView: View {
                 .disabled(!profileClient.isAvailable)
                 .help(profileClient.isAvailable
                       ? "Add a list of your own, from a URL or by typing its entries."
-                      : "Approve the FreeSnitch helper to add a blocklist.")
+                      : "Approve the FreeFirewall helper to add a blocklist.")
                 Spacer(minLength: 0)
                 // The refresh belongs where the lists are, and it reports
                 // through the caption below rather than vanishing (#135).
@@ -670,8 +670,8 @@ struct RulesManagerView: View {
             .buttonStyle(.borderless)
             .disabled(!state.helperConnected)
             .help(state.helperConnected
-                  ? "Import rules from a FreeSnitch export, or from a legacy plain JSON array. This replaces the current rules."
-                  : "Approve the FreeSnitch helper before importing rules.")
+                  ? "Import rules from a FreeFirewall export, or from a legacy plain JSON array. This replaces the current rules."
+                  : "Approve the FreeFirewall helper before importing rules.")
             .accessibilityLabel("Import rules")
             Button(action: { exportRules() }) {
                 Image(systemName: "tray.and.arrow.up.fill")
@@ -687,7 +687,7 @@ struct RulesManagerView: View {
             .disabled(!state.helperConnected)
             .help(state.helperConnected
                   ? "Add a rule. You can also drop an app from the Finder on this page."
-                  : "Approve the FreeSnitch helper before adding rules.")
+                  : "Approve the FreeFirewall helper before adding rules.")
             .accessibilityLabel("Add a rule")
         }
     }
@@ -988,7 +988,7 @@ struct RulesManagerView: View {
         if !state.helperConnected {
             // One line. The button below does the navigating that three lines
             // of prose used to describe (#83).
-            return String(localized: "Approve FreeSnitch in Login Items, and this fills in on its own.")
+            return String(localized: "Approve FreeFirewall in Login Items, and this fills in on its own.")
         }
         if state.displayedRules.isEmpty {
             return String(localized: "Rules are created automatically when you allow or deny a connection alert.")
@@ -1078,11 +1078,11 @@ struct RulesManagerView: View {
                 // black whenever nothing is selected.
                 Form {
                     Section {
-                        Text("The filtering behavior of FreeSnitch is defined by the rules listed here.")
+                        Text("The filtering behavior of FreeFirewall is defined by the rules listed here.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("Select a rule to see its details. See the FreeSnitch Help, chapter [Anatomy of a rule](https://github.com/isaaclins/freesnitch#anatomy-of-a-rule) for more information.")
+                        Text("Select a rule to see its details. See the FreeFirewall Help, chapter [Anatomy of a rule](https://github.com/isaaclins/freefirewall#anatomy-of-a-rule) for more information.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1356,7 +1356,7 @@ struct RulesManagerView: View {
 
     private func openRuleEditor(for app: RuleApplication?) {
         guard state.helperConnected else {
-            showError(String(localized: "Rules can't be added yet"), String(localized: "Approve the FreeSnitch helper before adding rules."))
+            showError(String(localized: "Rules can't be added yet"), String(localized: "Approve the FreeFirewall helper before adding rules."))
             return
         }
         ruleEditorRequest = RuleEditorRequest(app: app, rule: nil)
@@ -1365,7 +1365,7 @@ struct RulesManagerView: View {
     /// The same sheet as Add Rule, filled in with the rule (#433).
     private func openRuleEditor(editing rule: Rule) {
         guard state.helperConnected else {
-            showError(String(localized: "Rules can't be changed yet"), String(localized: "Approve the FreeSnitch helper before changing rules."))
+            showError(String(localized: "Rules can't be changed yet"), String(localized: "Approve the FreeFirewall helper before changing rules."))
             return
         }
         ruleEditorRequest = RuleEditorRequest(app: nil, rule: rule)
@@ -1413,7 +1413,7 @@ struct RulesManagerView: View {
 
     private func importRules(from result: Result<URL, Error>) {
         guard state.helperConnected else {
-            showError(String(localized: "Approve the FreeSnitch helper before importing rules."))
+            showError(String(localized: "Approve the FreeFirewall helper before importing rules."))
             return
         }
         do {
@@ -1549,7 +1549,7 @@ struct RulesManagerView: View {
     /// displayed list may be that fallback, so the export asks the helper.
     private func exportRules() {
         guard state.helperConnected else {
-            showError(String(localized: "Approve the FreeSnitch helper before exporting rules."))
+            showError(String(localized: "Approve the FreeFirewall helper before exporting rules."))
             return
         }
         state.helper.allRulesInEveryProfile { rules, message in
@@ -1562,7 +1562,7 @@ struct RulesManagerView: View {
             // write that as a backup while the window shows rules.
             guard !rules.isEmpty || (state.rules.isEmpty && state.displayedRules.isEmpty) else {
                 showError(String(localized: "Could not export the rules"),
-                          String(localized: "The helper returned no rules although FreeSnitch has some, so nothing was exported. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
+                          String(localized: "The helper returned no rules although FreeFirewall has some, so nothing was exported. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
                 return
             }
             exportDocument = RuleJSONDocument(rules: rules)

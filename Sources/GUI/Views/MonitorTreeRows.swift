@@ -107,7 +107,7 @@ struct MonitorTreeList: View {
             }
             Button("Cancel", role: .cancel) { pendingClear = nil }
         } message: {
-            Text("The rule is deleted from FreeSnitch. This row goes back to no decision, and the next connection follows the current mode.")
+            Text("The rule is deleted from FreeFirewall. This row goes back to no decision, and the next connection follows the current mode.")
         }
     }
 
@@ -147,7 +147,7 @@ struct MonitorTreeList: View {
     private var emptyRow: some View {
         Text(state.helperConnected
              ? (searchText.isEmpty ? String(localized: "No connections yet.") : String(localized: "Nothing matches this search."))
-             : String(localized: "Waiting for the FreeSnitch helper."))
+             : String(localized: "Waiting for the FreeFirewall helper."))
             .font(.callout)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -487,7 +487,7 @@ struct MonitorDecisionControls: View {
 
     private var unavailableReason: String? {
         if !addressable { return String(localized: "This row has no destination a rule can name.") }
-        if !canDecide { return String(localized: "Approve the FreeSnitch helper before deciding anything here.") }
+        if !canDecide { return String(localized: "Approve the FreeFirewall helper before deciding anything here.") }
         return nil
     }
 
