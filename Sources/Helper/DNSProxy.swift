@@ -315,6 +315,72 @@ final class DNSProxy: @unchecked Sendable {
     /// says nothing about whether DoH works.
     let plainFallbacks = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
 
+    /// Says whether the Mac's DNS points at the proxy without the switch
+    /// (#819), as the servers to fall back to, nil when it does not. The
+    /// switch's own `systemFallback` wins while it is set.
+    var handPointed: (() -> [String]?)?
+    /// How long a read of the Mac's DNS settings is used before the next
+    /// lookup reads them again. Only the harness shortens it.
+    var handPointedRefresh: TimeInterval = 5
+    /// How long lookups wait for one read, all of them together. A read
+    /// takes well under a millisecond; this only bounds a network settings
+    /// store that hangs. The lookups that arrive while a read is in flight
+    /// share one deadline, so a hanging read delays the proxy by this much
+    /// once, and later lookups use the last known value until it returns.
+    static let handPointedReadWait: TimeInterval = 0.25
+    /// The clock the refresh interval is measured on. Only the harness
+    /// changes it.
+    var now: () -> Date = Date.init
+    private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .userInitiated)
+    private var handPointedValue: [String]?
+    private var handPointedReadAt: Date?
+    private var handPointedRead: (group: DispatchGroup, deadline: DispatchTime)?
+
+    /// Where this lookup stands: the servers it may fall back to while the
+    /// Mac's DNS points at the proxy, nil when it does not, and whether the
+    /// switch pointed it. Only the switch, whose DNS tab says when lookups
+    /// went out unencrypted (#806), sends a lookup DoH could not answer to
+    /// plain DNS; pointed by hand, only the DoH server's own name goes there.
+    func currentFallback() -> (servers: [String], bySwitch: Bool)? {
+        systemLock.lock()
+        if let stored = storedSystemFallback { systemLock.unlock(); return (stored, true) }
+        let stale = handPointedReadAt.map { now().timeIntervalSince($0) >= handPointedRefresh } ?? true
+        let read = stale ? startHandPointedReadLocked() : nil
+        systemLock.unlock()
+        // A stale value would judge the first lookup after the user changed
+        // their DNS by the old setting, so the lookup waits for the read.
+        if let read { _ = read.group.wait(timeout: read.deadline) }
+        systemLock.lock(); defer { systemLock.unlock() }
+        return handPointedValue.map { ($0, false) }
+    }
+
+    /// Starts a read unless one is in flight; the one in flight.
+    private func startHandPointedReadLocked() -> (group: DispatchGroup, deadline: DispatchTime)? {
+        if let running = handPointedRead { return running }
+        guard let handPointed else { return nil }
+        let group = DispatchGroup()
+        group.enter()
+        let read = (group: group, deadline: DispatchTime.now() + Self.handPointedReadWait)
+        handPointedRead = read
+        handPointedQueue.async { [weak self] in
+            let value = handPointed()
+            if let self {
+                self.systemLock.lock()
+                if value != self.handPointedValue {
+                    PSLog.info(PSLog.dns, value == nil
+                        ? "the Mac's DNS no longer points at the proxy"
+                        : "the Mac's DNS points at the proxy without the switch; lookups are filtered as with the switch on")
+                }
+                self.handPointedValue = value
+                self.handPointedReadAt = self.now()
+                self.handPointedRead = nil
+                self.systemLock.unlock()
+            }
+            group.leave()
+        }
+        return read
+    }
+
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
@@ -555,7 +621,7 @@ final class DNSProxy: @unchecked Sendable {
             reply(nil); return
         }
         let domain = q.name.lowercased()
-        let fallback = systemFallback
+        let fallback = currentFallback()
         // One snapshot decides this query from here on, including the resolver
         // it is eventually forwarded to. A policy change that lands mid query
         // applies to the next query, never to half of this one.
@@ -615,20 +681,27 @@ final class DNSProxy: @unchecked Sendable {
 
     /// Sends an allowed lookup on. While the Mac's DNS points at the proxy,
     /// the DoH server's own name goes to plain DNS (looking it up over DoH
-    /// would need that same answer first), and so does any lookup DoH cannot
-    /// answer: a hotel or café network that blocks DoH until you sign in
-    /// must still be able to show its sign-in page (#160).
-    private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: [String]?,
+    /// would need that same answer first, #819). With the switch on, so does
+    /// any lookup DoH cannot answer: a hotel or café network that blocks DoH
+    /// until you sign in must still be able to show its sign-in page (#160),
+    /// and the DNS tab says when that happened (#806). Pointed by hand, those
+    /// lookups stay on DoH, as they always did, since nothing would say they
+    /// went out unencrypted.
+    private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: (servers: [String], bySwitch: Bool)?,
                          reply: @escaping (Data?) -> Void) {
-        guard let fallback, !fallback.isEmpty else {
+        guard let fallback, !fallback.servers.isEmpty else {
             forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
         }
+        let servers = fallback.servers
         if Self.isUpstreamHost(domain, dohURL: policy.dohURL) {
-            forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply); return
+            forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply); return
+        }
+        guard fallback.bySwitch else {
+            forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
         }
         forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply) { [weak self] in
             self?.plainFallbacks.record()
-            self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: fallback, reply: reply)
+            self?.forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply)
         }
     }
 

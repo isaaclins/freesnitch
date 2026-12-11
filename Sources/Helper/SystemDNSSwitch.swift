@@ -19,6 +19,8 @@ struct NetworkServiceDNS: Equatable {
     /// Whether the service is turned on in System Settings. A service that
     /// is off is not worth naming as left alone.
     var enabled: Bool = true
+    /// Whether the service has an address on a network right now.
+    var connected: Bool = false
 }
 
 /// The Mac's network DNS settings. The helper uses SystemConfiguration, the
@@ -318,6 +320,40 @@ final class SystemDNSSwitch: @unchecked Sendable {
         return result
     }
 
+    /// The servers the proxy may fall back to while the Mac's DNS points at
+    /// it although the switch did not point it (#819): set to 127.0.0.1 by
+    /// hand in System Settings, as the DNS tab told users to before the
+    /// switch, or by a profile or another app. nil while the Mac does not
+    /// resolve through the proxy: neither the resolvers it uses now nor a
+    /// connected Wi-Fi or Ethernet service names 127.0.0.1 or ::1. The
+    /// second covers Tailscale, which takes every lookup and passes the ones
+    /// outside the tailnet on to that service's DNS server (#437).
+    ///
+    /// The proxy then treats lookups as it does with the switch on: they
+    /// arrive from the system resolver with no app attached, and its own DoH
+    /// server's name cannot be looked up through itself. The servers are the
+    /// other ones the Mac resolves with, the manual ones of its Wi-Fi and
+    /// Ethernet services and what their networks hand out; never a loopback
+    /// one.
+    static func handPointedFallback(settings: NetworkDNSSettings) -> [String]? {
+        let resolvers = settings.currentResolvers()
+        let live = (try? settings.services()) ?? []
+        // A service with a static address may get no DNS server from its
+        // network, so being connected is what counts.
+        let serviceNamesProxy = live.contains {
+            $0.eligible && ($0.connected || !$0.networkServers.isEmpty)
+                && ($0.manualServers ?? []).contains(where: DNSProxyAddress.reachesProxy)
+        }
+        let resolvesThroughProxy = resolvers.contains(where: DNSProxyAddress.reachesProxy)
+        guard resolvesThroughProxy || serviceNamesProxy else { return nil }
+        let mine = SystemDNSBackup(
+            services: live.filter(\.eligible).map { .init(id: $0.id, name: $0.name, servers: $0.manualServers) },
+            // Behind a VPN that passes lookups on to the proxy, its resolver
+            // would only send them back here.
+            resolvers: resolvesThroughProxy ? resolvers : [])
+        return fallbackServers(backup: mine, live: live)
+    }
+
     /// Enabled services the switch leaves alone on purpose, such as a VPN.
     static func leftAlone(_ services: [NetworkServiceDNS]) -> [String] {
         services.filter { $0.enabled && !$0.eligible }.map(\.name)
@@ -529,8 +565,12 @@ final class SystemNetworkDNSSettings: NetworkDNSSettings {
                 .flatMap { SCNetworkProtocolGetConfiguration($0) as? [String: Any] }?[kSCPropNetDNSServerAddresses as String] as? [String]
             let stateKey = "State:/Network/Service/\(id)/DNS" as CFString
             let network = store.flatMap { SCDynamicStoreCopyValue($0, stateKey) as? [String: Any] }?[kSCPropNetDNSServerAddresses as String] as? [String]
+            let connected = ["IPv4", "IPv6"].contains { family in
+                store.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Service/\(id)/\(family)" as CFString) } != nil
+            }
             return NetworkServiceDNS(id: id, name: name, manualServers: manual?.isEmpty == true ? nil : manual,
-                                     networkServers: network ?? [], eligible: eligible, enabled: enabled)
+                                     networkServers: network ?? [], eligible: eligible, enabled: enabled,
+                                     connected: connected)
         }
     }
 
