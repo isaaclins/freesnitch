@@ -243,8 +243,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     init(listener: NSXPCListener) throws {
         let proxy = DNSProxy()
         self.dns = proxy
+        let networkDNS = SystemNetworkDNSSettings()
+        proxy.handPointed = { SystemDNSSwitch.handPointedFallback(settings: networkDNS) }
         self.systemDNS = SystemDNSSwitch(
-            settings: SystemNetworkDNSSettings(),
+            settings: networkDNS,
             backups: SystemDNSBackupFile(),
             probe: { SystemDNSProbe.answers(name: DNSProxy.probeName, port: proxy.port) },
             onFallbackChange: { servers in proxy.systemFallback = servers })

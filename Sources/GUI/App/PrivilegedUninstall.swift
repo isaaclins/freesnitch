@@ -18,7 +18,9 @@ import Foundation
 enum PrivilegedUninstall {
     enum Failure: Error, Equatable {
         case cancelled
-        case failed(String)
+        /// `step` is the privileged step that stopped the run, or nil when the
+        /// exit code is not one of `Step`'s.
+        case failed(String, step: Step?)
     }
 
     /// The privileged steps, by the exit code each one stops the script with.
@@ -45,6 +47,54 @@ enum PrivilegedUninstall {
             case .database:
                 return String(localized: "FreeFirewall couldn’t delete its rules database.")
             }
+        }
+
+        /// Whether FreeFirewall's rules may still be loaded in pf when this step
+        /// is the one that failed. The first three steps are the ones that
+        /// empty the rules file and the anchor, so after a failure there the
+        /// Mac may still be filtering with the old rules. The later steps run
+        /// only after the anchor was flushed and loaded empty (#619).
+        var firewallRulesMayRemain: Bool {
+            switch self {
+            case .emptyAnchorFile, .flushAnchor, .loadEmptyAnchor: return true
+            case .commandLink, .insights, .database: return false
+            }
+        }
+
+        /// The headline of the Uninstall screen when this step failed. It names
+        /// what is left, so a failed data step no longer says the firewall
+        /// rules were not removed (#619).
+        var failureHeadline: String {
+            switch self {
+            case .emptyAnchorFile:
+                return String(localized: "FreeFirewall couldn’t empty its firewall rules file")
+            case .flushAnchor, .loadEmptyAnchor:
+                return String(localized: "FreeFirewall couldn’t clear its firewall rules")
+            case .commandLink:
+                return String(localized: "FreeFirewall couldn’t remove the freefirewall command")
+            case .insights:
+                return String(localized: "FreeFirewall couldn’t delete its connection history")
+            case .database:
+                return String(localized: "FreeFirewall couldn’t delete its rules database")
+            }
+        }
+
+        /// The body under that headline. It only says FreeFirewall has stopped
+        /// filtering when the firewall rules were cleared before this step.
+        var failureBody: String {
+            if firewallRulesMayRemain {
+                return String(localized: "FreeFirewall is turned off, but its firewall rules may still be loaded, so this Mac may still be filtering with them. Try again to clear them.")
+            }
+            return String(localized: "FreeFirewall is turned off and its firewall rules are cleared, so it isn’t protecting this Mac. Try again to remove the rest.")
+        }
+
+        /// What the command itself said, out of a `failureReason` for this
+        /// step: the reason starts with `failureDescription`, which the
+        /// headline already says, so the screen shows only the rest.
+        func commandMessage(in reason: String) -> String {
+            guard reason.hasPrefix(failureDescription) else { return reason }
+            return String(reason.dropFirst(failureDescription.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -125,7 +175,7 @@ enum PrivilegedUninstall {
         guard !DemoMode.isOn else { return .success(()) }
         let source = removingDatabase ? removeDatabase : keepDatabase
         guard let appleScript = NSAppleScript(source: source) else {
-            return .failure(.failed(String(localized: "The uninstall could not be prepared.")))
+            return .failure(.failed(String(localized: "The uninstall could not be prepared."), step: nil))
         }
         var errorInfo: NSDictionary?
         appleScript.executeAndReturnError(&errorInfo)
@@ -135,7 +185,7 @@ enum PrivilegedUninstall {
         if code == -128 { return .failure(.cancelled) }
         let message = (errorInfo[NSAppleScript.errorMessage] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return .failure(.failed(failureReason(code: code, message: message)))
+        return .failure(.failed(failureReason(code: code, message: message), step: Step(rawValue: code)))
     }
 
     /// The sentence the Uninstall screen shows for a failed run: which step

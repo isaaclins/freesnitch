@@ -52,7 +52,7 @@ final class UninstallFlowModel: ObservableObject {
         /// The step behind the password prompt failed: removing the firewall
         /// rules, the command link or the data. The helper is untouched; it is
         /// unregistered only after this step succeeds.
-        case cleanupFailed(String)
+        case cleanupFailed(String, step: PrivilegedUninstall.Step?)
         /// Everything is removed except the app bundle itself.
         case appKept(String)
     }
@@ -197,9 +197,9 @@ final class UninstallFlowModel: ObservableObject {
                     self.moveToTrash()
                 case .failure(.cancelled):
                     self.phase = .failed(.passwordCancelled)
-                case .failure(.failed(let reason)):
+                case .failure(.failed(let reason, let step)):
                     self.state.appendLog(level: "error", message: String(localized: "Uninstall could not finish removing the firewall rules and data: \(reason)"))
-                    self.phase = .failed(.cleanupFailed(reason))
+                    self.phase = .failed(.cleanupFailed(reason, step: step))
                 }
             }
         }
@@ -273,7 +273,7 @@ final class UninstallFlowModel: ObservableObject {
                 if ending == "rules" {
                     self.phase = .failed(.cleanupFailed(PrivilegedUninstall.failureReason(
                         code: PrivilegedUninstall.Step.flushAnchor.rawValue,
-                        message: "")))
+                        message: ""), step: .flushAnchor))
                     return
                 }
                 if ending == "helper" || ending == "both" {
@@ -469,11 +469,24 @@ struct UninstallFlowSheet: View {
             failureHeadline(String(localized: "The password prompt was cancelled"))
             Text("FreeFirewall is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                 .fixedSize(horizontal: false, vertical: true)
-        case .cleanupFailed(let reason):
-            failureHeadline(String(localized: "FreeFirewall couldn’t finish removing its firewall rules and data"))
-            Text("FreeFirewall is turned off and isn’t protecting this Mac. Try again to remove the rest.")
-                .fixedSize(horizontal: false, vertical: true)
-            reasonText(reason)
+        case .cleanupFailed(let reason, let step):
+            // `step` names what is left, so a failed data step no longer says
+            // the firewall rules stayed, and a failed flush no longer says
+            // FreeFirewall stopped filtering (#619).
+            if let step {
+                failureHeadline(step.failureHeadline)
+                Text(step.failureBody)
+                    .fixedSize(horizontal: false, vertical: true)
+                // The headline already names the step, so only what the
+                // command itself said is left to show.
+                let detail = step.commandMessage(in: reason)
+                if !detail.isEmpty { reasonText(detail) }
+            } else {
+                failureHeadline(String(localized: "FreeFirewall couldn’t finish removing its firewall rules and data"))
+                Text("FreeFirewall is turned off and isn’t protecting this Mac. Try again to remove the rest.")
+                    .fixedSize(horizontal: false, vertical: true)
+                reasonText(reason)
+            }
         case .appKept(let reason):
             failureHeadline(String(localized: "FreeFirewall couldn’t move itself to the Trash"))
             if flow.helperProblem == nil && flow.userDataLeft.isEmpty {

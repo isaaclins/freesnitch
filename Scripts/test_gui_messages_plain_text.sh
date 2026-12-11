@@ -84,6 +84,7 @@ quoted_arg_keys = [
     "Use %@ here",
     "Use in %@",
     "Stop Using in %@",
+    "Nothing in %@",
 ]
 def values(node):
     """Every translated text in an entry, plural and device variations included (#786)."""
@@ -104,9 +105,8 @@ for key in quoted_arg_keys:
 # A name reads the same way in English and in Russian: when the Russian text
 # puts a name argument in «», the English key quotes it too (#786). The few
 # entries below quote something that is not a name in Russian only, where the
-# grammar needs it (a category title, the name of a save operation).
+# grammar needs it (the name of a save operation).
 russian_only_quotes = {
-    "Nothing in %@",
     "Persisted boot policy %@ failed while the filter is off: %@ Turning the filter on saves the current rules again.",
     "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. FreeFirewall removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.",
     "Persisted boot policy %@ failed: %@ Live filtering remains unchanged. If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones.",
@@ -164,3 +164,9 @@ xcrun swiftc -O -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos13.0 -p
 grep -q 'String(localized: "A profile named “\\(trimmed)” already exists.")' "$ROOT/Sources/GUI/ViewModels/ProfileClient.swift" \
   || { echo "FAIL: the demo duplicate-name message differs from the real one"; exit 1; }
 echo "PASS: the demo duplicate-name message matches the real one"
+
+# 5. The Rules window's empty state quotes the section name, a profile or group
+#    name included, the same way in every language (#796).
+grep -qF 'String(localized: "Nothing in \(Profile.quoted(categoryTitle))")' "$ROOT/Sources/GUI/Views/RulesManager.swift" \
+  || { echo "FAIL: the Rules window's empty state shows the section name unquoted"; exit 1; }
+echo "PASS: the Rules window's empty state quotes the section name"

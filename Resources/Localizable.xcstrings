@@ -9139,7 +9139,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В разделе «%@» пусто"
+            "value" : "В разделе %@ пусто"
           }
         }
       }
@@ -16403,6 +16403,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить этот список блокировки?"
+          }
+        }
+      }
+    },
+    "FreeFirewall is turned off, but its firewall rules may still be loaded, so this Mac may still be filtering with them. Try again to clear them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall выключен, но его правила брандмауэра могут оставаться загруженными, поэтому этот Mac может по-прежнему фильтровать трафик по ним. Повторите попытку, чтобы снять их."
+          }
+        }
+      }
+    },
+    "FreeFirewall is turned off and its firewall rules are cleared, so it isn’t protecting this Mac. Try again to remove the rest." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall выключен, а его правила брандмауэра сняты, поэтому он не защищает этот Mac. Повторите попытку, чтобы удалить остальное."
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t empty its firewall rules file" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось очистить файл правил брандмауэра"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t clear its firewall rules" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось снять свои правила брандмауэра"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t remove the freefirewall command" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось удалить команду freefirewall"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t delete its connection history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось удалить историю соединений"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t delete its rules database" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось удалить базу данных правил"
           }
         }
       }
