@@ -9139,7 +9139,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В разделе «%@» пусто"
+            "value" : "В разделе %@ пусто"
           }
         }
       }
