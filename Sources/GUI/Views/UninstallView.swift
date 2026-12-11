@@ -477,12 +477,16 @@ struct UninstallFlowSheet: View {
                 failureHeadline(step.failureHeadline)
                 Text(step.failureBody)
                     .fixedSize(horizontal: false, vertical: true)
+                // The headline already names the step, so only what the
+                // command itself said is left to show.
+                let detail = step.commandMessage(in: reason)
+                if !detail.isEmpty { reasonText(detail) }
             } else {
                 failureHeadline(String(localized: "FreeSnitch couldn’t finish removing its firewall rules and data"))
                 Text("FreeSnitch is turned off and isn’t protecting this Mac. Try again to remove the rest.")
                     .fixedSize(horizontal: false, vertical: true)
+                reasonText(reason)
             }
-            reasonText(reason)
         case .appKept(let reason):
             failureHeadline(String(localized: "FreeSnitch couldn’t move itself to the Trash"))
             if flow.helperProblem == nil && flow.userDataLeft.isEmpty {

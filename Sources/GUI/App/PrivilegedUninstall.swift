@@ -87,6 +87,15 @@ enum PrivilegedUninstall {
             }
             return String(localized: "FreeSnitch is turned off and its firewall rules are cleared, so it isn’t protecting this Mac. Try again to remove the rest.")
         }
+
+        /// What the command itself said, out of a `failureReason` for this
+        /// step: the reason starts with `failureDescription`, which the
+        /// headline already says, so the screen shows only the rest.
+        func commandMessage(in reason: String) -> String {
+            guard reason.hasPrefix(failureDescription) else { return reason }
+            return String(reason.dropFirst(failureDescription.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     /// Flush the shared anchor, then remove root-owned data, then the app.

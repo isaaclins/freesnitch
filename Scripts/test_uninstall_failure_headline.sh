@@ -70,8 +70,18 @@ for step in [Step.emptyAnchorFile, .flushAnchor, .loadEmptyAnchor] {
 
 // Every step has its own text, none of it the old catch-all headline.
 let headlines = Step.allCases.map(\.failureHeadline)
-check(!headlines.contains("FreeSnitch couldn’t remove its helper and firewall rules"),
+check(!headlines.contains("FreeSnitch couldn’t finish removing its firewall rules and data"),
       "no step uses the old catch-all headline")
+
+// Under a headline that names the step, only the command's own words are
+// shown: the step sentence is not repeated.
+for step in Step.allCases {
+    check(step.commandMessage(in: step.failureDescription).isEmpty,
+          "\(step): a reason with nothing from the command shows nothing under the headline")
+    check(step.commandMessage(in: step.failureDescription + "\nOperation not permitted") == "Operation not permitted",
+          "\(step): the command's own message is kept")
+}
+check(Step.database.commandMessage(in: "something else") == "something else", "a reason that is not the step's is kept whole")
 
 if failures > 0 { print("uninstall failure headline: FAIL (\(failures))"); exit(1) }
 print("uninstall failure headline: PASS")
@@ -85,6 +95,7 @@ swiftc "$TMP/step.swift" "$TMP/main.swift" -o "$TMP/verify" 2>"$TMP/build.log" \
 VIEW="$ROOT/Sources/GUI/Views/UninstallView.swift"
 grep -q 'failureHeadline(step.failureHeadline)' "$VIEW" || fail "UninstallView does not use the failed step's headline"
 grep -q 'Text(step.failureBody)' "$VIEW" || fail "UninstallView does not use the failed step's body"
+grep -q 'step.commandMessage(in: reason)' "$VIEW" || fail "UninstallView repeats the step sentence under its headline"
 grep -q 'case cleanupFailed(String, step: PrivilegedUninstall.Step?)' "$VIEW" || fail "cleanupFailed does not carry the failed step"
 grep -q 'step: Step(rawValue: code)' "$SRC" || fail "PrivilegedUninstall.run does not report the failed step"
 printf 'uninstall failure headline: view wiring PASS\n'
