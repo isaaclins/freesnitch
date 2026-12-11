@@ -321,14 +321,19 @@ final class DNSProxy: @unchecked Sendable {
     /// How long a read of the Mac's DNS settings is used before the next
     /// lookup reads them again. Only the harness shortens it.
     var handPointedRefresh: TimeInterval = 5
-    /// How long a lookup waits for that read. A read takes well under a
-    /// millisecond; this only bounds a network settings store that hangs,
-    /// so a lookup is never held up by more than this.
+    /// How long lookups wait for one read, all of them together. A read
+    /// takes well under a millisecond; this only bounds a network settings
+    /// store that hangs. The lookups that arrive while a read is in flight
+    /// share one deadline, so a hanging read delays the proxy by this much
+    /// once, and later lookups use the last known value until it returns.
     static let handPointedReadWait: TimeInterval = 0.25
-    private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .utility)
+    /// The clock the refresh interval is measured on. Only the harness
+    /// changes it.
+    var now: () -> Date = Date.init
+    private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .userInitiated)
     private var handPointedValue: [String]?
     private var handPointedReadAt: Date?
-    private var handPointedRead: DispatchGroup?
+    private var handPointedRead: (group: DispatchGroup, deadline: DispatchTime)?
 
     /// Where this lookup stands: the servers it may fall back to while the
     /// Mac's DNS points at the proxy, nil when it does not, and whether the
@@ -338,23 +343,24 @@ final class DNSProxy: @unchecked Sendable {
     func currentFallback() -> (servers: [String], bySwitch: Bool)? {
         systemLock.lock()
         if let stored = storedSystemFallback { systemLock.unlock(); return (stored, true) }
-        let stale = handPointedReadAt.map { Date().timeIntervalSince($0) >= handPointedRefresh } ?? true
-        let group = stale ? startHandPointedReadLocked() : nil
+        let stale = handPointedReadAt.map { now().timeIntervalSince($0) >= handPointedRefresh } ?? true
+        let read = stale ? startHandPointedReadLocked() : nil
         systemLock.unlock()
         // A stale value would judge the first lookup after the user changed
         // their DNS by the old setting, so the lookup waits for the read.
-        _ = group?.wait(timeout: .now() + Self.handPointedReadWait)
+        if let read { _ = read.group.wait(timeout: read.deadline) }
         systemLock.lock(); defer { systemLock.unlock() }
         return handPointedValue.map { ($0, false) }
     }
 
-    /// Starts a read unless one is running; the group of the one in flight.
-    private func startHandPointedReadLocked() -> DispatchGroup? {
+    /// Starts a read unless one is in flight; the one in flight.
+    private func startHandPointedReadLocked() -> (group: DispatchGroup, deadline: DispatchTime)? {
         if let running = handPointedRead { return running }
         guard let handPointed else { return nil }
         let group = DispatchGroup()
         group.enter()
-        handPointedRead = group
+        let read = (group: group, deadline: DispatchTime.now() + Self.handPointedReadWait)
+        handPointedRead = read
         handPointedQueue.async { [weak self] in
             let value = handPointed()
             if let self {
@@ -365,13 +371,13 @@ final class DNSProxy: @unchecked Sendable {
                         : "the Mac's DNS points at the proxy without the switch; lookups are filtered as with the switch on")
                 }
                 self.handPointedValue = value
-                self.handPointedReadAt = Date()
+                self.handPointedReadAt = self.now()
                 self.handPointedRead = nil
                 self.systemLock.unlock()
             }
             group.leave()
         }
-        return group
+        return read
     }
 
     var onBlock: ((String, String?) -> Void)?

@@ -34,8 +34,9 @@
 #      the proxy, other lookups stay on DoH, the blocklist and host rules
 #      still apply, and the fallback servers are never a loopback one. The
 #      first lookup after the change already sees it, the first after setting
-#      it back is asked about again, and a hanging settings read never holds
-#      a lookup up.
+#      it back is asked about again, and lookups that arrive during a hanging
+#      settings read share one short wait. A connected static-address service
+#      set to 127.0.0.1 counts as pointed.
 #  8b. Only a lookup that went to plain DNS because DoH failed is counted as
 #      unencrypted, and the count forgets it after ten minutes (#806).
 #  10. A Wi-Fi or Ethernet service that shows up while the Mac is pointed is
@@ -441,12 +442,21 @@ struct Verify {
             hand.setByUser("eth", ["127.0.0.1"])
             checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand) == nil,
                           "a service with no network set to 127.0.0.1 does not count")
+            // Ethernet with a static address: no DNS server from the network,
+            // but connected.
+            hand.list = hand.list.map {
+                $0.id == "eth" ? NetworkServiceDNS(id: "eth", name: "USB LAN", manualServers: ["127.0.0.1"], networkServers: [],
+                                                   eligible: true, connected: true) : $0
+            }
+            checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand) == ["192.168.1.1"],
+                          "a connected static-address service set to 127.0.0.1 counts: \(SystemDNSSwitch.handPointedFallback(settings: hand) ?? [])")
 
             let upstream = try FakeUpstream()
             let proxy = DNSProxy()
             let port = freePort()
             proxy.plainDNSPort = upstream.port
-            proxy.handPointedRefresh = 0.2
+            let clock = Box(Date(timeIntervalSince1970: 2_000_000))
+            proxy.now = { clock.value }
             // The DoH server as a hostname, like the default, at an address
             // that does not answer: reaching it needs the plain fallback.
             proxy.dohURL = "https://doh.example:1/dns-query"
@@ -472,7 +482,7 @@ struct Verify {
             // The user points the Mac at the proxy. The very next lookups are
             // judged by the new setting, with no wait for a background read.
             pointed.value = ["127.0.0.1"]
-            Thread.sleep(forTimeInterval: 0.25)
+            clock.value += proxy.handPointedRefresh
             let started = Date()
             let host = ask("doh.example", port: port)
             checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
@@ -496,19 +506,21 @@ struct Verify {
                           "the switch's own fallback wins while it is set")
             proxy.systemFallback = nil
 
-            Thread.sleep(forTimeInterval: 0.25)
+            clock.value += proxy.handPointedRefresh
             _ = ask("after.example", port: port)
             checks.expect(asked.value.last == "after.example", "set back: the next lookup is asked about again: \(asked.value)")
 
-            // A settings read that hangs holds a lookup up by a quarter of a
-            // second at most, and the answer falls back to the last value.
+            // A settings read that hangs: a burst of lookups arriving during it
+            // shares one quarter-second wait, and the read is not started again.
             let release = DispatchSemaphore(value: 0)
-            proxy.handPointed = { release.wait(); return nil }
-            Thread.sleep(forTimeInterval: 0.25)
-            let slowStart = Date()
-            _ = ask("slow.example", port: port)
-            let slow = Date().timeIntervalSince(slowStart)
-            checks.expect(slow < 1 && asked.value.last == "slow.example", "a hanging settings read does not hold a lookup up: \(slow) s")
+            let reads = Box(0)
+            proxy.handPointed = { reads.value += 1; release.wait(); return nil }
+            clock.value += proxy.handPointedRefresh
+            let burstStart = Date()
+            DispatchQueue.concurrentPerform(iterations: 20) { i in _ = ask("burst\(i).example", port: port) }
+            let burst = Date().timeIntervalSince(burstStart)
+            checks.expect(burst < 1.5, "20 lookups during a hanging settings read take one short wait, not one each: \(burst) s")
+            checks.expect(reads.value == 1, "and only one read runs: \(reads.value)")
             release.signal()
         }
 
