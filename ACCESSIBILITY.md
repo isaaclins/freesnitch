@@ -15,7 +15,7 @@ FreeFirewall is built with standard SwiftUI and AppKit controls (lists, tables, 
 - Icon-only buttons have spoken names: allow, deny and remove-rule on each Network Monitor row (they name the app or host they act on), add, import and export rules, edit and search a blocklist, create and delete a profile, reload on Insights, and the close buttons on banners and the map.
 - Buttons that can't be used right now are reported as dimmed, not just drawn faded.
 - Each place on the connection map is a pin with its name and number of connections. The map's menu, the house button in the corner named "Locations and your Mac", lists every place that has a pin under Locations, with the same counts. Picking one opens the place's card with the apps that reached it.
-- A new connection alert asks VoiceOver to announce it ("Discord wants to connect to gateway.discord.gg") when it appears and when the next one replaces it, and its window is named Connection Alert.
+- A new connection alert asks VoiceOver to announce it ("Weather wants to connect to weatherkit.apple.com") when it appears and when the next one replaces it, and its window is named Connection Alert.
 - Checkboxes that turn a blocklist on or off (Rules and Profiles) are named after the list, and the blocklist editor's fields are named Name, URL and Entries.
 - Pictures that only repeat the text next to them, such as app icons and status symbols, are skipped, so VoiceOver doesn't read symbol names like "Selected". The steps of the uninstall dialog say Done, In progress, Not started or Needs attention.
 - Traffic bars on the Network Monitor are read as "Sent ..., received ...".
