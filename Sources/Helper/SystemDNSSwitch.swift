@@ -318,6 +318,26 @@ final class SystemDNSSwitch: @unchecked Sendable {
         return result
     }
 
+    /// The servers the proxy may fall back to while the Mac's DNS points at
+    /// it although the switch did not point it (#819): set to 127.0.0.1 by
+    /// hand in System Settings, as the DNS tab told users to before the
+    /// switch, or by a profile or another app. nil while the Mac does not
+    /// resolve through the proxy. The proxy then treats lookups as it does
+    /// with the switch on: they arrive from the system resolver with no app
+    /// attached, and its own DoH server's name cannot be looked up through
+    /// itself. The servers are the other ones the Mac resolves with, the
+    /// manual ones of its Wi-Fi and Ethernet services and what their
+    /// networks hand out; never a loopback one.
+    static func handPointedFallback(settings: NetworkDNSSettings) -> [String]? {
+        let resolvers = settings.currentResolvers()
+        guard resolvers.contains(where: DNSProxyAddress.reachesProxy) else { return nil }
+        let live = (try? settings.services()) ?? []
+        let mine = SystemDNSBackup(
+            services: live.filter(\.eligible).map { .init(id: $0.id, name: $0.name, servers: $0.manualServers) },
+            resolvers: resolvers)
+        return fallbackServers(backup: mine, live: live)
+    }
+
     /// Enabled services the switch leaves alone on purpose, such as a VPN.
     static func leftAlone(_ services: [NetworkServiceDNS]) -> [String] {
         services.filter { $0.enabled && !$0.eligible }.map(\.name)

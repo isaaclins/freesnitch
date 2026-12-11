@@ -314,6 +314,60 @@ final class DNSProxy: @unchecked Sendable {
     /// says nothing about whether DoH works.
     let plainFallbacks = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
 
+    /// Says whether the Mac's DNS points at the proxy without the switch
+    /// (#819), as the servers to fall back to, nil when it does not. Read
+    /// off the query path and at most every few seconds, so a slow network
+    /// settings read never holds up a lookup. The switch's own
+    /// `systemFallback` wins while it is set.
+    var handPointed: (() -> [String]?)?
+    static let handPointedRefresh: TimeInterval = 5
+    private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .utility)
+    private var handPointedValue: [String]?
+    private var handPointedReadAt: Date?
+    private var handPointedReading = false
+
+    /// The servers this lookup may fall back to: set while the Mac's DNS
+    /// points at the proxy, by the switch or by hand, and nil otherwise.
+    func currentFallback() -> [String]? {
+        systemLock.lock()
+        if let stored = storedSystemFallback { systemLock.unlock(); return stored }
+        let value = handPointedValue
+        let stale = handPointedReadAt.map { Date().timeIntervalSince($0) >= Self.handPointedRefresh } ?? true
+        let read = handPointed != nil && stale && !handPointedReading
+        if read { handPointedReading = true }
+        systemLock.unlock()
+        if read { readHandPointed() }
+        return value
+    }
+
+    private func readHandPointed() {
+        guard let handPointed else { return }
+        handPointedQueue.async { [weak self] in
+            let value = handPointed()
+            guard let self else { return }
+            self.systemLock.lock()
+            if value != self.handPointedValue {
+                PSLog.info(PSLog.dns, value == nil
+                    ? "the Mac's DNS no longer points at the proxy"
+                    : "the Mac's DNS points at the proxy without the switch; lookups are filtered as with the switch on")
+            }
+            self.handPointedValue = value
+            self.handPointedReadAt = Date()
+            self.handPointedReading = false
+            self.systemLock.unlock()
+        }
+    }
+
+    /// Reads the Mac's DNS settings now, so the first lookups after the
+    /// proxy starts already know whether the Mac points at it.
+    func refreshHandPointed() {
+        systemLock.lock()
+        let read = handPointed != nil && !handPointedReading
+        if read { handPointedReading = true }
+        systemLock.unlock()
+        if read { readHandPointed() }
+    }
+
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
@@ -375,6 +429,7 @@ final class DNSProxy: @unchecked Sendable {
         // them so this start binds cleanly instead of leaking them.
         listeners.forEach { $0.cancel() }
         listeners = []
+        refreshHandPointed()
         // Running from before the first listener starts: a bind can fail on
         // `queue` before this function returns, and that failure must stick.
         let gen = beginGeneration(running: true)
@@ -541,7 +596,7 @@ final class DNSProxy: @unchecked Sendable {
             reply(nil); return
         }
         let domain = q.name.lowercased()
-        let fallback = systemFallback
+        let fallback = currentFallback()
         // One snapshot decides this query from here on, including the resolver
         // it is eventually forwarded to. A policy change that lands mid query
         // applies to the next query, never to half of this one.
