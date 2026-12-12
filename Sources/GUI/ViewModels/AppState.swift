@@ -910,9 +910,10 @@ final class AppState: ObservableObject {
             closeAlert(id: id, because: closing)
         case .answeredFromCommandLine:
             closeAlert(id: id, because: closing)
-        case .answeredHere:
+        case .answeredHere, .decidedByRememberedRule:
             // Never comes from the helper: an answer given in this app closed
-            // the question in resolveAlert already.
+            // the question, and the ones its rule decides, in resolveAlert
+            // already.
             break
         }
     }
@@ -996,12 +997,25 @@ final class AppState: ObservableObject {
             }
             return
         }
+        // The same app often asks again for the host's other addresses or
+        // ports while this question waited. The rule just made decides those
+        // too, so they close with this answer instead of each needing one.
+        for id in pendingAlerts.idsDecided(by: rule) {
+            if closeAlert(id: id, because: .decidedByRememberedRule(allow: allow)) {
+                withdrawPendingAlertFromHelper(id)
+            }
+        }
+        // A rule that is already stored is not stored again: the stored one
+        // is sent back under its own id with one more hit, so the helper
+        // replaces it in place.
+        let toStore = RuleDuplicates.absorbing(rule, into: rules, at: Date())
+            .flatMap { absorbed in absorbed.rules.first { $0.id == absorbed.keptID } } ?? rule
         saveRememberedRule(UnsavedRememberedAnswer(processName: alert.connection.processName,
                                                    destination: alert.connection.remoteHost.isEmpty
                                                        ? alert.connection.remoteIP
                                                        : alert.connection.remoteHost,
                                                    allow: allow,
-                                                   rule: rule,
+                                                   rule: toStore,
                                                    reason: ""))
     }
 

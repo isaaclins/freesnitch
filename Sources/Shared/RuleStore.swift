@@ -67,6 +67,23 @@ public final class RuleStore: @unchecked Sendable {
             rules.append(stamped)
             return stamped
         }
+
+        /// Like `appendToActiveProfile`, for a remembered alert answer: when
+        /// a stored rule already decides the same thing, that rule counts one
+        /// more hit instead of a copy being stored (RuleDuplicates). Returns
+        /// the rule as stored, the kept one or the new one.
+        @discardableResult
+        public mutating func rememberInActiveProfile(_ rule: Rule, at now: Date) -> Rule {
+            var stamped = rule
+            stamped.profile = activeProfileName
+            if let absorbed = RuleDuplicates.absorbing(stamped, into: rules, at: now),
+               let kept = absorbed.rules.first(where: { $0.id == absorbed.keptID }) {
+                rules = absorbed.rules
+                return kept
+            }
+            rules.append(stamped)
+            return stamped
+        }
     }
 
     /// Errors from SQLite itself carry this domain and, where SQLite gave one,

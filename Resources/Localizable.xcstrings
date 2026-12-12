@@ -16426,6 +16426,26 @@
           }
         }
       }
+    },
+    "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Blocked %@ from reaching %@ with the rule just remembered for another of its questions." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

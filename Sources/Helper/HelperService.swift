@@ -1734,15 +1734,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                               ruleMessage: reason,
                                               message: "\(base) No rule was stored: \(reason)")
         }
-        var storedProfile = rule.profile
+        var storedRule = rule
         do {
             try RuleTransportBoundary.validate(rule: rule)
             _ = try mutatePolicy { draft in
                 // Stamp the profile that is active as this commits, so a
                 // profile switch between building the rule and storing it
                 // cannot park the rule in a profile that is not enforced.
+                // A rule that is already stored counts one more hit instead
+                // of being stored again.
                 var updated = draft
-                storedProfile = updated.appendToActiveProfile(rule).profile
+                storedRule = updated.rememberInActiveProfile(rule, at: now)
                 // The incoming rules were checked in full above. The stored
                 // ones are only bounded: a row saved before a newer content
                 // check (#57, #488) must not refuse every later change.
@@ -1775,9 +1777,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                           resolvedAt: now,
                                           descriptor: alert,
                                           ruleStored: true,
-                                          ruleID: rule.id,
+                                          ruleID: storedRule.id,
                                           ruleMessage: ruleMessage,
-                                          message: "\(base) Remembered \(remembered) with \(scope) scope in the \(storedProfile) profile.")
+                                          message: "\(base) Remembered \(remembered) with \(scope) scope in the \(storedRule.profile) profile.")
     }
 
     /// Kept for apps from before #267; the app now reads the switch from the
