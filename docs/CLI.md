@@ -438,6 +438,12 @@ freesnitch alerts answer <ID> --allow|--deny [--scope process|domain|ip|port]
 Rules created this way go through the same helper-owned validation and the same
 policy generation as `rules add`, and appear in `freesnitch rules list`.
 
+A remembered answer that would repeat an enabled rule already stored in the
+active profile (same app, destination, port, verdict, scope, priority and
+group) stores no copy: the stored rule's hit count goes up by one, and its
+expiry is extended if the answer lasts longer. `ruleId` then names that stored
+rule. `rules add` never merges.
+
 ### Timeouts, fail-open, and answering exactly once
 
 - An alert stays answerable for at most 55 seconds, which is deliberately
