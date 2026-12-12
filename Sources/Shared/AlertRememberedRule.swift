@@ -1,10 +1,14 @@
 import Foundation
 
 /// How much of a connection a remembered alert answer covers. The dialog
-/// offers these three and the rule honours each of them (#129).
-public enum AlertRememberScope: String, CaseIterable, Sendable {
+/// offers these and the rule honours each of them (#129).
+public enum AlertRememberScope: Hashable, Sendable {
     case anywhere
     case thisHost
+    /// The named domain and every name under it, at a level of the host the
+    /// Public Suffix List allows: `cdn.example.com` or `example.com` for
+    /// `api.cdn.example.com`, never `co.uk` or `github.io`.
+    case domain(String)
     case thisAddressAndPort
 }
 
@@ -33,7 +37,19 @@ extension Connection {
 
     /// The scopes an alert for this connection can really be remembered at.
     public var availableRememberScopes: [AlertRememberScope] {
-        AlertRememberScope.allCases.filter { $0 != .thisAddressAndPort || pinnedAddressAndPort != nil }
+        pinnedAddressAndPort == nil ? [.anywhere, .thisHost] : [.anywhere, .thisHost, .thisAddressAndPort]
+    }
+
+    /// The scopes the dialog offers: those above, with every domain level of
+    /// the host name after "this host", nearest first. A connection known
+    /// only by its address has no levels.
+    public func rememberScopes(suffixes: PublicSuffixList) -> [AlertRememberScope] {
+        var scopes = availableRememberScopes
+        guard let host = rememberedHostDestination.host else { return scopes }
+        let levels = suffixes.domainLevels(of: host).map(AlertRememberScope.domain)
+        let after = scopes.firstIndex(of: .thisHost).map { $0 + 1 } ?? scopes.count
+        scopes.insert(contentsOf: levels, at: after)
+        return scopes
     }
 
     /// The rule a remembered alert answer creates, or nil when no rule is as
@@ -73,6 +89,15 @@ extension Connection {
             scopedHost = ruleHost
             scopedIP = ruleIP
             ruleScope = usesAddress ? .ip : .domain
+        case .domain(let level):
+            // Only a parent of this host, or the host itself, starting at a
+            // label boundary, and never a single label. Anything else would
+            // cover names the user was never asked about.
+            guard let name = ruleHost.map(lowercasedHostName) else { return nil }
+            let base = lowercasedHostName(level)
+            guard base.contains("."), name == base || name.hasSuffix("." + base) else { return nil }
+            scopedHost = "*." + base
+            ruleScope = .domain
         case .thisAddressAndPort:
             // Pinning to an address and port needs both. Without them no rule
             // is as narrow as the one asked for: the host would cover every

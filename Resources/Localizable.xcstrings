@@ -16426,6 +16426,27 @@
           }
         }
       }
+    },
+    "%@ and subdomains" : {
+      "comment" : "An alert scope: a domain such as example.com and every name under it",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ и поддомены"
+          }
+        }
+      }
+    },
+    "Creates a rule for %@ reaching %@ and its subdomains, %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создаёт правило для %@ при подключении к %@ и его поддоменам, %@."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
