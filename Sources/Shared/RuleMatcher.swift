@@ -78,7 +78,7 @@ fileprivate func parsePreparedIPv4Address(_ raw: String) -> UInt32? {
 /// reports query names without it (#284). One final dot is dropped from both
 /// the rule and the flow. A lone "." stays as it is, so it never turns into
 /// an empty name that matches flows without a hostname.
-fileprivate func lowercasedHostName(_ host: String) -> String {
+func lowercasedHostName(_ host: String) -> String {
     var name = host
     if name.utf8.count > 1, name.utf8.last == 46 { name.removeLast() }
     return name.utf8.contains(where: { ($0 >= 65 && $0 <= 90) || $0 >= 128 }) ? name.lowercased() : name

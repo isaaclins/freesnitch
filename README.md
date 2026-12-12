@@ -146,7 +146,7 @@ A live world map of connections reported by the helper, with a per-process bandw
 The rules UI includes All Rules, Active, Deny, Temporary, Unapproved categories, Rule Groups, and Blocklists in the sidebar. Each rule shows process, allow or deny action, priority, and hit count. Search by process or remote host. Match glob hostnames, CIDR ranges, and port-specific rules, with time-bounded rules supported by expiry dates in the rule model and matcher.
 
 ### Connection Alerts
-Alert mode can show a decision window for a new connection, with Allow or Deny, a remember choice, and controls for scope and duration. The current alert handler records a remembered rule using the connection host or IP; scope and duration selections are not yet applied. The app has three modes: Alert, Silent Allow, and Silent Deny. Switch modes from the menubar. Whatever the mode, the Mac's own DNS resolver (`mDNSResponder`, which looks up names for every app) is allowed unless a rule for it, or for the app a lookup is made for, says otherwise, so name lookups never stop while a question waits for an answer.
+Alert mode can show a decision window for a new connection, with Allow or Deny, a remember choice, and controls for scope and duration. The current alert handler records a remembered rule using the connection host or IP; scope and duration selections are not yet applied. For a host name, the scope can also be a domain and its subdomains, at any level from the host down to the name its owner registered: for `api.cdn.example.com` that is `cdn.example.com` or `example.com`. The levels stop at the [Public Suffix List](https://publicsuffix.org/), so a name many owners share, such as `co.uk`, `github.io` or `cloudfront.net`, is never offered. The app has three modes: Alert, Silent Allow, and Silent Deny. Switch modes from the menubar. Whatever the mode, the Mac's own DNS resolver (`mDNSResponder`, which looks up names for every app) is allowed unless a rule for it, or for the app a lookup is made for, says otherwise, so name lookups never stop while a question waits for an answer.
 
 ### DNS over HTTPS
 Built-in DoH client with example upstreams for Cloudflare, Quad9, and Google, plus support for a custom DoH endpoint. When Enforcement is enabled, the helper can run a local DNS proxy on `127.0.0.1:53` and filter queries sent to that proxy before forwarding allowed queries over DoH.
@@ -382,7 +382,10 @@ Especially welcome:
 - [Objective Development](https://www.obdev.at/) for shaping what an outbound firewall UI should feel like with Little Snitch
 - [1Hosts](https://github.com/badmojr/1Hosts), [OISD](https://oisd.nl/), [StevenBlack](https://github.com/StevenBlack/hosts) and [HaGeZi](https://github.com/hagezi/dns-blocklists) for the blocklist work everyone in this space stands on top of
 - Cloudflare, Quad9 and Google for free public DoH resolvers
+- The [Public Suffix List](https://publicsuffix.org/) by Mozilla and its contributors, which decides where the domain levels an alert offers stop
 
 ## License
 
 MIT. See [LICENSE](LICENSE). Use it, fork it, or ship it under your own name if you want. The only requirement is that the license notice stays.
+
+`Resources/public_suffix_list.dat` is Mozilla's Public Suffix List, shipped unchanged under the [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/), as its header says. `Scripts/update_public_suffix_list.sh` refreshes it.

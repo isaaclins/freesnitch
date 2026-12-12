@@ -58,6 +58,12 @@ targets:
       # built in Xcode; translations live next to the English source text.
       - path: Resources/Localizable.xcstrings
       - path: Resources/InfoPlist.xcstrings
+      # Mozilla's Public Suffix List (MPL-2.0): where the domain levels an
+      # alert offers stop, so co.uk or github.io is never one of them.
+      # Refreshed with Scripts/update_public_suffix_list.sh.
+      - path: Resources/public_suffix_list.dat
+        type: file
+        buildPhase: resources
     info:
       path: Sources/GUI/Info.plist
       properties:
