@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays #396: `brew uninstall --cask freesnitch` starts the app with
+# Replays #396: `brew uninstall --cask freefirewall` starts the app with
 # `open -n -W ... --args --remove-network-extension --removal-report <file>`.
 # `open -W` drops the app's exit status and standard error, so the reason
 # macOS gave for a failed removal must reach the cask through that file: one
@@ -25,7 +25,7 @@ struct Check {
         // The arguments exactly as the cask passes them through `open --args`.
         let report = dir + "/report"
         FileManager.default.createFile(atPath: report, contents: Data())
-        let args = ["/Applications/FreeSnitch.app/Contents/MacOS/FreeSnitch", "--remove-network-extension", "--removal-report", report]
+        let args = ["/Applications/FreeFirewall.app/Contents/MacOS/FreeFirewall", "--remove-network-extension", "--removal-report", report]
         expect(RemovalReport.path(in: args) == report, "the report path is not read from the cask's arguments")
         expect(RemovalReport.path(in: ["app", "--remove-network-extension"]) == nil, "a path is found where the cask passed none")
         expect(RemovalReport.path(in: ["app", "--removal-report"]) == nil, "a missing path after the flag is not rejected")

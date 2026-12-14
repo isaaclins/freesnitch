@@ -9,7 +9,7 @@ Fixes #
 <!-- What you ran or clicked, and on which macOS version. Say plainly what you could not test,
      for example the signed firewall build or a real network extension. -->
 
-- [ ] `xcodegen generate --spec project.yml && xcodebuild -project FreeSnitch.xcodeproj -scheme FreeSnitch CODE_SIGNING_ALLOWED=NO build` is clean
+- [ ] `xcodegen generate --spec project.yml && xcodebuild -project FreeFirewall.xcodeproj -scheme FreeFirewall CODE_SIGNING_ALLOWED=NO build` is clean
 - [ ] `bash Scripts/audit_firewall_safety.sh` passes
 - [ ] The `Scripts/test_*.sh` that cover what I changed pass
 

@@ -118,7 +118,7 @@ final class BlocklistManager: @unchecked Sendable {
     }
 
     /// Downloads the domain lists and the address feeds side by side. This is
-    /// what "Refresh Lists", `freesnitch blocklists refresh` and a profile's
+    /// what "Refresh Lists", `freefirewall blocklists refresh` and a profile's
     /// blocklist change all mean: both kinds of list (#491). The answer is the
     /// domain lists' result plus the address feeds that could not be
     /// downloaded (#497) and whether the feed settings were saved (#628).
@@ -421,7 +421,7 @@ final class BlocklistManager: @unchecked Sendable {
         if list.url.trimmingCharacters(in: .whitespaces).isEmpty { return .names([]) }
         guard let url = URL(string: list.url) else { return .failed(.invalidURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
-        req.setValue("FreeSnitch/0.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
         do {
             // `data(for:)` holds the whole response before anything here can
             // look at its size, so a huge or endless body would grow the
@@ -857,7 +857,7 @@ final class BlocklistManager: @unchecked Sendable {
             return .failure(IPFeedFailure.notHTTPS.helperText)
         }
         var request = URLRequest(url: url, timeoutInterval: 30)
-        request.setValue("FreeSnitch/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
         do {
             // `data(for:)` waits for and allocates the complete response before
             // this code can inspect its size. AsyncBytes lets us stop at the

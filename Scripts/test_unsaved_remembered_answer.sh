@@ -60,8 +60,8 @@ var list = UnsavedRememberedAnswers()
 check(list.isEmpty && list.current == nil, "nothing is shown before a save fails")
 
 // The helper's own refusal, word for word.
-list.record(answer(rule, "The FreeSnitch helper is not connected."))
-check(list.current?.reason == "The FreeSnitch helper is not connected.",
+list.record(answer(rule, "The FreeFirewall helper is not connected."))
+check(list.current?.reason == "The FreeFirewall helper is not connected.",
       "a refused save is shown with the helper's reason")
 check(list.current?.rule.id == rule.id && list.current?.rule.action == .deny,
       "the shown answer carries the exact rule that was refused, for Try Again")

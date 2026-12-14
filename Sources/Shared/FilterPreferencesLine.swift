@@ -16,7 +16,7 @@ import Foundation
 /// use it from the main queue only.
 ///
 /// A closed line runs nothing. The app closes it in demo mode, so a demo
-/// running on a Mac where FreeSnitch is installed never reads or saves the
+/// running on a Mac where FreeFirewall is installed never reads or saves the
 /// real content filter configuration (#388).
 final class FilterPreferencesLine {
     typealias Operation = (_ done: @escaping () -> Void) -> Void

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-// The FreeSnitch mark split into layers for the Icon Composer document in
+// The FreeFirewall mark split into layers for the Icon Composer document in
 // Resources/AppIcon.icon (macOS 26 and later). Same geometry as
 // render_icon.swift, but without the plate: the system draws the icon shape,
 // its background fill and its light, dark, clear and tinted looks. Each layer

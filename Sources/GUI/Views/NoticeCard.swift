@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The one shape FreeSnitch uses to say something is wrong or worth knowing.
+/// The one shape FreeFirewall uses to say something is wrong or worth knowing.
 ///
 /// It replaces the full-bleed coloured strips this app used to paint across the
 /// top of a panel. macOS does not have edge-to-edge status bands: System

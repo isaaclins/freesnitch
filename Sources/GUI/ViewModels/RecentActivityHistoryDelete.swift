@@ -9,7 +9,7 @@ import Foundation
 /// through without asking ("Allowed Safari to reach example.com ..."). Both
 /// are the history the delete promises to remove, so they go with it.
 /// Everything else in that list (a rejected change, a helper that failed to
-/// register, a rule the helper refused) is about FreeSnitch itself and stays.
+/// register, a rule the helper refused) is about FreeFirewall itself and stays.
 enum RecentActivityHistoryDelete {
     /// The helper's log levels for a DNS lookup it answered or refused.
     static let lookupLevels: Set<String> = ["resolve", "block"]

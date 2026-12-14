@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The window's real `NSToolbar`.
 ///
-/// FreeSnitch used to draw its own toolbar inside the content: a row of
+/// FreeFirewall used to draw its own toolbar inside the content: a row of
 /// borderless glyphs and a text field on a tinted strip. That is a drawing of a
 /// toolbar. A real one lives in the title bar, is laid out by the system, gets
 /// the unified titlebar treatment, participates in full screen, keeps its
@@ -234,7 +234,7 @@ final class MainToolbarController: NSObject, NSToolbarDelegate, NSSearchFieldDel
 /// zero and the title slides back beside the sidebar button, the way Finder's
 /// does, without anyone computing toolbar item widths by hand.
 final class ContentTitleView: NSView {
-    private let titleLabel = NSTextField(labelWithString: "FreeSnitch")
+    private let titleLabel = NSTextField(labelWithString: "FreeFirewall")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let stack = NSStackView()
     private var leadingInset: NSLayoutConstraint!

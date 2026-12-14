@@ -56,7 +56,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// Once macOS asks the person to allow the removal, they get this long.
     static let approvalTimeout: TimeInterval = 600
     static let noAnswer = String(localized: "macOS did not answer in time.")
-    static let filterSettingsKept = String(localized: "macOS did not let FreeSnitch remove its network filter settings.")
+    static let filterSettingsKept = String(localized: "macOS did not let FreeFirewall remove its network filter settings.")
 
     @Published var status: Status = .idle
     @Published var uninstallState: UninstallState = .idle
@@ -96,7 +96,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     private let filterPreferences: FilterPreferencesLine
     /// `FREESNITCH_DEMO=1`: sample data only. Nothing here reads or saves the
     /// content filter configuration or submits a system extension request, so
-    /// a demo on a Mac where FreeSnitch is installed leaves it alone (#388).
+    /// a demo on a Mac where FreeFirewall is installed leaves it alone (#388).
     private let demo: Bool
     private var persistenceWorkItem: DispatchWorkItem?
     /// Whether the filter is turned off (by the app, or in System Settings) or
@@ -259,8 +259,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             status = .unsupported
             return
         case .unreadable(let error):
-            fail(String(localized: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again."),
-                 logged: "FreeSnitch couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeSnitch from the disk image, then open it again.")
+            fail(String(localized: "FreeFirewall couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeFirewall from the disk image, then open it again."),
+                 logged: "FreeFirewall couldn't check its own app for the network extension, so the network filter stays off: \(error). Reinstall FreeFirewall from the disk image, then open it again.")
             return
         }
         status = .activating
@@ -306,7 +306,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     ///
     /// It touches the extension and the content filter only. Unregistering the
     /// privileged helper is a later step of the same flow, and that flow is the
-    /// only place FreeSnitch is allowed to do it: unregistering the service
+    /// only place FreeFirewall is allowed to do it: unregistering the service
     /// outside an uninstall the user confirmed is the failure #24 was filed for.
     func deactivateForUninstall() {
         // The demo's uninstall screen walks through the steps on sample data:
@@ -366,7 +366,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// Distinct from `disableFilter`, which deliberately keeps the
     /// configuration installed so enforcement can be switched back on without
     /// re-approving anything. Removal is only correct when the user is taking
-    /// FreeSnitch off the machine.
+    /// FreeFirewall off the machine.
     ///
     /// The completion runs on the main queue in every path and says whether no
     /// configuration is left: removed now, or there was none. A failed read or
@@ -622,17 +622,23 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                     configuration.vendorConfiguration = vendorConfiguration
                 }
                 mgr.providerConfiguration = configuration
+                // Every save sets the name System Settings shows for the
+                // filter, so a filter saved as FreeSnitch before the rename
+                // (#812) is called FreeFirewall after the next save, not only
+                // after it is turned off and on again.
+                mgr.localizedDescription = "FreeFirewall"
                 if shouldEnable {
-                    mgr.localizedDescription = "FreeSnitch"
                     mgr.isEnabled = true
                 }
                 mgr.saveToPreferences { saveError in
                     DispatchQueue.main.async {
+                        if saveError != nil {
+                            mgr.localizedDescription = loadedDescription
+                        }
                         if saveError != nil && shouldEnable {
                             // Before the next preferences operation may start.
                             mgr.isEnabled = loadedEnabled
                             mgr.providerConfiguration = loadedConfiguration
-                            mgr.localizedDescription = loadedDescription
                         }
                         // Turned on or off in System Settings after the load:
                         // the system refused to write back what was loaded (#368).
@@ -657,7 +663,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                         if let saveError {
                             if changedOutside && result.runAgainNow {
                                 // Saved again below onto what the user set.
-                                PSLog.info(self.log, "The filter settings changed outside FreeSnitch during a boot policy save; saving the rules again onto them: \(saveError.sentence)")
+                                PSLog.info(self.log, "The filter settings changed outside FreeFirewall during a boot policy save; saving the rules again onto them: \(saveError.sentence)")
                             } else if removesBootSnapshot && self.state?.filterPersistenceUnsavable == nil {
                                 // A removal while the filter isn't in use: no
                                 // banner was shown for it, so none for this.
@@ -684,9 +690,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 // can be kept is saved.
                                 let reason = self.state?.filterPersistenceUnsavable ?? "The current rules could not be saved for the next start."
                                 if save.hadSavedPolicy {
-                                    self.state?.appendLog(level: "info", message: String(localized: "Removed the saved rules for the next start. \(self.state?.filterPersistenceUnsavable ?? String(localized: "The current rules could not be saved for the next start.")) After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules."))
+                                    self.state?.appendLog(level: "info", message: String(localized: "Removed the saved rules for the next start. \(self.state?.filterPersistenceUnsavable ?? String(localized: "The current rules could not be saved for the next start.")) After a restart the per-process filter lets every connection through until FreeFirewall sends the current rules."))
                                     // The reason can hold an error's text (#617).
-                                    PSLog.info(self.log, "Removed the saved rules for the next start. \(reason) After a restart the per-process filter lets every connection through until FreeSnitch sends the current rules.")
+                                    PSLog.info(self.log, "Removed the saved rules for the next start. \(reason) After a restart the per-process filter lets every connection through until FreeFirewall sends the current rules.")
                                 }
                                 if completion == .active || self.filterConfigurationActive {
                                     self.recordFilterDiagnostic(state: "degraded", detail: "The content filter is enabled, but no valid boot policy could be persisted. Future starts will fail open.")
@@ -779,15 +785,15 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             if removal && state?.filterPersistenceUnsavable == nil {
                 // The filter isn't in use, so no banner was shown for this
                 // removal: keep it out of the activity log (#349).
-                PSLog.info(log, "The older saved rules could not be removed after \(public: retries) retries. FreeSnitch tries again with the next rule change or when the app restarts.")
+                PSLog.info(log, "The older saved rules could not be removed after \(public: retries) retries. FreeFirewall tries again with the next rule change or when the app restarts.")
                 return
             }
             let message: PSLogMessage = removal
-                ? "The older saved rules could still not be removed after \(public: retries) retries. FreeSnitch tries again with the next rule change or when the app restarts."
-                : "The current rules are still not saved for the next start after \(public: retries) retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."
+                ? "The older saved rules could still not be removed after \(public: retries) retries. FreeFirewall tries again with the next rule change or when the app restarts."
+                : "The current rules are still not saved for the next start after \(public: retries) retries. FreeFirewall saves them again with the next rule change, with Send Rules Again, or when the app restarts."
             state?.appendLog(level: "error", message: removal
-                ? String(localized: "The older saved rules could still not be removed after \(retries) retries. FreeSnitch tries again with the next rule change or when the app restarts.")
-                : String(localized: "The current rules are still not saved for the next start after \(retries) retries. FreeSnitch saves them again with the next rule change, with Send Rules Again, or when the app restarts."))
+                ? String(localized: "The older saved rules could still not be removed after \(retries) retries. FreeFirewall tries again with the next rule change or when the app restarts.")
+                : String(localized: "The current rules are still not saved for the next start after \(retries) retries. FreeFirewall saves them again with the next rule change, with Send Rules Again, or when the app restarts."))
             PSLog.error(log, message)
         }
     }
@@ -815,7 +821,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         let detail = "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. "
             + (unsavable == nil
                 ? "If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones."
-                : "FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.")
+                : "FreeFirewall removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.")
         if !filterOff.saveFailureShowsBanner {
             // Nothing restarts with these rules while the filter is off, so
             // the banner's warning does not apply; keep it in the log only.
@@ -830,12 +836,12 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         // shows it in the app's language.
         let shown = unsavable == nil
             ? String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones.")
-            : String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.")
+            : String(localized: "Persisted boot policy \(operation) failed: \(error.sentence) Live filtering remains unchanged. FreeFirewall removes the saved policy, so after a restart the filter allows everything until this app sends the current rules.")
         state?.recordFilterPersistenceFailure(shown, unsavable: unsavable, writeLog: writeLog)
         if writeLog {
             let consequence = unsavable == nil
                 ? "If the filter restarts before a save succeeds, it normally skips saved rules older than the ones it last enforced and allows everything until this app sends the current ones."
-                : "FreeSnitch removes the saved policy, so after a restart the filter allows everything until this app sends the current rules."
+                : "FreeFirewall removes the saved policy, so after a restart the filter allows everything until this app sends the current rules."
             PSLog.error(log, "Persisted boot policy \(public: operation) failed: \(error.sentence) Live filtering remains unchanged. \(public: consequence)")
         }
     }
@@ -953,8 +959,8 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .exhausted:
             // Shown in the banner, whose Send Rules Again tries again; it
             // goes away once rules get through.
-            state?.recordFilterRecovery(String(localized: "FreeSnitch lost its connection to the network extension. Send Rules Again, quit and reopen FreeSnitch, or turn the filter off and on to get rule changes and alerts back."))
-            PSLog.error(log, "FreeSnitch lost its connection to the network extension and stopped trying to reconnect.")
+            state?.recordFilterRecovery(String(localized: "FreeFirewall lost its connection to the network extension. Send Rules Again, quit and reopen FreeFirewall, or turn the filter off and on to get rule changes and alerts back."))
+            PSLog.error(log, "FreeFirewall lost its connection to the network extension and stopped trying to reconnect.")
         case .retry(let delay):
             let registration = ipcRegistration
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -1026,7 +1032,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                             self.finishFilterRestart(failure: "stop", error: stopError, done: done)
                             return
                         }
-                        mgr.localizedDescription = "FreeSnitch"
+                        mgr.localizedDescription = "FreeFirewall"
                         mgr.isEnabled = true
                         mgr.saveToPreferences { startError in
                             DispatchQueue.main.async {
@@ -1255,8 +1261,8 @@ extension SystemExtensionManager {
             case .activation:
                 if (error as? OSSystemExtensionError)?.code == .unsupportedParentBundleLocation {
                     // Said plainly: macOS's own text doesn't say which folder (#412).
-                    self.fail(String(localized: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there."),
-                              logged: "macOS only turns on the network filter when FreeSnitch runs from the main Applications folder (/Applications). Put FreeSnitch there and open it from there.")
+                    self.fail(String(localized: "macOS only turns on the network filter when FreeFirewall runs from the main Applications folder (/Applications). Put FreeFirewall there and open it from there."),
+                              logged: "macOS only turns on the network filter when FreeFirewall runs from the main Applications folder (/Applications). Put FreeFirewall there and open it from there.")
                 } else {
                     self.fail(String(localized: "Extension activation failed: \(error.localizedDescription)"),
                               logged: "Extension activation failed: \(error: error)")
@@ -1313,12 +1319,12 @@ extension SystemExtensionManager {
                 // status as "waiting to be switched on" while the user is
                 // switching it off.
                 self.state?.appendLog(level: "info",
-                                      message: String(localized: "macOS is asking you to approve removing the FreeSnitch network extension. Approve it in System Settings > General > Login Items & Extensions > Network Extensions."))
+                                      message: String(localized: "macOS is asking you to approve removing the FreeFirewall network extension. Approve it in System Settings > General > Login Items & Extensions > Network Extensions."))
                 return
             }
             self.status = .needsApproval
             self.state?.appendLog(level: "info",
-                                  message: String(localized: "Approve FreeSnitch in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering."))
+                                  message: String(localized: "Approve FreeFirewall in System Settings > General > Login Items & Extensions > Network Extensions, then it will start filtering."))
         }
     }
 }

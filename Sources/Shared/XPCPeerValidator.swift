@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Validates callers for XPC listeners that can change FreeSnitch state.
+/// Validates callers for XPC listeners that can change FreeFirewall state.
 /// The same validator is used by the privileged helper and the network
 /// extension so their trust boundary cannot drift.
 public enum XPCPeerValidator {
@@ -13,7 +13,7 @@ public enum XPCPeerValidator {
         AppConstants.bundleIdCLI
     ]
 
-    /// Return true only for the signed FreeSnitch GUI or CLI. Ad-hoc/local
+    /// Return true only for the signed FreeFirewall GUI or CLI. Ad-hoc/local
     /// builds remain usable during development, matching the existing helper
     /// behavior. The bypass is inactive as soon as this process has a team ID.
     public static func isTrustedGUI(_ connection: NSXPCConnection) -> Bool {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Runs the one privileged recovery action FreeSnitch is allowed to perform on
+/// Runs the one privileged recovery action FreeFirewall is allowed to perform on
 /// its own behalf, behind the standard macOS authorization prompt.
 ///
 /// Why this exists: the app used to detect that the running helper was older

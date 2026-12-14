@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="screenshot-light.png">
-    <img src="screenshot.png" alt="FreeSnitch: open-source macOS application firewall" width="800">
+    <img src="screenshot.png" alt="FreeFirewall: open-source macOS application firewall" width="800">
   </picture>
 </p>
 
@@ -14,7 +14,7 @@
   <a href="docs/README.zh-Hant.md">繁體中文</a>
 </p>
 
-<h1 align="center">FreeSnitch</h1>
+<h1 align="center">FreeFirewall</h1>
 
 <p align="center">
   <b>See what your Mac is talking to. Block what you don't trust.</b><br>
@@ -22,16 +22,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/isaaclins/freesnitch/releases/latest"><img src="https://img.shields.io/github/v/release/isaaclins/freesnitch?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="https://github.com/isaaclins/freefirewall/releases/latest"><img src="https://img.shields.io/github/v/release/isaaclins/freefirewall?style=flat-square&label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-13.0+-blue?style=flat-square" alt="macOS 13.0+">
   <img src="https://img.shields.io/badge/Swift-5.10-orange?style=flat-square" alt="Swift 5.10">
-  <a href="https://github.com/isaaclins/freesnitch/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Firewall_build-Notarized-success?style=flat-square" alt="Notarized firewall build"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/isaaclins/freesnitch?style=flat-square" alt="MIT License"></a>
-  <a href="https://github.com/isaaclins/freesnitch/stargazers"><img src="https://img.shields.io/github/stars/isaaclins/freesnitch?style=flat-square" alt="Stars"></a>
+  <a href="https://github.com/isaaclins/freefirewall/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Firewall_build-Notarized-success?style=flat-square" alt="Notarized firewall build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/isaaclins/freefirewall?style=flat-square" alt="MIT License"></a>
+  <a href="https://github.com/isaaclins/freefirewall/stargazers"><img src="https://img.shields.io/github/stars/isaaclins/freefirewall?style=flat-square" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/isaaclins/freesnitch/releases/download/v1.1.0/FreeSnitch-1.1.0.dmg"><b>Download FreeSnitch 1.1.0</b></a> -
+  <a href="https://github.com/isaaclins/freefirewall/releases/latest"><b>Download FreeFirewall</b></a> -
   <a href="#install">Install</a> -
   <a href="#why-this-exists">Why this exists</a> -
   <a href="#what-it-does">What it does</a> -
@@ -45,27 +45,27 @@
 
 ## Install
 
-**[Download FreeSnitch 1.1.0](https://github.com/isaaclins/freesnitch/releases/download/v1.1.0/FreeSnitch-1.1.0.dmg)** (`FreeSnitch-1.1.0.dmg`, 12.5 MB) or pick a file from the [release page](https://github.com/isaaclins/freesnitch/releases/tag/v1.1.0).
+**[Download FreeFirewall](https://github.com/isaaclins/freefirewall/releases/latest)**: the `.dmg` file on the latest release page.
 
 Or install it with [Homebrew](https://brew.sh):
 
 ```sh
-brew install --cask isaaclins/tap/freesnitch
+brew install --cask isaaclins/tap/freefirewall
 ```
 
-FreeSnitch keeps updating itself, so a plain `brew upgrade` skips it; `brew upgrade --greedy` moves the Homebrew copy along too.
+FreeFirewall keeps updating itself, so a plain `brew upgrade` skips it; `brew upgrade --greedy` moves the Homebrew copy along too.
 
 - macOS 13 or later, one universal build for Apple Silicon and Intel.
 - Signed with a Developer ID, notarized and stapled by Apple. It is the firewall build, with the Network System Extension.
 - Later versions arrive through the built-in Sparkle updater.
 
-1. Open the disk image and drag FreeSnitch to **Applications**. If you open it from the disk image or Downloads instead, FreeSnitch offers to move itself there.
-2. Open FreeSnitch and allow its helper in **System Settings > General > Login Items & Extensions > Allow in the Background**.
-3. When macOS asks, allow the FreeSnitch system extension in System Settings. That is the part that filters per process.
+1. Open the disk image and drag FreeFirewall to **Applications**. If you open it from the disk image or Downloads instead, FreeFirewall offers to move itself there.
+2. Open FreeFirewall and allow its helper in **System Settings > General > Login Items & Extensions > Allow in the Background**.
+3. When macOS asks, allow the FreeFirewall system extension in System Settings. That is the part that filters per process.
 
 The release page shows the SHA-256 of every file and carries a `SHA256SUMS.txt`, if you want to check a download with `shasum -a 256 -c --ignore-missing SHA256SUMS.txt` in the folder you saved it to. Opening it is already checked by macOS, because the app is signed and notarized.
 
-Coming from PureSnitch? FreeSnitch notices an old PureSnitch install when it opens and offers to remove it. The old and new content filters must not run together.
+Coming from PureSnitch? FreeFirewall notices an old PureSnitch install when it opens and offers to remove it. The old and new content filters must not run together.
 
 On first launch the app registers a privileged helper and opens the Network Monitor with a banner asking you to approve it in **System Settings > General > Login Items & Extensions > Allow in the Background**. Until that switch is on, macOS blocks the helper and the app cannot see traffic. The window updates on its own once you approve it, with no relaunch needed.
 
@@ -79,7 +79,7 @@ Generated from `project-netext.yml`. It embeds `io.isaaclins.freesnitch.netext.s
 
 ```bash
 xcodegen generate --spec project-netext.yml
-xcodebuild -project FreeSnitch.xcodeproj -scheme FreeSnitch -configuration Release \
+xcodebuild -project FreeFirewall.xcodeproj -scheme FreeFirewall -configuration Release \
   -derivedDataPath build build
 ```
 
@@ -91,51 +91,51 @@ Generated from `project.yml`. It includes the app, helper, monitoring, rules UI,
 
 ```bash
 brew install xcodegen
-git clone https://github.com/isaaclins/freesnitch.git
-cd freesnitch
+git clone https://github.com/isaaclins/freefirewall.git
+cd freefirewall
 xcodegen generate --spec project.yml
-xcodebuild -project FreeSnitch.xcodeproj -scheme FreeSnitch -configuration Release \
+xcodebuild -project FreeFirewall.xcodeproj -scheme FreeFirewall -configuration Release \
   -derivedDataPath build build
-open build/Build/Products/Release/FreeSnitch.app
+open build/Build/Products/Release/FreeFirewall.app
 ```
 
-This build needs no system extension approval, because it has no extension to approve. It still has to run from `/Applications` and needs the helper approved, like the release. Opened from the build folder, its banner has a Move to Applications button; if a FreeSnitch is already installed, it never overwrites that copy.
+This build needs no system extension approval, because it has no extension to approve. It still has to run from `/Applications` and needs the helper approved, like the release. Opened from the build folder, its banner has a Move to Applications button; if a FreeFirewall is already installed, it never overwrites that copy.
 
 ## Uninstall
 
-Open **FreeSnitch > Settings > Uninstall**, press **Uninstall…** and confirm. FreeSnitch then does everything by itself: it turns the filter off, asks macOS to remove its network extension and waits for the answer, empties its `pf` anchor, deletes its data and removes the `freesnitch` command link behind one password prompt, then removes the privileged helper, moves itself to the Trash and quits. The helper and the app are only removed once macOS says the extension has stopped. Tick **Also delete my rules and profiles** to remove `/Library/Application Support/FreeSnitch/freesnitch.sqlite` (with the `-wal`, `-shm` and `-journal` files SQLite keeps beside it) too; otherwise it stays, so a reinstall finds your rules again. The record of every connection FreeSnitch has seen is kept in that file too; **Delete History** in Insights removes it.
+Open **FreeFirewall > Settings > Uninstall**, press **Uninstall…** and confirm. FreeFirewall then does everything by itself: it turns the filter off, asks macOS to remove its network extension and waits for the answer, empties its `pf` anchor, deletes its data and removes the `freefirewall` command link behind one password prompt, then removes the privileged helper, moves itself to the Trash and quits. The helper and the app are only removed once macOS says the extension has stopped. Tick **Also delete my rules and profiles** to remove `/Library/Application Support/FreeSnitch/freesnitch.sqlite` (with the `-wal`, `-shm` and `-journal` files SQLite keeps beside it) too; otherwise it stays, so a reinstall finds your rules again. The record of every connection FreeFirewall has seen is kept in that file too; **Delete History** in Insights removes it.
 
-macOS often keeps a stopped extension listed until the next restart. Nothing of FreeSnitch runs or filters by then, so there is no need to restart for it; the app says so in one sentence when it happens.
+macOS often keeps a stopped extension listed until the next restart. Nothing of FreeFirewall runs or filters by then, so there is no need to restart for it; the app says so in one sentence when it happens.
 
-Only FreeSnitch itself can remove its network extension: with System Integrity Protection on, `systemextensionsctl uninstall` refuses even for root, and since macOS 15.3 moving the app to the Trash no longer removes it either.
+Only FreeFirewall itself can remove its network extension: with System Integrity Protection on, `systemextensionsctl uninstall` refuses even for root, and since macOS 15.3 moving the app to the Trash no longer removes it either.
 
-Installed with Homebrew? From 1.2.0 on, `brew uninstall --cask freesnitch` works on its own. It asks FreeSnitch to remove its network extension first (macOS may ask you to allow that), then stops the helper and empties the `pf` anchor. `--zap` also deletes your rules and settings.
+Installed with Homebrew? From 1.2.0 on, `brew uninstall --cask freefirewall` works on its own. It asks FreeFirewall to remove its network extension first (macOS may ask you to allow that), then stops the helper and empties the `pf` anchor. `--zap` also deletes your rules and settings.
 
 From a source checkout, after removing the extension in the app, the script does the file and `pf` work with its guards in place:
 
 ```bash
-sudo bash Scripts/uninstall_freesnitch.sh --yes
+sudo bash Scripts/uninstall_freefirewall.sh --yes
 # also delete your rules, profiles, blocklists and the record of connections it has seen:
-sudo bash Scripts/uninstall_freesnitch.sh --yes --remove-database
+sudo bash Scripts/uninstall_freefirewall.sh --yes --remove-database
 ```
 
 It refuses to remove the app while the extension is still active, or while the helper is still running from that bundle. It flushes only the shared `puresnitch` `pf` anchor and never disables `pf` globally, and it keeps the empty anchor file because `/etc/pf.conf` still references it. Legacy PureSnitch data is never touched.
 
 ## Why this exists
 
-Little Snitch is the gold standard for application firewalls on macOS. It costs $59 per machine. LuLu is free and offers per-process kernel filtering, but its rules manager is spartan and there is no world map, traffic graph, or built-in blocklist library. FreeSnitch offers per-process filtering in its firewall flavour. The macOS built-in firewall blocks inbound. It does nothing for outbound traffic.
+Little Snitch is the gold standard for application firewalls on macOS. It costs $59 per machine. LuLu is free and offers per-process kernel filtering, but its rules manager is spartan and there is no world map, traffic graph, or built-in blocklist library. FreeFirewall offers per-process filtering in its firewall flavour. The macOS built-in firewall blocks inbound. It does nothing for outbound traffic.
 
 So most Mac users sit between three choices: pay $59, accept a barebones UI, or have no visibility into what their machine talks to at all.
 
-FreeSnitch is the fourth choice:
+FreeFirewall is the fourth choice:
 
-- **Little Snitch-style UI.** Menubar status item, world map, rules manager, and connection alert popups. If you've used LS, you already know how to use this.
+- **A complete firewall UI.** Menubar status item, world map, rules manager, and connection alert popups.
 - **Free under MIT.** Read the code, fork it, audit it. The matcher, DNS proxy, pf integration, and UI are all open.
 - **No telemetry.** No analytics SDKs. No crash reporters phoning home. No "anonymous usage" pings. Network requests are limited to enabled blocklists, the DoH resolver you choose, offline geolocation and network owner data sources, and Sparkle update checks. Looking up who owns an address in the Network Monitor asks your DNS server, rdap.org and the regional registry rdap.org points to (ARIN, RIPE, APNIC, LACNIC or AFRINIC) only when you click Look Up Owner.
 - **Built like a Mac app, not a port.** Native SwiftUI for the windows, real `NSStatusItem` for the menubar, `SMAppService` for the privileged helper, and XPC over a Mach service for the GUI to daemon bridge.
-- **Signed and notarized.** [Version 1.1.0](https://github.com/isaaclins/freesnitch/releases/tag/v1.1.0) is the firewall build, signed with a Developer ID and notarized by Apple.
+- **Signed and notarized.** [Version 1.1.0](https://github.com/isaaclins/freefirewall/releases/tag/v1.1.0) is the firewall build, signed with a Developer ID and notarized by Apple.
 
-What FreeSnitch is **honest** about: released builds ship the per-process firewall, and `Sources/NetExt/FilterDataProvider.swift` is a real `NEFilterDataProvider` that evaluates every new socket flow and returns an allow or drop verdict, or pauses the flow for a decision from the GUI. The monitor build omits that extension so contributors can build without this team's provisioning profiles; it is a development convenience, not the shipped product.
+What FreeFirewall is **honest** about: released builds ship the per-process firewall, and `Sources/NetExt/FilterDataProvider.swift` is a real `NEFilterDataProvider` that evaluates every new socket flow and returns an allow or drop verdict, or pauses the flow for a decision from the GUI. The monitor build omits that extension so contributors can build without this team's provisioning profiles; it is a development convenience, not the shipped product.
 
 ## What it does
 
@@ -162,7 +162,7 @@ A profile is a place and how strict you are there: a default strictness, a selec
 
 Rules layer exactly twice: the `Always` set plus the active profile's own rules. New rules default to `Always`, and the rule editor's `Applies to` control is where that changes. Deny blocklists stack without limit, because anything any list blocks is blocked, unless an allow rule for that host says otherwise, and order cannot matter. Creating a profile copies nothing: it inherits every `Always` rule immediately.
 
-A network is recognised by the MAC address of its default gateway. FreeSnitch never reads the Wi-Fi network name and never asks for Location Services. A network only ever selects a profile after you bind it with "use this here"; an unknown network changes nothing.
+A network is recognised by the MAC address of its default gateway. FreeFirewall never reads the Wi-Fi network name and never asks for Location Services. A network only ever selects a profile after you bind it with "use this here"; an unknown network changes nothing.
 
 Switching profiles affects new connections only. Verdicts are made in `handleNewFlow`, so replacing the active rule set cannot retroactively drop an established session such as SSH. Every switch is announced with the active and paused rule counts and an Undo, and the active profile is always visible in the menu bar.
 
@@ -170,21 +170,21 @@ Switching profiles affects new connections only. Verdicts are made in `handleNew
 Live up and down throughput when enabled, a five-minute traffic graph, a top-process list, a denied-count badge, and a one-click mode picker.
 
 ### Command line
-Most of what the app does also works from Terminal with the `freesnitch` command (status, mode, rules, blocklists, alerts, DNS settings), and every command can answer in JSON for scripts. To set it up, open **FreeSnitch > Settings > Command Line** (or **Help > Command-Line Tool…**) and press **Install Command…**. That adds `/usr/local/bin/freesnitch`, a link to the tool inside the app, after one password prompt. Then try:
+Most of what the app does also works from Terminal with the `freefirewall` command (status, mode, rules, blocklists, alerts, DNS settings), and every command can answer in JSON for scripts. To set it up, open **FreeFirewall > Settings > Command Line** (or **Help > Command-Line Tool…**) and press **Install Command…**. That adds `/usr/local/bin/freefirewall`, a link to the tool inside the app, after one password prompt. Then try:
 
 ```bash
-freesnitch status
-freesnitch rules list
-freesnitch --help
+freefirewall status
+freefirewall rules list
+freefirewall --help
 ```
 
-Without installing anything, the full path works too: `/Applications/FreeSnitch.app/Contents/Helpers/freesnitch status`. Every command and option is in the [command-line guide](docs/CLI.md).
+Without installing anything, the full path works too: `/Applications/FreeFirewall.app/Contents/Helpers/freefirewall status`. Every command and option is in the [command-line guide](docs/CLI.md).
 
 ## How it works
 
 ```
                     ┌─────────────────────────────────────┐
-                    │            FreeSnitch.app           │
+                    │            FreeFirewall.app           │
                     │  ┌────────────────────────────────┐ │
                     │  │  SwiftUI GUI                   │ │
                     │  │  - Menubar status item         │ │
@@ -238,20 +238,20 @@ Rule(
 
 The matcher walks enabled rules in descending `priority` order and applies the first match. With no match, it falls back to the active mode (`alert`, `silentAllow`, `silentDeny`).
 
-Rules don't apply to loopback connections. A connection to a loopback address (`127.0.0.0/8` or `::1`) is always allowed before any rule is checked, so a denied app can still reach a service listening on this Mac. That keeps local helpers, development servers and FreeSnitch's own tools working; a deny stops what leaves the Mac.
+Rules don't apply to loopback connections. A connection to a loopback address (`127.0.0.0/8` or `::1`) is always allowed before any rule is checked, so a denied app can still reach a service listening on this Mac. That keeps local helpers, development servers and FreeFirewall's own tools working; a deny stops what leaves the Mac.
 
 ## Permissions
 
-FreeSnitch needs to install a small **privileged helper** at first launch in order to:
+FreeFirewall needs to install a small **privileged helper** at first launch in order to:
 
 - read per-process connection state via `nettop` and `lsof`
 - and, only if you turn on **Enforcement** in Settings, write `pfctl` rules to `/etc/pf.anchors/puresnitch` and bind `127.0.0.1:53` for the local DNS proxy
 
-Enforcement is **off by default**. Out of the box FreeSnitch watches; it does not touch your firewall or your resolver until you ask it to.
+Enforcement is **off by default**. Out of the box FreeFirewall watches; it does not touch your firewall or your resolver until you ask it to.
 
-The helper is installed via `SMAppService.daemon`, the modern replacement for `SMJobBless`. macOS will surface it in **System Settings > General > Login Items & Extensions** as a service you can enable, disable, or remove with a single switch. FreeSnitch never asks for your password during normal operation. The helper handles privileged calls on its own through XPC.
+The helper is installed via `SMAppService.daemon`, the modern replacement for `SMJobBless`. macOS will surface it in **System Settings > General > Login Items & Extensions** as a service you can enable, disable, or remove with a single switch. FreeFirewall never asks for your password during normal operation. The helper handles privileged calls on its own through XPC.
 
-What FreeSnitch does **not** do:
+What FreeFirewall does **not** do:
 
 - It does not collect telemetry, crash reports, or usage analytics.
 - It does not require an account, license check, or any kind of identity.
@@ -260,7 +260,7 @@ What FreeSnitch does **not** do:
 
 ## Screenshots
 
-All screenshots are FreeSnitch 1.0 running on sample data (`Scripts/screenshots.sh`), in light and dark mode.
+All screenshots are FreeFirewall running on sample data (`Scripts/screenshots.sh`), in light and dark mode.
 
 | Network Monitor | Rules |
 |---|---|
@@ -272,12 +272,12 @@ All screenshots are FreeSnitch 1.0 running on sample data (`Scripts/screenshots.
 
 ## Comparison
 
-| | FreeSnitch | Little Snitch | LuLu | macOS Firewall |
+| | FreeFirewall | Little Snitch | LuLu | macOS Firewall |
 |---|---|---|---|---|
 | License | **MIT, open source** | Commercial, $59 | GPL, open source | Apple, closed |
 | Price | **Free** | $59 / Mac | Free | Bundled |
 | World map / traffic graph | ✅ | ✅ | ❌ | ❌ |
-| Rules manager (LS-style) | ✅ | ✅ | basic | ❌ |
+| Full rules manager | ✅ | ✅ | basic | ❌ |
 | DNS proxy + DoH | ✅ | ✅ | ❌ | ❌ |
 | Domain blocklists out of the box | ✅ (8 sources) | ✅ | ❌ | ❌ |
 | pf-based IP/CIDR blocking | ✅ | ✅ | n/a | basic |
@@ -287,42 +287,42 @@ All screenshots are FreeSnitch 1.0 running on sample data (`Scripts/screenshots.
 | Telemetry | none | none | none | n/a |
 | Auditable source | yes | no | yes | no |
 
-FreeSnitch's firewall flavour provides per-process kernel filtering alongside its rules UI. LuLu remains a free, open-source alternative with its own Network Extension implementation. If you want the Little Snitch-style UI without paying $59, that is what FreeSnitch is for.
+FreeFirewall's firewall flavour provides per-process kernel filtering alongside its rules UI. LuLu remains a free, open-source alternative with its own Network Extension implementation.
 
 ## Status
 
 Per-process outbound filtering works today, through a signed Network System Extension that evaluates every new socket flow. Alongside it: DNS-level filtering with blocklists and DNS over HTTPS, `pfctl` enforcement, a rules manager, a live traffic monitor, a command line interface that mirrors the GUI, and Sparkle update support.
 
-The current release is [FreeSnitch 1.1.0](https://github.com/isaaclins/freesnitch/releases/tag/v1.1.0), published on 25 October 2026. Every release is listed on the [releases page](https://github.com/isaaclins/freesnitch/releases).
+The current release is always the [latest release](https://github.com/isaaclins/freefirewall/releases/latest). Every release is listed on the [releases page](https://github.com/isaaclins/freefirewall/releases).
 
-There is no fixed roadmap here, and pretending otherwise ages badly. Direction is decided in the open on the [issue tracker](https://github.com/isaaclins/freesnitch/issues), where proposed work carries the reasoning behind it and the constraints it has to respect.
+There is no fixed roadmap here, and pretending otherwise ages badly. Direction is decided in the open on the [issue tracker](https://github.com/isaaclins/freefirewall/issues), where proposed work carries the reasoning behind it and the constraints it has to respect.
 
 ## FAQ
 
 **Is this a Little Snitch clone?** It is an independent open-source alternative with a deliberately similar user interface. The blocking engine, DNS proxy, and matcher are written from scratch. No Little Snitch source, assets, or proprietary plist formats are used. "Little Snitch" is a registered trademark of Objective Development Software GmbH. This project is not affiliated with or endorsed by Objective Development.
 
-**Does FreeSnitch send my traffic anywhere?** FreeSnitch itself has no telemetry, analytics, or phone-home service. It contacts enabled blocklist sources, the DoH upstream you choose, the offline geolocation and network owner data sources used for the Network Monitor, and the configured Sparkle update feed. IP-to-country and network owner lookups use downloaded local data rather than a per-connection lookup service. The registration record for one address is fetched from rdap.org and the regional registry it redirects to only when you click Look Up Owner.
+**Does FreeFirewall send my traffic anywhere?** FreeFirewall itself has no telemetry, analytics, or phone-home service. It contacts enabled blocklist sources, the DoH upstream you choose, the offline geolocation and network owner data sources used for the Network Monitor, and the configured Sparkle update feed. IP-to-country and network owner lookups use downloaded local data rather than a per-connection lookup service. The registration record for one address is fetched from rdap.org and the regional registry it redirects to only when you click Look Up Owner.
 
 **How does per-process filtering work?** The shipping build embeds a Network System Extension built from `Sources/NetExt/FilterDataProvider.swift`. It evaluates each new socket flow against the shared rules and can allow, drop, or pause it for a GUI decision. It needs user approval of the system extension on first launch. The contributor build, generated from `project.yml`, leaves that extension out so it can be built without provisioning profiles, and falls back to observation plus DNS and pfctl enforcement.
 
 **Will this run on Intel Macs?** Yes. The release is a universal binary with `arm64` and `x86_64` slices, and macOS 13 is the minimum.
 
-**Does it show an app's declared Internet Access Policy?** It can, and in practice it almost never will. FreeSnitch parses Little Snitch's `.lsiap` format and displays it when an app ships one, but adoption never happened: scanning a working Mac found the file in 0 of 64 installed apps. The parser is kept because the data would be genuinely useful if it existed, showing what an app says a connection is for before you deny it. Treat it as latent support rather than a feature you will see.
+**Does it show an app's declared Internet Access Policy?** It can, and in practice it almost never will. FreeFirewall parses Little Snitch's `.lsiap` format and displays it when an app ships one, but adoption never happened: scanning a working Mac found the file in 0 of 64 installed apps. The parser is kept because the data would be genuinely useful if it existed, showing what an app says a connection is for before you deny it. Treat it as latent support rather than a feature you will see.
 
-**How is it different from LuLu?** [LuLu](https://github.com/objective-see/LuLu) is an excellent free, open-source alternative with its own Network Extension implementation. FreeSnitch differs in its Little Snitch-style UI, world map, traffic graph, mode picker, DoH support, blocklist library, and written-from-scratch rule engine. Try both and use whichever fits.
+**How is it different from LuLu?** [LuLu](https://github.com/objective-see/LuLu) is an excellent free, open-source alternative with its own Network Extension implementation. FreeFirewall differs in its rules manager and alerts, world map, traffic graph, mode picker, DoH support, blocklist library, and written-from-scratch rule engine. Try both and use whichever fits.
 
-**Does it work alongside Pi-hole, AdGuard Home, or NextDNS?** Point FreeSnitch's DoH upstream at your own DoH endpoint. FreeSnitch can then provide a per-device enforcement layer on top of your network-wide blocker.
+**Does it work alongside Pi-hole, AdGuard Home, or NextDNS?** Point FreeFirewall's DoH upstream at your own DoH endpoint. FreeFirewall can then provide a per-device enforcement layer on top of your network-wide blocker.
 
-**What about Tailscale, WireGuard, or ProtonVPN?** They work next to FreeSnitch, and Settings shows which VPN is connected and what it means for you.
-- Per-app rules still apply inside the tunnel. The Network Extension sees each app's own connection before macOS sends it into the tunnel, so a rule for an app holds whether the connection leaves by Wi-Fi or by the VPN. The VPN app's own traffic is a connection of that app like any other: if the VPN stops connecting while FreeSnitch is on, check that neither the VPN app nor its network extension is denied in Rules.
-- A VPN that brings its own DNS (Tailscale's MagicDNS, most VPN apps) takes priority over the Mac's DNS setting, so lookups go to the VPN's resolver and FreeSnitch's DNS blocking and DoH upstream don't apply while it is connected. Settings > DNS says so and names the VPN. In Tailscale, turning off Use Tailscale DNS Settings gives DNS back. Tailscale is the exception when this Mac's own DNS server is already 127.0.0.1: MagicDNS answers tailnet names itself and passes every other lookup on to the DNS server the Mac had, so FreeSnitch should still filter those and only tailnet names bypass it. An exit node or a tailnet whose admin console overrides local DNS sends them elsewhere instead, so Settings > DNS says FreeSnitch is probably in use only while lookups actually arrive, and Insights shows which names do. A VPN that only answers for some domains (split DNS) takes just those names.
+**What about Tailscale, WireGuard, or ProtonVPN?** They work next to FreeFirewall, and Settings shows which VPN is connected and what it means for you.
+- Per-app rules still apply inside the tunnel. The Network Extension sees each app's own connection before macOS sends it into the tunnel, so a rule for an app holds whether the connection leaves by Wi-Fi or by the VPN. The VPN app's own traffic is a connection of that app like any other: if the VPN stops connecting while FreeFirewall is on, check that neither the VPN app nor its network extension is denied in Rules.
+- A VPN that brings its own DNS (Tailscale's MagicDNS, most VPN apps) takes priority over the Mac's DNS setting, so lookups go to the VPN's resolver and FreeFirewall's DNS blocking and DoH upstream don't apply while it is connected. Settings > DNS says so and names the VPN. In Tailscale, turning off Use Tailscale DNS Settings gives DNS back. Tailscale is the exception when this Mac's own DNS server is already 127.0.0.1: MagicDNS answers tailnet names itself and passes every other lookup on to the DNS server the Mac had, so FreeFirewall should still filter those and only tailnet names bypass it. An exit node or a tailnet whose admin console overrides local DNS sends them elsewhere instead, so Settings > DNS says FreeFirewall is probably in use only while lookups actually arrive, and Insights shows which names do. A VPN that only answers for some domains (split DNS) takes just those names.
 - The address blocklists never block the shared range `100.64.0.0/10` (carrier NAT and Tailscale's addresses), private ranges such as `10.0.0.0/8`, or `198.18.0.0/15` that proxy VPNs hand out in their "fake IP" mode, so a feed that lists them can't cut off a tunnel.
-- FreeSnitch doesn't configure VPN interfaces and doesn't change the Mac's DNS settings.
+- FreeFirewall doesn't configure VPN interfaces and doesn't change the Mac's DNS settings.
 
 ## Project structure
 
 ```
-freesnitch/
+freefirewall/
 ├── Sources/
 │   ├── GUI/          # SwiftUI app, updater, system extension manager
 │   ├── Helper/       # Privileged daemon (pfctl, DNS proxy, nettop)
@@ -338,7 +338,7 @@ freesnitch/
 │   ├── render_icon.swift
 │   ├── screenshots.sh      # README and website screenshots from demo data
 │   ├── test_uninstall_safety.sh
-│   ├── uninstall_freesnitch.sh
+│   ├── uninstall_freefirewall.sh
 │   └── uninstall_puresnitch.sh
 ├── docs/                   # Website, architecture, translations, screenshots
 ├── .github/                # Issue templates and CI workflows

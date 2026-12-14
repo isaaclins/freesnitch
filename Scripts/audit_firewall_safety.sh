@@ -120,7 +120,7 @@ CLI_CONTRACT="$CODE_ROOT/Sources/CLI/CLIContract.swift"
 INSIGHTS_STORE="$CODE_ROOT/Sources/Helper/InsightsStore.swift"
 INSIGHTS_MODELS="$CODE_ROOT/Sources/Shared/InsightsModels.swift"
 OBSERVATION_QUEUE="$CODE_ROOT/Sources/NetExt/ObservationQueue.swift"
-UNINSTALL="$ROOT/Scripts/uninstall_freesnitch.sh"
+UNINSTALL="$ROOT/Scripts/uninstall_freefirewall.sh"
 RULE_MATCHER="$CODE_ROOT/Sources/Shared/RuleMatcher.swift"
 CLI_PARSER="$CODE_ROOT/Sources/CLI/CLIParser.swift"
 POLICY_EPOCH="$CODE_ROOT/Sources/Shared/PolicyEpoch.swift"
@@ -475,7 +475,7 @@ fi
 require_text "$HELPER" "recordDNSMappings" \
   "DNSProxy answers are not written directly by the helper"
 require_text "$UNINSTALL" "readonly INSIGHTS=\"\${SUPPORT}/Insights\"" \
-  "the FreeSnitch uninstall guard does not target the private Insights directory"
+  "the FreeFirewall uninstall guard does not target the private Insights directory"
 require_text "$UNINSTALL" "puresnitch -F all" \
   "the uninstall does not flush the intentionally reused PF anchor"
 require_text "$SYSTEM_EXTENSION_MANAGER" \
@@ -730,7 +730,7 @@ outside_writers="$(awk '
 [[ -z "$outside_writers" ]] \
   || fail "NEFilterManager is used outside the serialized writers (line ${outside_writers//$'\n'/, })"
 # Demo mode shows sample data and must leave the real content filter alone,
-# also on a Mac where FreeSnitch is installed (#388): the preferences line is
+# also on a Mac where FreeFirewall is installed (#388): the preferences line is
 # closed, System Settings changes are not followed, and no system extension
 # request is submitted.
 grep -Fq 'filterPreferences = FilterPreferencesLine(closed: demo)' "$SYSTEM_EXTENSION_MANAGER" \
@@ -796,9 +796,9 @@ demo_guard Sources/GUI/App/PrivilegedUninstall.swift 'static func removeUserData
 demo_guard Sources/GUI/App/PrivilegedUninstall.swift 'static func trashApplicationBundle(' 'guard !DemoMode.isOn else' \
   "move the real app to the Trash"
 demo_guard Sources/GUI/App/CommandLineTool.swift 'static func install()' 'guard !DemoMode.isOn else' \
-  "write the freesnitch command link into the real /usr/local/bin"
+  "write the freefirewall command link into the real /usr/local/bin"
 demo_guard Sources/GUI/App/CommandLineTool.swift 'static func remove()' 'guard !DemoMode.isOn else' \
-  "remove the real freesnitch command link"
+  "remove the real freefirewall command link"
 demo_guard Sources/GUI/Views/UninstallView.swift 'func begin()' 'guard !DemoMode.isOn else' \
   "turn enforcement off from the uninstall screen"
 demo_guard Sources/GUI/Views/UninstallView.swift 'func finish()' 'guard !DemoMode.isOn else' \
@@ -1054,7 +1054,7 @@ require_text "$CLI_HELPER" "proxy.setEnforcementEnabled" \
   "the CLI enforcement path does not go through HelperProtocol"
 require_text "$CLI_HELPER" "proxy.flushAll" \
   "the CLI flush path does not go through HelperProtocol"
-require_text "$PROJECT_SPEC" "Contents/Helpers/freesnitch" \
+require_text "$PROJECT_SPEC" "Contents/Helpers/freefirewall" \
   "the CLI is not embedded inside the app bundle"
 if grep -R -E -q "SecRequirementCreateWithString|SecCodeCheckValidity" "$CODE_ROOT/Sources/CLI" --include='*.swift'; then
   fail "the CLI contains a second peer-validation or code-signature bypass"
@@ -1159,7 +1159,7 @@ require_text "$FILTER" "let asked = pausedFlows.askAndResume(flow, notBefore: no
 require_text "$PAUSED_FLOWS" "let pending = Ask(flow: flow, notBefore: notBefore ?? floorForPauseNow()" \
   "the GUI's answer can resume an Ask flow before handleNewFlow returned its pause"
 
-# FreeSnitch, its helper, and loopback are safety-critical exemptions. They
+# FreeFirewall, its helper, and loopback are safety-critical exemptions. They
 # must be decided before the general matcher can pause or drop the flow.
 own_line="$(grep -nF 'if isOwnTraffic(conn) || isLoopback(conn.remoteIP) { observe(.unfiltered); return .allow() }' "$FILTER" | head -1 | cut -d: -f1 || true)"
 matcher_line="$(grep -nF 'matcher.explainedDecision(for: conn' "$FILTER" | head -1 | cut -d: -f1 || true)"
@@ -1421,20 +1421,20 @@ fi
 if ! rg -A6 'case \.manualKickstart:' "$GUI_HELPER" | read_all_then rg -q 'performPrivilegedKickstart\(\)'; then
   fail "the stale-helper path no longer attempts the repair itself, so it would only print a sudo command"
 fi
-# The `freesnitch` command link (#423) runs as root, so like the repair it
+# The `freefirewall` command link (#423) runs as root, so like the repair it
 # stays two fixed commands: ln without -f never replaces a file it did not
 # make, and the removal only deletes a link that points into the app.
 COMMAND_LINE_TOOL="$CODE_ROOT/Sources/GUI/App/CommandLineTool.swift"
 [[ -f "$COMMAND_LINE_TOOL" ]] || fail "missing $COMMAND_LINE_TOOL"
-require_text "$COMMAND_LINE_TOOL" '/bin/ln -sh /Applications/FreeSnitch.app/Contents/Helpers/freesnitch /usr/local/bin/freesnitch\" with administrator privileges' \
+require_text "$COMMAND_LINE_TOOL" '/bin/ln -sh /Applications/FreeFirewall.app/Contents/Helpers/freefirewall /usr/local/bin/freefirewall\" with administrator privileges' \
   "the command link install is no longer one fixed ln -s into the installed app"
-require_text "$COMMAND_LINE_TOOL" 'if /usr/bin/readlink /usr/local/bin/freesnitch | /usr/bin/grep -qxF /Applications/FreeSnitch.app/Contents/Helpers/freesnitch; then /bin/rm -f /usr/local/bin/freesnitch; fi' \
-  "the command link removal no longer checks that the link is FreeSnitch's"
+require_text "$COMMAND_LINE_TOOL" 'if /usr/bin/readlink /usr/local/bin/freefirewall | /usr/bin/grep -qxF /Applications/FreeFirewall.app/Contents/Helpers/freefirewall; then /bin/rm -f /usr/local/bin/freefirewall; fi' \
+  "the command link removal no longer checks that the link is FreeFirewall's"
 if rg 'do shell script' "$COMMAND_LINE_TOOL" | read_all_then rg -q '\\\(|ln -sf|ln -fs|rm -rf'; then
   fail "a command link script interpolates a value, forces a link over an existing file, or removes recursively"
 fi
 # The uninstaller must be able to uninstall. It previously told users to run
-# `sudo bash Scripts/uninstall_freesnitch.sh`, a file that exists only in a
+# `sudo bash Scripts/uninstall_freefirewall.sh`, a file that exists only in a
 # source checkout, so anyone who installed from the DMG was given instructions
 # they could not follow.
 PRIVILEGED_UNINSTALL="$CODE_ROOT/Sources/GUI/App/PrivilegedUninstall.swift"
@@ -1442,7 +1442,7 @@ UNINSTALL_VIEW="$CODE_ROOT/Sources/GUI/Views/UninstallView.swift"
 [[ -f "$PRIVILEGED_UNINSTALL" ]] || fail "missing $PRIVILEGED_UNINSTALL"
 # Comments stripped first: the view's own documentation explains why it no
 # longer names that script, and checking the raw file matched that prose.
-if rg -v '^[[:space:]]*//' "$UNINSTALL_VIEW" | read_all_then rg -q 'Scripts/uninstall_freesnitch.sh'; then
+if rg -v '^[[:space:]]*//' "$UNINSTALL_VIEW" | read_all_then rg -q 'Scripts/uninstall_freefirewall.sh'; then
   fail "the uninstall screen points the user at a script that only exists in a source checkout"
 fi
 require_text "$UNINSTALL_VIEW" "PrivilegedUninstall.run" \
@@ -1453,27 +1453,27 @@ fi
 # Flushing the shared anchor is required; deleting it or disabling pf is not,
 # because /etc/pf.conf still references it and the user's firewall would be
 # stranded. Emptying the anchor file is required too: pf.conf loads it at boot,
-# so rules left in it came back after FreeSnitch was gone (issue #192). The one
+# so rules left in it came back after FreeFirewall was gone (issue #192). The one
 # mention of the file allowed is that write of a comment-only anchor; it is
 # removed before the check, so any other use of the path still fails.
-EMPTY_ANCHOR_WRITE="if [ -f /etc/pf.anchors/puresnitch ]; then /bin/echo '# FreeSnitch pf anchor - FreeSnitch was uninstalled, so it holds no rules.' > /etc/pf.anchors/puresnitch || exit 81; fi; "
+EMPTY_ANCHOR_WRITE="if [ -f /etc/pf.anchors/puresnitch ]; then /bin/echo '# FreeFirewall pf anchor - FreeFirewall was uninstalled, so it holds no rules.' > /etc/pf.anchors/puresnitch || exit 81; fi; "
 privileged_uninstall_code="$(rg -v '^[[:space:]]*//' "$PRIVILEGED_UNINSTALL")"
 if printf '%s\n' "${privileged_uninstall_code//"$EMPTY_ANCHOR_WRITE"/}" | read_all_then rg -q 'pfctl -d|rm -f /etc/pf|rm -rf /etc/pf|pf\.anchors|/private/etc/pf'; then
   fail "the privileged uninstall disables pf globally or removes the shared anchor file"
 fi
-# Every pfctl call stays inside FreeSnitch's own anchor; a bare `pfctl -F all`
+# Every pfctl call stays inside FreeFirewall's own anchor; a bare `pfctl -F all`
 # would flush every rule on the Mac.
 if printf '%s\n' "$privileged_uninstall_code" | rg -o 'pfctl[^;"]*' | read_all_then rg -qv '^pfctl -a puresnitch '; then
   fail "the privileged uninstall runs pfctl outside the puresnitch anchor"
 fi
 require_text "$PRIVILEGED_UNINSTALL" "pfctl -a puresnitch -F all" \
-  "the privileged uninstall no longer flushes the FreeSnitch anchor"
+  "the privileged uninstall no longer flushes the FreeFirewall anchor"
 # A failed flush must stop the uninstall, not be hidden by a later command
 # that worked: the steps used to be joined by bare semicolons, so the script
 # reported success with rules still loaded and the app went to the Trash
 # (#271). Every step stops the script with its own exit code.
 for step in "pfctl -a puresnitch -F all >/dev/null 2>&1 || exit 82; " "pfctl -a puresnitch -f /dev/null >/dev/null 2>&1 || exit 83; " \
-            "/bin/rm -f /usr/local/bin/freesnitch || exit 84; fi; " "/bin/rm -rf '/Library/Application Support/FreeSnitch/Insights' || exit 85"; do
+            "/bin/rm -f /usr/local/bin/freefirewall || exit 84; fi; " "/bin/rm -rf '/Library/Application Support/FreeSnitch/Insights' || exit 85"; do
   [[ "$(rg -F -c "$step" "$PRIVILEGED_UNINSTALL" || true)" == 2 ]] \
     || fail "a privileged uninstall form no longer stops when a step fails: $step"
 done
@@ -1481,7 +1481,7 @@ done
 # it runs before the flush and before anything is removed.
 [[ "$(rg -F -c "do shell script \"$EMPTY_ANCHOR_WRITE" "$PRIVILEGED_UNINSTALL" || true)" == 2 ]] \
   || fail "the privileged uninstall leaves the last rules in the anchor file pf.conf loads at boot"
-UNINSTALL_SCRIPT="$ROOT/Scripts/uninstall_freesnitch.sh"
+UNINSTALL_SCRIPT="$ROOT/Scripts/uninstall_freefirewall.sh"
 uninstall_flush="$(awk '/^flush_pf_anchor\(\) [{]/,/^}/' "$UNINSTALL_SCRIPT")"
 printf '%s\n' "$uninstall_flush" | read_all_then awk '/empty_pf_anchor_file/ { seen = 1 } /-F all/ { ok = seen; exit } END { exit !ok }' \
   || fail "the uninstall script flushes the anchor without first emptying the file pf.conf loads at boot"
@@ -1762,7 +1762,7 @@ require_text "$GUI_HELPER" "payload.count <= InsightsLimits.maxReportBytes" \
   "the GUI decodes Insights data before bounding the response"
 require_text "$HELPER" "insightsQueryQueue.async" \
   "the helper runs Insights queries on its XPC connection queue"
-require_text "$INSIGHTS_VIEW" "FreeSnitch is in Silent Allow: every connection no rule covers is permitted, and your deny and ask rules still apply" \
+require_text "$INSIGHTS_VIEW" "FreeFirewall is in Silent Allow: every connection no rule covers is permitted, and your deny and ask rules still apply" \
   "Insights does not say plainly that Silent Allow only blocks what deny rules name (#434)"
 require_text "$RULE_STORE" "?? .silentAllow" \
   "a fresh rules database does not default honestly to Silent Allow"
@@ -1961,4 +1961,4 @@ grep -Fq -- '"-F", "all"' <<<"$unload_body" \
 grep -Eq 'removeItem|"-d"' <<<"$unload_body" \
   && fail "turning enforcement off deletes the anchor file pf.conf names or disables pf for the whole Mac"
 
-printf 'Firewall safety audit passed: fail-open GUI handling, code-signature self exemption, loopback ordering, timeout, XPC snapshots, peer validation, bounded CIDR matching with validated rule ingest, bounded DNS asks that always complete, activation ordering, authoritative helper-owned policy snapshots, atomic DNS policy publication, a DNS proxy reachable only over loopback, bounded offline Insights queries, a bundle-absence stand-down that can neither unregister nor delete, a pf anchor that never carries a deny naming an app, refusal of rules that name an app only by name, expired temporary rules leaving pf on time, pf lines in matcher priority order, pf and the DNS proxy enforcing exactly the current rules of the active profile, and no FreeSnitch rules left in pf once enforcement is off, and enforcement turned on and off one request at a time are present.\n'
+printf 'Firewall safety audit passed: fail-open GUI handling, code-signature self exemption, loopback ordering, timeout, XPC snapshots, peer validation, bounded CIDR matching with validated rule ingest, bounded DNS asks that always complete, activation ordering, authoritative helper-owned policy snapshots, atomic DNS policy publication, a DNS proxy reachable only over loopback, bounded offline Insights queries, a bundle-absence stand-down that can neither unregister nor delete, a pf anchor that never carries a deny naming an app, refusal of rules that name an app only by name, expired temporary rules leaving pf on time, pf lines in matcher priority order, pf and the DNS proxy enforcing exactly the current rules of the active profile, and no FreeFirewall rules left in pf once enforcement is off, and enforcement turned on and off one request at a time are present.\n'

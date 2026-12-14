@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove the pre-FreeSnitch installation without touching FreeSnitch state.
+# Remove the pre-FreeFirewall installation without touching FreeFirewall state.
 set -euo pipefail
 
 readonly TEAM_ID="BHAF4L4726"
@@ -55,7 +55,7 @@ Deactivates the old PureSnitch system extension, unloads its helper daemon,
 and removes /Applications/PureSnitch.app. Legacy user data and the old app
  group are reported but retained unless --remove-user-data is supplied.
 
-The script never modifies FreeSnitch bundles, identifiers, app-group data,
+The script never modifies FreeFirewall bundles, identifiers, app-group data,
 or Application Support directories.
 EOF
 }
@@ -90,8 +90,8 @@ assert_old_path() {
   local path="$1"
   [[ -n "$path" ]] || die "refusing to operate on an empty path"
   case "$path" in
-    *io.isaaclins.freesnitch*|*FreeSnitch*)
-      die "refusing to touch a FreeSnitch path: $path"
+    *io.isaaclins.freesnitch*|*FreeFirewall*)
+      die "refusing to touch a FreeFirewall path: $path"
       ;;
   esac
   case "$path" in
@@ -157,8 +157,8 @@ remove_directory() {
   fi
 }
 
-printf 'Removing the pre-FreeSnitch installation only.\n'
-printf 'FreeSnitch paths are never modified by this script.\n'
+printf 'Removing the pre-FreeFirewall installation only.\n'
+printf 'FreeFirewall paths are never modified by this script.\n'
 
 if command -v "$SYSTEMEXTENSIONSCTL" >/dev/null 2>&1; then
   printf 'Requesting uninstall of system extension %s.\n' "$OLD_NETEXT_BUNDLE_ID"
@@ -275,5 +275,5 @@ else
   printf 'Leaving legacy user data untouched. Pass --remove-user-data to remove only the two reported paths.\n'
 fi
 
-printf 'The legacy PF anchor name puresnitch is intentionally not modified; FreeSnitch reuses it so active firewall rules are not stranded.\n'
+printf 'The legacy PF anchor name puresnitch is intentionally not modified; FreeFirewall reuses it so active firewall rules are not stranded.\n'
 printf 'Migration complete. Reboot if macOS reports that system extension removal is pending.\n'

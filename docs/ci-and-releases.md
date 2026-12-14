@@ -48,7 +48,7 @@ Scripts/release.sh VERSION BUILD NOTES_FILE
 For example:
 
 ```sh
-Scripts/release.sh 0.3.0 9 /tmp/freesnitch-v0.3.0.md
+Scripts/release.sh 0.3.0 9 /tmp/freefirewall-v0.3.0.md
 ```
 
 The notes file must be non-empty and may live outside the repository. The
@@ -58,7 +58,7 @@ notarizes, Gatekeeper-assesses, creates the Sparkle appcast, and only then
 commits, tags, pushes, and creates the GitHub Release.
 
 Once the GitHub Release exists, it also bumps the version and SHA-256 of the
-FreeSnitch cask in [isaaclins/homebrew-tap](https://github.com/isaaclins/homebrew-tap),
+FreeFirewall cask in [isaaclins/homebrew-tap](https://github.com/isaaclins/homebrew-tap),
 using the checksum GitHub reports for the published disk image. The script
 checks that it can push there before it publishes anything. If the bump fails
 after the release is out, the release stays as it is and the script prints the
@@ -86,10 +86,10 @@ Neither mode changes tracked files, tags, remotes, or GitHub Releases.
 current version and its download link, so update them by hand once the GitHub
 Release is live:
 
-- `docs/index.html`: every `releases/download/vX.Y.Z/FreeSnitch-X.Y.Z.dmg`
-  link (navigation, hero, install), the version line under the hero buttons,
+- `docs/index.html`: the version line under the hero buttons,
   the size on the install button, and `softwareVersion` and `downloadUrl` in
-  the JSON-LD.
+  the JSON-LD. The download buttons point at `releases/latest` and need no
+  change.
 - `README.md`: the Install section and the Status paragraph.
 
 Neither carries a checksum. The release script attaches `SHA256SUMS.txt`,
@@ -118,7 +118,7 @@ tools, Sparkle's `generate_appcast`, `gh`, and these exact signing credentials:
   `4tyy5OVCWUs8cUsqCW22ce2IxVmhNZbBxJkoBlftIz8=` was lost, so builds below 34
   get every newer update as informational only: Sparkle announces it and
   opens the releases page, and the user installs it by hand once)
-- GitHub CLI authenticated with access to `isaaclins/freesnitch`
+- GitHub CLI authenticated with access to `isaaclins/freefirewall`
 
 The release build always sets `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO`. Do not
 replace the profiles, bundle identifiers, system-extension filename, or
@@ -140,15 +140,15 @@ script keeps the previous feed beside the downloaded archives so Sparkle can
 preserve update history. Do not commit Sparkle private keys or generated
 archives.
 
-## Migrating the pre-FreeSnitch installation
+## Migrating the pre-FreeFirewall installation
 
-The old and new content filters must not run together. FreeSnitch checks for
+The old and new content filters must not run together. FreeFirewall checks for
 `/Applications/PureSnitch.app` and the old helper's LaunchDaemon every time it
 opens and offers to remove both (`Sources/GUI/App/LegacyPureSnitch.swift`):
 it stops the helper behind one password prompt (only when the helper is still
 there), moves the app to the Trash, and keeps PureSnitch's user data. Since
 macOS 15.3 the Trash may leave the old network extension running, and
-FreeSnitch cannot remove another app's extension, so it also checks
+FreeFirewall cannot remove another app's extension, so it also checks
 `systemextensionsctl list` on every launch and, while PureSnitch's extension
 is still active, says where to delete it in System Settings > General > Login
 Items & Extensions, under Extensions. From a
@@ -172,10 +172,10 @@ state:
 Scripts/uninstall_puresnitch.sh --remove-user-data
 ```
 
-The script is idempotent, never touches FreeSnitch paths, and does not reboot
+The script is idempotent, never touches FreeFirewall paths, and does not reboot
 the Mac. `systemextensionsctl` may require a reboot to finish deactivation or
 uninstall. The PF anchor keeps its established `puresnitch` name so renaming
-the product cannot strand active firewall rules; FreeSnitch reuses that anchor.
+the product cannot strand active firewall rules; FreeFirewall reuses that anchor.
 
 ## Failure recovery
 

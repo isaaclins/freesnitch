@@ -25,7 +25,7 @@ enum RuleMutationBatch {
         CLIError(.operationFailed,
                  code: "snapshot_after_commit_failed",
                  message: "The change was saved in the helper, but its policy snapshot could not be read afterwards: \(snapshotError.message)",
-                 remediation: "Do not repeat the command for the changes already saved. Run `freesnitch rules list` or `freesnitch status` to confirm them, and `freesnitch doctor` for the snapshot failure.")
+                 remediation: "Do not repeat the command for the changes already saved. Run `freefirewall rules list` or `freefirewall status` to confirm them, and `freefirewall doctor` for the snapshot failure.")
     }
 
     /// Errors that mean the helper can no longer be asked anything, so asking
@@ -46,7 +46,7 @@ enum RuleMutationBatch {
         return CLIError(error.exitCode,
                         code: error.code,
                         message: "\(error.message) Result unknown for rule \(id.uuidString): the helper may have changed it before it stopped answering.\(rest)\(refused)",
-                        remediation: "Run `freesnitch rules show \(id.uuidString)` to see whether this rule changed." + (error.remediation.map { " " + $0 } ?? ""),
+                        remediation: "Run `freefirewall rules show \(id.uuidString)` to see whether this rule changed." + (error.remediation.map { " " + $0 } ?? ""),
                         observedHelperVersion: error.observedHelperVersion)
     }
 
@@ -79,7 +79,7 @@ enum RuleMutationBatch {
                 outcome.interruption = error
                 outcome.failed.append(RuleMutationFailure(
                     id: id,
-                    message: "Result unknown: \(error.message) Run `freesnitch rules show \(id.uuidString)` to see whether this rule changed."))
+                    message: "Result unknown: \(error.message) Run `freefirewall rules show \(id.uuidString)` to see whether this rule changed."))
                 for rest in ids[(index + 1)...] {
                     outcome.failed.append(RuleMutationFailure(
                         id: rest,

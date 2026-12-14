@@ -26,7 +26,7 @@ struct Check {
         let errorKeys: Set<String> = ["code", "message", "remediation", "exitCode"]
         let unreachable = CLIError(.helperUnreachable,
                                    message: "The helper could not be reached.",
-                                   remediation: "Approve FreeSnitch in Login Items.")
+                                   remediation: "Approve FreeFirewall in Login Items.")
         let bareFailure = CLIError(.internalFailure,
                                    message: "Unexpected state.")
 

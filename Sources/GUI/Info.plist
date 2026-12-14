@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>FreeSnitch</string>
+	<string>FreeFirewall</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -18,7 +18,7 @@
 		<string>ru</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>FreeSnitch</string>
+	<string>FreeFirewall</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -39,9 +39,9 @@
 		<true/>
 	</dict>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 FreeSnitch contributors. MIT License.</string>
+	<string>© 2026 FreeFirewall contributors. MIT License.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>FreeSnitch shows your Mac on the connection map so you can see where your traffic goes.</string>
+	<string>FreeFirewall shows your Mac on the connection map so you can see where your traffic goes.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUAllowsAutomaticUpdates</key>

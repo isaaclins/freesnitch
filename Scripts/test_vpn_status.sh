@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Checks how FreeSnitch reads a connected VPN and what it says about it
+# Checks how FreeFirewall reads a connected VPN and what it says about it
 # (issue #424). The store contents are the ones macOS writes for real VPNs:
 # the Tailscale case was copied from `scutil` on a Mac with Tailscale
 # connected (MagicDNS on), the others follow the same keys. Case 2c covers
-# Tailscale in front of a Mac whose own DNS server is FreeSnitch (#437).
+# Tailscale in front of a Mac whose own DNS server is FreeFirewall (#437).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -65,7 +65,7 @@ struct Verify {
         check("it is recognised as Tailscale", ts.first.map(VPNStatus.isTailscale) == true)
         let tsDNS = VPNStatus.dnsSummary(ts, routesThroughProxy: false) ?? ""
         check("the DNS line says Tailscale is handling DNS and blocking doesn't apply",
-              tsDNS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53), so FreeSnitch's DNS blocking"))
+              tsDNS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53), so FreeFirewall's DNS blocking"))
         check("the DNS line names the Tailscale switch that gives DNS back", tsDNS.contains("Use Tailscale DNS Settings"))
         check("the rules line says rules still apply in the tunnel",
               VPNStatus.rulesSummary(ts)?.hasPrefix("Tailscale is connected. Your rules still apply") == true)
@@ -81,7 +81,7 @@ struct Verify {
               VPNStatus.dnsOwner(VPNStatus.connectedVPNs(in: unnamedSource))?.displayName == "Tailscale")
 
         // 2c. Tailscale with MagicDNS while the Wi-Fi's own DNS server is
-        //     FreeSnitch (#437). Tailscale's resolver forwards names outside
+        //     FreeFirewall (#437). Tailscale's resolver forwards names outside
         //     the tailnet to the default route interface's DNS servers, so
         //     those still reach the proxy. The store keeps a server typed in
         //     System Settings under Setup, the network's one under State.
@@ -89,20 +89,20 @@ struct Verify {
         onProxy[VPNStatus.globalIPv4Key] = ["PrimaryInterface": "en1", "PrimaryService": wifi, "Router": "192.168.1.1"]
         check("the network's own DNS server is read under Tailscale",
               VPNStatus.networkResolvers(in: onProxy) == ["192.168.1.1"])
-        check("Tailscale over a router resolver doesn't pass lookups to FreeSnitch",
+        check("Tailscale over a router resolver doesn't pass lookups to FreeFirewall",
               !VPNStatus.forwardsToProxy(ts, networkResolvers: VPNStatus.networkResolvers(in: onProxy)))
         check("so the DNS line still says blocking doesn't apply",
               VPNStatus.dnsSummary(ts, routesThroughProxy: false, networkResolvers: VPNStatus.networkResolvers(in: onProxy)) == tsDNS)
         onProxy["Setup:/Network/Service/\(wifi)/DNS"] = ["ServerAddresses": ["127.0.0.1"]]
         let underTS = VPNStatus.networkResolvers(in: onProxy)
         check("a DNS server typed in System Settings wins over the network's", underTS == ["127.0.0.1"])
-        check("Tailscale over 127.0.0.1 passes lookups on to FreeSnitch",
+        check("Tailscale over 127.0.0.1 passes lookups on to FreeFirewall",
               VPNStatus.forwardsToProxy(VPNStatus.connectedVPNs(in: onProxy), networkResolvers: underTS))
         let tsOnProxy = VPNStatus.connectedVPNs(in: onProxy)
         let viaTS = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: true) ?? ""
         check("with lookups arriving, the DNS line says it looks to be working, without claiming blocking applies",
               viaTS.hasPrefix("Tailscale is handling DNS right now (100.100.100.100, fd7a:115c:a1e0::53). It answers names in your tailnet itself")
-                && viaTS.contains("Lookups are reaching FreeSnitch, so that looks to be working") && viaTS.contains("Insights shows which names arrive") && !viaTS.contains("still apply"))
+                && viaTS.contains("Lookups are reaching FreeFirewall, so that looks to be working") && viaTS.contains("Insights shows which names arrive") && !viaTS.contains("still apply"))
         check("and no longer says blocking doesn't apply at all", !viaTS.contains("don't apply while it is connected"))
         let notArriving = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: false) ?? ""
         check("with no lookups arriving, nothing is claimed as protected",
@@ -110,15 +110,15 @@ struct Verify {
                 && notArriving.contains("doesn't apply"))
         check("and it names what sends them elsewhere", notArriving.contains("exit node in the Tailscale menu") && notArriving.contains("Override DNS servers in the Tailscale admin console"))
         let checking = VPNStatus.dnsSummary(tsOnProxy, routesThroughProxy: false, networkResolvers: underTS, lookupsArrive: nil) ?? ""
-        check("before FreeSnitch has watched the count, it says it is still checking (#729)",
+        check("before FreeFirewall has watched the count, it says it is still checking (#729)",
               checking.contains("still checking whether lookups reach it"))
         check("and claims neither that nothing arrived nor that it works",
               !checking.contains("no lookups have reached it") && !checking.contains("doesn't apply") && !checking.contains("looks to be working"))
-        check("a second, outside resolver next to FreeSnitch is not passing lookups to it",
+        check("a second, outside resolver next to FreeFirewall is not passing lookups to it",
               !VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "1.1.1.1"]))
         check("so the old line stays for it",
               VPNStatus.dnsSummary(ts, routesThroughProxy: false, networkResolvers: ["127.0.0.1", "1.1.1.1"], lookupsArrive: true) == tsDNS)
-        check("127.0.0.1 and ::1 together are both FreeSnitch",
+        check("127.0.0.1 and ::1 together are both FreeFirewall",
               VPNStatus.forwardsToProxy(ts, networkResolvers: ["127.0.0.1", "::1"]))
         check("no network DNS servers claim nothing", !VPNStatus.forwardsToProxy(ts, networkResolvers: []))
 
@@ -205,7 +205,7 @@ struct Verify {
         down[VPNStatus.globalDNSKey] = ["ServerAddresses": ["192.168.1.1"], "__CONFIGURATION_ID__": "Default: 0"]
         check("a VPN with no tunnel interface is not connected", VPNStatus.connectedVPNs(in: down).isEmpty)
 
-        // 5. Split DNS (a WireGuard work tunnel for one domain), Mac pointed at FreeSnitch.
+        // 5. Split DNS (a WireGuard work tunnel for one domain), Mac pointed at FreeFirewall.
         var split = base()
         let wg = "A1B2C3D4-0000-4000-8000-00000000AAAA"
         split["State:/Network/Service/\(wg)/VPN"] = ["Status": 1]
@@ -217,10 +217,10 @@ struct Verify {
         check("an IPv6-only tunnel is found", work.first?.interface == "utun6")
         check("a split-DNS VPN does not take every lookup", work.first?.handlesAllLookups == false)
         check("its match domains are cleaned", work.first?.matchDomains == ["corp.example", "git.example"])
-        check("the DNS line names the domains that bypass FreeSnitch",
+        check("the DNS line names the domains that bypass FreeFirewall",
               VPNStatus.dnsSummary(work, routesThroughProxy: true)
-                == "Lookups for corp.example, git.example go to Work, so FreeSnitch's DNS blocking doesn't apply to those names.")
-        check("with the Mac not pointed at FreeSnitch a split-DNS VPN owns no DNS, so the general advice stays",
+                == "Lookups for corp.example, git.example go to Work, so FreeFirewall's DNS blocking doesn't apply to those names.")
+        check("with the Mac not pointed at FreeFirewall a split-DNS VPN owns no DNS, so the general advice stays",
               VPNStatus.dnsOwner(work) == nil)
         check("and the domain sentence is still there to add to it",
               VPNStatus.dnsSummary(work, routesThroughProxy: false)?.hasPrefix("Lookups for corp.example") == true)
@@ -242,7 +242,7 @@ struct Verify {
         check("two split-DNS VPNs are both named", twoLine.contains("go to Work") && twoLine.contains("lab.example go to Lab"))
 
         // 6. A full-tunnel VPN app with no name set and its own resolver,
-        //    while the user had set the Mac's DNS to FreeSnitch: the VPN wins.
+        //    while the user had set the Mac's DNS to FreeFirewall: the VPN wins.
         var full = base()
         let app = "B1B2C3D4-0000-4000-8000-00000000BBBB"
         full["State:/Network/Service/\(app)/VPN"] = ["Status": 1]
@@ -255,10 +255,10 @@ struct Verify {
         let unnamedDNS = VPNStatus.dnsSummary(unnamed, routesThroughProxy: false) ?? ""
         check("the generic DNS advice is used for a VPN that isn't Tailscale",
               unnamedDNS.hasPrefix("A VPN is handling DNS right now (10.64.0.1)") && unnamedDNS.contains("in its settings"))
-        check("a VPN that isn't Tailscale is not assumed to pass lookups on to FreeSnitch",
+        check("a VPN that isn't Tailscale is not assumed to pass lookups on to FreeFirewall",
               !VPNStatus.forwardsToProxy(unnamed, networkResolvers: ["127.0.0.1"])
                 && VPNStatus.dnsSummary(unnamed, routesThroughProxy: false, networkResolvers: ["127.0.0.1"]) == unnamedDNS)
-        check("once lookups reach FreeSnitch, a full-DNS VPN gets no DNS warning",
+        check("once lookups reach FreeFirewall, a full-DNS VPN gets no DNS warning",
               VPNStatus.dnsSummary(unnamed, routesThroughProxy: true) == nil)
 
         // 7. Two VPNs.
@@ -283,8 +283,8 @@ struct Verify {
         check("and named by its service id", warpVPNs.first?.displayName == "CloudflareWARP")
         check("it takes every lookup, so the DNS line says so with the existing wording",
               VPNStatus.dnsSummary(warpVPNs, routesThroughProxy: false)?
-                .hasPrefix("CloudflareWARP is handling DNS right now (127.0.2.2, 127.0.2.3), so FreeSnitch's DNS blocking") == true)
-        check("and nothing is said once lookups reach FreeSnitch (#437 unchanged)",
+                .hasPrefix("CloudflareWARP is handling DNS right now (127.0.2.2, 127.0.2.3), so FreeFirewall's DNS blocking") == true)
+        check("and nothing is said once lookups reach FreeFirewall (#437 unchanged)",
               VPNStatus.dnsSummary(warpVPNs, routesThroughProxy: true) == nil)
         var system = base()
         system["State:/Network/Service/4DAA5319-454E-423E-92BE-08397A803896/IPv6"] =

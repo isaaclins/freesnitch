@@ -164,8 +164,8 @@ jobs:
       - name: Build monitor app without signing or profiles
         run: |
           xcodebuild \
-            -project FreeSnitch.xcodeproj \
-            -scheme FreeSnitch \
+            -project FreeFirewall.xcodeproj \
+            -scheme FreeFirewall \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build/monitor \
@@ -179,12 +179,12 @@ jobs:
 
       - name: Verify monitor bundle has no restricted entitlements
         run: |
-          APP=build/monitor/Build/Products/Release/FreeSnitch.app
+          APP=build/monitor/Build/Products/Release/FreeFirewall.app
           test -d "$APP"
-          test -f "$APP/Contents/MacOS/FreeSnitch"
+          test -f "$APP/Contents/MacOS/FreeFirewall"
           test -f "$APP/Contents/MacOS/FreeSnitchHelper"
-          test -f "$APP/Contents/Helpers/freesnitch"
-          file "$APP/Contents/Helpers/freesnitch" | grep -Fq 'Mach-O'
+          test -f "$APP/Contents/Helpers/freefirewall"
+          file "$APP/Contents/Helpers/freefirewall" | grep -Fq 'Mach-O'
           status=0
           grep -R -E -q \
             'com\.apple\.developer\.networking\.networkextension|com\.apple\.developer\.system-extension\.install' \

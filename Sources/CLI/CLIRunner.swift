@@ -107,8 +107,8 @@ final class CLIRunner {
             ? nil
             : CLIError(exitCode,
                        code: "doctor_found_problems",
-                       message: "Doctor found one or more unhealthy FreeSnitch components.",
-                       remediation: "Read each finding's action, fix the first actionable problem, and rerun `freesnitch doctor`.")
+                       message: "Doctor found one or more unhealthy FreeFirewall components.",
+                       remediation: "Read each finding's action, fix the first actionable problem, and rerun `freefirewall doctor`.")
         return CommandResult(data: report,
                              human: humanDoctor(report),
                              exitCode: exitCode,
@@ -191,7 +191,7 @@ final class CLIRunner {
             throw CLIError(.operationFailed,
                            code: "rule_not_found",
                            message: "No rule with ID \(id.uuidString) exists.",
-                           remediation: "Run `freesnitch rules list` to see current rule IDs.")
+                           remediation: "Run `freefirewall rules list` to see current rule IDs.")
         }
         return CommandResult(data: rule, human: humanRule(rule))
     }
@@ -292,7 +292,7 @@ final class CLIRunner {
             throw CLIError(.invalidArgument,
                            code: "rule_import_rejected",
                            message: "The import file could not be decoded: \(error.localizedDescription).",
-                           remediation: "Create a file with `freesnitch rules export` or provide a JSON array of Rule objects.")
+                           remediation: "Create a file with `freefirewall rules export` or provide a JSON array of Rule objects.")
         }
         let rules = imported.rules
         let sourceNote = imported.source == .legacyRuleArray
@@ -484,7 +484,7 @@ final class CLIRunner {
             throw CLIError(.operationFailed,
                            code: "ip_feed_not_found",
                            message: "No IP feed named or identified by `\(reference)` exists.",
-                           remediation: "Run `freesnitch ip-feeds` to see current IDs and names.")
+                           remediation: "Run `freefirewall ip-feeds` to see current IDs and names.")
         }
         let report = try await helper.setIPFeed(id: target.id, enabled: enabled)
         var lines = ["IP feed \(target.name) (\(target.id.uuidString)): \(humanBool(enabled))."]
@@ -520,7 +520,7 @@ final class CLIRunner {
         } catch let error as CLIError where error.exitCode == .operationFailed {
             throw CLIError(.pfAnchorFailure,
                            message: "The helper could not turn enforcement \(enabled ? "on" : "off"): \(error.message)",
-                           remediation: "Run `freesnitch doctor`; a malformed host specification can reject the whole pf ruleset.")
+                           remediation: "Run `freefirewall doctor`; a malformed host specification can reject the whole pf ruleset.")
         }
         AppPreferences.set(enabled, forKey: AppPreferences.Key.enforcement)
         let status = try await helper.prepare()
@@ -545,7 +545,7 @@ final class CLIRunner {
             case .uninstall: try await helper.uninstallPF()
             }
         } catch let error as CLIError where error.exitCode == .operationFailed {
-            throw CLIError(.pfAnchorFailure, message: "The helper could not complete the pf operation: \(error.message)", remediation: "Run `freesnitch doctor` before retrying.")
+            throw CLIError(.pfAnchorFailure, message: "The helper could not complete the pf operation: \(error.message)", remediation: "Run `freefirewall doctor` before retrying.")
         }
         let report = PFProbe.read(helperStatus: try? await helper.prepare())
         return CommandResult(data: report, human: "pf \(operationName(operation)) completed.\n\(humanPF(report))")
@@ -557,7 +557,7 @@ final class CLIRunner {
         _ = try await helper.prepare()
         do { try await helper.flush() }
         catch let error as CLIError where error.exitCode == .operationFailed {
-            throw CLIError(.pfAnchorFailure, message: "The helper could not flush the pf anchor: \(error.message)", remediation: "Run `freesnitch doctor` and use `pkill -x FreeSnitch` as the emergency fail-open escape hatch.")
+            throw CLIError(.pfAnchorFailure, message: "The helper could not flush the pf anchor: \(error.message)", remediation: "Run `freefirewall doctor` and use `pkill -x FreeFirewall` as the emergency fail-open escape hatch.")
         }
         let report = PFProbe.read(helperStatus: try? await helper.prepare())
         return CommandResult(data: report, human: "Firewall flush completed.\n\(humanPF(report))")
@@ -611,7 +611,7 @@ final class CLIRunner {
             }
             let observedRegistration = helperRegistrationStateRaw()
             let detail = didActivateApp
-                ? "Activated the containing signed FreeSnitch.app. Helper registration is app-owned; CLI did not call SMAppService.register(). CLI observed state: \(observedRegistration), which is not authoritative."
+                ? "Activated the containing signed FreeFirewall.app. Helper registration is app-owned; CLI did not call SMAppService.register(). CLI observed state: \(observedRegistration), which is not authoritative."
                 : "Helper XPC is the authoritative live fact; CLI cannot inspect app-owned SMAppService registration reliably. CLI observed state: \(observedRegistration)."
             let installed = status.installedVersion ?? CLIAppBundle.expectedBuildIdentity
             let report = HelperSettingsReport(registration: "unknown-from-cli", reachable: true, version: status.version, installedVersion: installed, stale: false, detail: detail)
@@ -639,8 +639,8 @@ final class CLIRunner {
         guard let appURL = CLIAppBundle.appURL,
               appURL.pathExtension == "app" else {
             throw CLIError(.operationFailed,
-                           message: "The CLI is not inside a FreeSnitch.app bundle, so it cannot activate the app-owned helper registration path.",
-                           remediation: "Launch the signed FreeSnitch.app, use its Register Helper action, then rerun `freesnitch settings helper status`.")
+                           message: "The CLI is not inside a FreeFirewall.app bundle, so it cannot activate the app-owned helper registration path.",
+                           remediation: "Launch the signed FreeFirewall.app, use its Register Helper action, then rerun `freefirewall settings helper status`.")
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -650,13 +650,13 @@ final class CLIRunner {
             process.waitUntilExit()
         } catch {
             throw CLIError(.operationFailed,
-                           message: "Could not activate the containing FreeSnitch.app: \(error.localizedDescription).",
-                           remediation: "Launch the signed FreeSnitch.app and use its Register Helper action.")
+                           message: "Could not activate the containing FreeFirewall.app: \(error.localizedDescription).",
+                           remediation: "Launch the signed FreeFirewall.app and use its Register Helper action.")
         }
         guard process.terminationStatus == 0 else {
             throw CLIError(.operationFailed,
-                           message: "The containing FreeSnitch.app could not be activated (open exited \(process.terminationStatus)).",
-                           remediation: "Launch the signed FreeSnitch.app and use its Register Helper action.")
+                           message: "The containing FreeFirewall.app could not be activated (open exited \(process.terminationStatus)).",
+                           remediation: "Launch the signed FreeFirewall.app and use its Register Helper action.")
         }
     }
 
@@ -676,19 +676,19 @@ final class CLIRunner {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
-        throw lastError ?? CLIError(.helperUnreachable, message: "The helper did not become reachable after activating the signed FreeSnitch.app.")
+        throw lastError ?? CLIError(.helperUnreachable, message: "The helper did not become reachable after activating the signed FreeFirewall.app.")
     }
 
     private func helperRemediation(registration: String, error: CLIError) -> String {
         switch registration {
         case "enabled":
-            return "Helper XPC is unreachable although the CLI observed an enabled registration. Do not unregister it. Run `\(AppConstants.helperKickstartCommand)` only if launchd still has the service, then rerun `freesnitch settings helper status`."
+            return "Helper XPC is unreachable although the CLI observed an enabled registration. Do not unregister it. Run `\(AppConstants.helperKickstartCommand)` only if launchd still has the service, then rerun `freefirewall settings helper status`."
         case "requires-approval":
-            return "Use the signed FreeSnitch.app Register Helper action, then approve FreeSnitch in System Settings > General > Login Items & Extensions. Registration must happen before the kickstart command can work."
+            return "Use the signed FreeFirewall.app Register Helper action, then approve FreeFirewall in System Settings > General > Login Items & Extensions. Registration must happen before the kickstart command can work."
         case "not-registered", "not-found":
-            return "The CLI cannot register the app-owned helper. Launch the signed FreeSnitch.app and use its Register Helper action, then approve it in System Settings if prompted. If it remains unavailable, rerun `freesnitch settings helper status`."
+            return "The CLI cannot register the app-owned helper. Launch the signed FreeFirewall.app and use its Register Helper action, then approve it in System Settings if prompted. If it remains unavailable, rerun `freefirewall settings helper status`."
         default:
-            return "The CLI cannot inspect app-owned SMAppService registration reliably. Launch the signed FreeSnitch.app and use its Register Helper action, then rerun `freesnitch settings helper status`.\(error.message.isEmpty ? "" : " Last XPC error: \(error.message)")"
+            return "The CLI cannot inspect app-owned SMAppService registration reliably. Launch the signed FreeFirewall.app and use its Register Helper action, then rerun `freefirewall settings helper status`.\(error.message.isEmpty ? "" : " Last XPC error: \(error.message)")"
         }
     }
 
@@ -700,7 +700,7 @@ final class CLIRunner {
                     if value { try service.register() }
                     else { try await service.unregister() }
                 } catch {
-                    throw CLIError(.operationFailed, message: "Could not change launch at login: \(error.localizedDescription).", remediation: "Run the command from the FreeSnitch app bundle and inspect Login Items in System Settings.")
+                    throw CLIError(.operationFailed, message: "Could not change launch at login: \(error.localizedDescription).", remediation: "Run the command from the FreeFirewall app bundle and inspect Login Items in System Settings.")
                 }
             }
             let enabled = service.status == .enabled
@@ -852,7 +852,7 @@ final class CLIRunner {
         throw CLIError(.operationFailed,
                        code: "blocklist_not_found",
                        message: "No blocklist named or identified by `\(reference)` exists.",
-                       remediation: "Run `freesnitch blocklists` to see current IDs and names.")
+                       remediation: "Run `freefirewall blocklists` to see current IDs and names.")
     }
 
     // MARK: - Pending connection alerts
@@ -906,28 +906,28 @@ final class CLIRunner {
                 CLIError(.operationFailed,
                          code: "alert_rule_not_stored",
                          message: "The flow was answered, but the remembered rule was not stored: \($0)",
-                         remediation: "Create the rule explicitly with `freesnitch rules add`, or answer without --remember.")
+                         remediation: "Create the rule explicitly with `freefirewall rules add`, or answer without --remember.")
             }
         case .alreadyAnswered:
             failure = CLIError(.operationFailed,
                                code: "alert_already_answered",
                                message: response.message,
-                               remediation: "An alert resolves exactly once. Run `freesnitch alerts list` for the alerts still waiting.")
+                               remediation: "An alert resolves exactly once. Run `freefirewall alerts list` for the alerts still waiting.")
         case .expired:
             failure = CLIError(.operationFailed,
                                code: "alert_expired",
                                message: response.message,
-                               remediation: "Alerts stay answerable for at most \(Int(PendingAlertLimits.maxLifetime)) seconds, always less than the flow's own ask timeout. Answer sooner, or create a rule with `freesnitch rules add`.")
+                               remediation: "Alerts stay answerable for at most \(Int(PendingAlertLimits.maxLifetime)) seconds, always less than the flow's own ask timeout. Answer sooner, or create a rule with `freefirewall rules add`.")
         case .ownerDisconnected:
             failure = CLIError(.operationFailed,
                                code: "alert_owner_disconnected",
                                message: response.message,
-                               remediation: "The app that showed this alert quit or lost its connection to the helper, so nothing can answer it now. Reopen FreeSnitch, or create a rule with `freesnitch rules add`.")
+                               remediation: "The app that showed this alert quit or lost its connection to the helper, so nothing can answer it now. Reopen FreeFirewall, or create a rule with `freefirewall rules add`.")
         case .unknown:
             failure = CLIError(.operationFailed,
                                code: "alert_not_found",
                                message: response.message,
-                               remediation: "Run `freesnitch alerts list` for the current alert IDs. IDs are not reused and do not survive a helper restart.")
+                               remediation: "Run `freefirewall alerts list` for the current alert IDs. IDs are not reused and do not survive a helper restart.")
         }
         return CommandResult(data: report,
                              human: humanAlertAnswer(report),
@@ -942,7 +942,7 @@ final class CLIRunner {
         let rows = report.alerts.map { alert in
             "  \(alert.id.uuidString)  \(alert.process.isEmpty ? "unnamed process" : alert.process) -> \(alert.destination):\(alert.port)\n    address=\(alert.address.isEmpty ? "-" : alert.address) direction=\(alert.direction) protocol=\(alert.protocolName) expires in \(alert.secondsRemaining)s"
         }.joined(separator: "\n")
-        return "Pending alerts (\(report.count) of at most \(report.capacity))\n\(rows)\n\nAnswer one with: freesnitch alerts answer ID --allow|--deny [--scope process|domain|ip|port] [--remember 30m|--temporary]"
+        return "Pending alerts (\(report.count) of at most \(report.capacity))\n\(rows)\n\nAnswer one with: freefirewall alerts answer ID --allow|--deny [--scope process|domain|ip|port] [--remember 30m|--temporary]"
     }
 
     private func humanAlertAnswer(_ report: AlertAnswerReport) -> String {
@@ -960,7 +960,7 @@ final class CLIRunner {
         guard invocation.yes else {
             throw CLIError(.refused,
                            message: "`\(operation)` is a recovery/destructive operation and requires explicit --yes. The CLI never prompts.",
-                           remediation: "Re-run `freesnitch \(operation) --yes` after checking the command and keeping `pkill -x FreeSnitch` available as the emergency fail-open escape hatch.")
+                           remediation: "Re-run `freefirewall \(operation) --yes` after checking the command and keeping `pkill -x FreeFirewall` available as the emergency fail-open escape hatch.")
         }
     }
 
@@ -990,7 +990,7 @@ final class CLIRunner {
 
     private func humanStatus(_ report: StatusReport) -> String {
         """
-        FreeSnitch status
+        FreeFirewall status
           Version: \(report.version)
           Mode: \(report.modeLabel) (\(report.mode))
           Enforcement: \(humanBool(report.enforcement))
@@ -1011,8 +1011,8 @@ final class CLIRunner {
     private func humanDoctor(_ report: DoctorReport) -> String {
         let hasUnknown = report.findings.contains { $0.state == "unknown" }
         let header = report.healthy
-            ? (hasUnknown ? "FreeSnitch doctor: no provable problems" : "FreeSnitch doctor: healthy")
-            : "FreeSnitch doctor: problems found"
+            ? (hasUnknown ? "FreeFirewall doctor: no provable problems" : "FreeFirewall doctor: healthy")
+            : "FreeFirewall doctor: problems found"
         let body = report.findings.map { finding in
             let label = finding.state.uppercased()
             return "[\(label)] \(finding.message)\n       What to do: \(finding.action)"
@@ -1080,7 +1080,7 @@ final class CLIRunner {
         }.joined(separator: "\n")
         var notes = [Self.blocklistScopeNote]
         if !dnsProxyActive && values.contains(where: { $0.enabled }) {
-            notes.append("The DNS proxy is not running, so enabled blocklists are currently blocking nothing. Turn on enforcement with `freesnitch enforcement on` to activate them.")
+            notes.append("The DNS proxy is not running, so enabled blocklists are currently blocking nothing. Turn on enforcement with `freefirewall enforcement on` to activate them.")
         }
         return listing + "\n\n" + notes.joined(separator: "\n")
     }
@@ -1149,7 +1149,7 @@ final class CLIRunner {
 
     func appendExtensionFindings(findings: inout [DoctorFinding], inspection: ExtensionInspection) {
         if let error = inspection.bundleInspectionError {
-            findings.append(DoctorFinding(id: "extension_approval", state: "unknown", message: "Could not tell whether this build embeds the network extension, so its approval was not checked. \(error).", action: "Check that Contents/Library/SystemExtensions in the FreeSnitch app is readable (reinstall the app if it is damaged), then rerun doctor.", exitCode: nil))
+            findings.append(DoctorFinding(id: "extension_approval", state: "unknown", message: "Could not tell whether this build embeds the network extension, so its approval was not checked. \(error).", action: "Check that Contents/Library/SystemExtensions in the FreeFirewall app is readable (reinstall the app if it is damaged), then rerun doctor.", exitCode: nil))
             findings.append(DoctorFinding(id: "filter_configuration", state: "unknown", message: "The content filter configuration was not checked because the app bundle's system extension folder could not be read.", action: "Fix the app bundle inspection error above, then rerun doctor.", exitCode: nil))
             findings.append(DoctorFinding(id: "extension_running", state: "unknown", message: "The network extension's running state was not checked because the app bundle's system extension folder could not be read.", action: "Fix the app bundle inspection error above, then rerun doctor.", exitCode: nil))
             findings.append(DoctorFinding(id: "filter_snapshot", state: "unknown", message: "The rule snapshot was not checked because the app bundle's system extension folder could not be read.", action: "Fix the app bundle inspection error above, then rerun doctor.", exitCode: nil))
@@ -1158,7 +1158,7 @@ final class CLIRunner {
         switch inspection.approvalState {
         case "not-in-build": findings.append(DoctorFinding(id: "extension_approval", state: "ok", message: "This monitor-only build intentionally does not embed the network extension.", action: "Use the firewall build generated from project-netext.yml to diagnose per-process filtering.", exitCode: nil))
         case "approved": findings.append(DoctorFinding(id: "extension_approval", state: "ok", message: "The network extension is approved.", action: "No action needed.", exitCode: nil))
-        case "not-approved": findings.append(DoctorFinding(id: "extension_approval", state: "problem", message: "The network extension is not approved or is not installed.", action: "Use a signed firewall build, activate FreeSnitch, and approve the extension in System Settings > Privacy & Security when macOS asks.", exitCode: CLIExitCode.extensionNotApproved.rawValue))
+        case "not-approved": findings.append(DoctorFinding(id: "extension_approval", state: "problem", message: "The network extension is not approved or is not installed.", action: "Use a signed firewall build, activate FreeFirewall, and approve the extension in System Settings > Privacy & Security when macOS asks.", exitCode: CLIExitCode.extensionNotApproved.rawValue))
         default: findings.append(DoctorFinding(id: "extension_approval", state: "unknown", message: (["macOS did not provide a reliable network extension approval state."] + (inspection.approvalDetail.isEmpty ? [] : [inspection.approvalDetail])).joined(separator: " "), action: "Run doctor from the signed app bundle on the firewall build and inspect System Settings > Privacy & Security.", exitCode: nil))
         }
 
@@ -1167,8 +1167,8 @@ final class CLIRunner {
         switch inspection.filterConfigurationState {
         case "not-in-build": findings.append(DoctorFinding(id: "filter_configuration", state: "ok", message: "This monitor-only build has no content filter configuration by design.", action: "Use the firewall build when per-process filtering is required.", exitCode: nil))
         case "installed" where inspection.filterEnabledState == "yes": findings.append(DoctorFinding(id: "filter_configuration", state: "ok", message: "The content filter configuration is installed and enabled.", action: "No action needed.", exitCode: nil))
-        case "installed": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but the content filter configuration is installed and disabled." : "The content filter configuration is installed and disabled.", action: "Launch the FreeSnitch GUI once so it can enable the filter configuration, then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
-        case "missing": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but no content filter configuration is installed." : "No content filter configuration is installed.", action: "Launch the FreeSnitch GUI once; after activation completes it installs the filter configuration. Then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
+        case "installed": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but the content filter configuration is installed and disabled." : "The content filter configuration is installed and disabled.", action: "Launch the FreeFirewall GUI once so it can enable the filter configuration, then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
+        case "missing": findings.append(DoctorFinding(id: "filter_configuration", state: "problem", message: approved ? "The network extension is approved, but no content filter configuration is installed." : "No content filter configuration is installed.", action: "Launch the FreeFirewall GUI once; after activation completes it installs the filter configuration. Then rerun doctor.", exitCode: CLIExitCode.filterConfigurationMissing.rawValue))
         default: findings.append(DoctorFinding(id: "filter_configuration", state: "unknown", message: "The content filter configuration could not be read.", action: "Run doctor from the signed firewall build and inspect Network Extension permissions.", exitCode: nil))
         }
 
@@ -1190,7 +1190,7 @@ final class CLIRunner {
         } else if inspection.snapshotState == "ready" {
             findings.append(DoctorFinding(id: "filter_snapshot", state: "ok", message: "A rule snapshot was delivered over XPC and is ready for filtering.", action: "No action needed.", exitCode: nil))
         } else if inspection.runningState == "yes" {
-            findings.append(DoctorFinding(id: "filter_snapshot", state: "problem", message: "The extension is running but has no ready rule snapshot from a trusted client.", action: "Run `freesnitch mode alert` or a rules mutation to deliver a snapshot, then rerun doctor. Filtering remains fail-open until one arrives.", exitCode: CLIExitCode.snapshotMissing.rawValue))
+            findings.append(DoctorFinding(id: "filter_snapshot", state: "problem", message: "The extension is running but has no ready rule snapshot from a trusted client.", action: "Run `freefirewall mode alert` or a rules mutation to deliver a snapshot, then rerun doctor. Filtering remains fail-open until one arrives.", exitCode: CLIExitCode.snapshotMissing.rawValue))
         } else {
             findings.append(DoctorFinding(id: "filter_snapshot", state: "unknown", message: "The CLI cannot query the extension's direct XPC snapshot state on the live shipping setup, so the rule snapshot is unknown.", action: "Do not infer a missing snapshot from this finding. Use a rule mutation to test snapshot delivery; a helper-mediated health query is required for a persistent status check.", exitCode: nil))
         }
@@ -1199,7 +1199,7 @@ final class CLIRunner {
     private func appendPFFinding(findings: inout [DoctorFinding], report: PFReport) {
         switch report.valid {
         case "valid", "not-installed": findings.append(DoctorFinding(id: "pf_anchor", state: "ok", message: report.message ?? "The pf anchor is healthy.", action: "No action needed.", exitCode: nil))
-        case "invalid": findings.append(DoctorFinding(id: "pf_anchor", state: "problem", message: report.message ?? "The pf anchor is invalid.", action: "Remove or correct the offending rule, then retry the enforcement command. Keep `pkill -x FreeSnitch` available as the emergency fail-open escape hatch.", exitCode: CLIExitCode.pfAnchorFailure.rawValue))
+        case "invalid": findings.append(DoctorFinding(id: "pf_anchor", state: "problem", message: report.message ?? "The pf anchor is invalid.", action: "Remove or correct the offending rule, then retry the enforcement command. Keep `pkill -x FreeFirewall` available as the emergency fail-open escape hatch.", exitCode: CLIExitCode.pfAnchorFailure.rawValue))
         default: findings.append(DoctorFinding(id: "pf_anchor", state: "unknown", message: report.message ?? "The pf anchor could not be checked.", action: "Run doctor with the necessary local pf permissions, then retry the syntax check.", exitCode: nil))
         }
     }

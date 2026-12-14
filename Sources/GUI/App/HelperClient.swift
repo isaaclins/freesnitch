@@ -48,7 +48,7 @@ enum HelperRecovery {
 
     /// Shown while the installed app asks the running helper to restart itself.
     static func restartingMessage(helper: String, app: String) -> String {
-        String(localized: "The helper process is running v\(helper) while the installed app is v\(app). FreeSnitch asked it to restart with “\(kickstartCommand)”; the registration is left untouched. If this message stays, run that command in Terminal.")
+        String(localized: "The helper process is running v\(helper) while the installed app is v\(app). FreeFirewall asked it to restart with “\(kickstartCommand)”; the registration is left untouched. If this message stays, run that command in Terminal.")
     }
 
     static func registrationErrorDetails(_ error: Error) -> String {
@@ -209,6 +209,16 @@ final class HelperClient: NSObject, ObservableObject {
             installState = .enabled
             if reregister {
                 reregisterAfterCopy(service)
+            } else if InstallLocation.needsRenameHandover() {
+                // The first launch as FreeFirewall.app (#812). Done only once
+                // the helper registered again, so a failure is retried.
+                // Both go first: `&&` would skip the login item when the
+                // helper failed, and it is tried again next launch anyway.
+                let helperMoved = reregisterAfterCopy(service)
+                let loginItemMoved = reregisterLoginItem()
+                if helperMoved && loginItemMoved {
+                    InstallLocation.markRenameHandoverDone()
+                }
             }
         case .register:
             guard Self.hasBundledHelper else {
@@ -233,19 +243,40 @@ final class HelperClient: NSObject, ObservableObject {
         }
     }
 
-    /// This copy was just made from one in ~/Applications whose registration
-    /// launchd may still run the helper from. Registering again from here
+    /// This copy was just made from one in ~/Applications, or renamed from
+    /// FreeSnitch.app (#812), and launchd may still run the helper from the
+    /// old path. Registering again from here
     /// points it at this copy. It never unregisters (#24): if it fails, the
     /// old registration and the old copy are both still there (#418).
-    private func reregisterAfterCopy(_ service: SMAppService) {
+    @discardableResult
+    private func reregisterAfterCopy(_ service: SMAppService) -> Bool {
         let path = Bundle.main.bundleURL.path
+        var registered = false
         do {
             try service.register()
-            state?.appendLog(level: "info", message: String(localized: "Registered the helper again from \(path) after copying FreeSnitch out of ~/Applications."))
+            registered = true
+            state?.appendLog(level: "info", message: String(localized: "Registered the helper again from \(path), where FreeFirewall is now."))
         } catch {
-            state?.appendLog(level: "error", message: String(localized: "Could not register the helper again from \(path); it keeps running from the copy in ~/Applications: \(HelperRecovery.registrationErrorDetails(error))"))
+            state?.appendLog(level: "error", message: String(localized: "Could not register the helper again from \(path); it keeps running from where FreeFirewall was before: \(HelperRecovery.registrationErrorDetails(error))"))
         }
         refreshInstallState()
+        return registered
+    }
+
+    /// Registers the login item again from this copy when it is on, so macOS
+    /// opens FreeFirewall.app at login and not the FreeSnitch.app it was
+    /// registered from (#812). Never turns it off. True when it is off or
+    /// registered again, false when registering failed, so the handover is
+    /// tried again on the next launch.
+    private func reregisterLoginItem() -> Bool {
+        guard SMAppService.mainApp.status == .enabled else { return true }
+        do {
+            try SMAppService.mainApp.register()
+            return true
+        } catch {
+            state?.appendLog(level: "error", message: String(localized: "Could not turn Launch FreeFirewall at login on again after the rename from FreeSnitch: \(error.localizedDescription)"))
+            return false
+        }
     }
 
     /// Re-reads the launchd registration so the UI can drop the banner as soon
@@ -393,7 +424,7 @@ final class HelperClient: NSObject, ObservableObject {
             registerAbsentService(service: service)
         case .guideApproval:
             refreshInstallState()
-            finishRepairFailure(String(localized: "Approve FreeSnitch in System Settings under General > Login Items & Extensions before starting the helper. Registration exists, but launchd cannot start it until approval."))
+            finishRepairFailure(String(localized: "Approve FreeFirewall in System Settings under General > Login Items & Extensions before starting the helper. Registration exists, but launchd cannot start it until approval."))
         case .unavailable:
             refreshInstallState()
             finishRepairFailure(String(localized: "macOS cannot manage the helper registration on this system."))
@@ -421,7 +452,7 @@ final class HelperClient: NSObject, ObservableObject {
             state?.appendLog(level: "error", message: String(localized: "Helper registration failed: \(details)"))
             let reason = HelperRegistrationFailure.message(
                 for: error, inApplications: Self.isInApplicationsFolder)
-            finishRepairFailure(String(localized: "FreeSnitch could not register the missing helper. \(reason)"))
+            finishRepairFailure(String(localized: "FreeFirewall could not register the missing helper. \(reason)"))
         }
     }
 
@@ -487,7 +518,7 @@ final class HelperClient: NSObject, ObservableObject {
                     if case .mismatch(let helper, let app) = previous {
                         fallback = HelperRecovery.staleHelperMessage(helper: helper, app: app)
                     } else {
-                        fallback = String(localized: "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeSnitch only restarts it. Run “\(HelperRecovery.kickstartCommand)” in Terminal if this keeps happening.")
+                        fallback = String(localized: "The helper is enabled but not responding. Automatic replacement is disabled because unregistering an enabled helper can remove the service, so FreeFirewall only restarts it. Run “\(HelperRecovery.kickstartCommand)” in Terminal if this keeps happening.")
                     }
                     self.finishRepairFailure(String(localized: "The privileged restart did not complete: \(reason) \(fallback)"))
                 }
@@ -808,7 +839,7 @@ final class HelperClient: NSObject, ObservableObject {
 
     func setMode(_ m: AppMode, completion: @MainActor @escaping (Bool, String?) -> Void) {
         guard let proxy = remote else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
+            completion(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         proxy.setMode(rawValue: m.rawValue) { ok, message in
@@ -953,7 +984,7 @@ final class HelperClient: NSObject, ObservableObject {
 
     func purgeInsights(completion: @MainActor @escaping (Bool, String?) -> Void) {
         guard let proxy = remote else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
+            completion(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         proxy.purgeInsights { ok, message in
@@ -974,7 +1005,7 @@ final class HelperClient: NSObject, ObservableObject {
         // mid-call left this completion uncalled and a remembered alert answer
         // looked saved (#246). The error is reported instead, exactly once.
         RuleSaveRequest.addRule(data, over: connection, describe: { error in
-            String(localized: "Could not reach the FreeSnitch helper: \(error.sentence)")
+            String(localized: "Could not reach the FreeFirewall helper: \(error.sentence)")
         }, completion: { ok, message in
             Task { @MainActor in completion(ok, message) }
         })
@@ -986,7 +1017,7 @@ final class HelperClient: NSObject, ObservableObject {
             return
         }
         guard let proxy = remote else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
+            completion(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         proxy.reloadRules(rulesJSON: data) { ok, message in
@@ -1000,7 +1031,7 @@ final class HelperClient: NSObject, ObservableObject {
 
     func removeRule(id: UUID, completion: @MainActor @escaping (Bool, String?) -> Void) {
         guard let proxy = remote else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
+            completion(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         proxy.removeRule(idString: id.uuidString) { ok, message in
@@ -1042,7 +1073,7 @@ final class HelperClient: NSObject, ObservableObject {
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
             finish(false, String(localized: "Could not import the rules: \(error.sentence) Run “\(AppConstants.helperKickstartCommand)”, then retry."))
         }) as? HelperProtocol else {
-            finish(false, String(localized: "The FreeSnitch helper is not connected."))
+            finish(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         guard proxy.replaceRules != nil else {
@@ -1084,7 +1115,7 @@ final class HelperClient: NSObject, ObservableObject {
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
             finish(nil, String(localized: "Could not read the rules: \(error.sentence) \(retry)"))
         }) as? HelperProtocol else {
-            finish(nil, String(localized: "The FreeSnitch helper is not connected. \(retry)"))
+            finish(nil, String(localized: "The FreeFirewall helper is not connected. \(retry)"))
             return
         }
         // An empty profile name asks for every profile.
@@ -1128,7 +1159,7 @@ final class HelperClient: NSObject, ObservableObject {
                 completion(false, String(localized: "Could not reach the privileged helper: \(error.sentence)"))
             }
         }) as? HelperProtocol else {
-            completion(false, String(localized: "The FreeSnitch helper is not connected."))
+            completion(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         // A helper that has the outcome call says which lists failed, so the
@@ -1208,7 +1239,7 @@ final class HelperClient: NSObject, ObservableObject {
                 completion(nil, String(localized: "Could not reach the privileged helper: \(error.sentence)"))
             }
         }) as? HelperProtocol else {
-            completion(nil, String(localized: "The FreeSnitch helper is not connected."))
+            completion(nil, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         let sent = invoke(proxy) { data, error in
@@ -1243,7 +1274,7 @@ final class HelperClient: NSObject, ObservableObject {
                 completion(nil, String(localized: "Could not reach the privileged helper: \(error.sentence)"))
             }
         }) as? HelperProtocol else {
-            completion(nil, String(localized: "The FreeSnitch helper is not connected."))
+            completion(nil, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         guard proxy.queryBlocklistEntries != nil else {
@@ -1294,7 +1325,7 @@ final class HelperClient: NSObject, ObservableObject {
         }) as? HelperProtocol else {
             failEnforcement(request: request,
                             enabled: enabled,
-                            message: String(localized: "The FreeSnitch helper is not connected."))
+                            message: String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         proxy.setEnforcementEnabled(enabled) { [weak self] ok, message in
@@ -1316,7 +1347,7 @@ final class HelperClient: NSObject, ObservableObject {
 
     private static let enforcementTimeout: TimeInterval = 12
 
-    /// Flips "Use FreeSnitch for this Mac's DNS" (#160). Answers exactly once:
+    /// Flips "Use FreeFirewall for this Mac's DNS" (#160). Answers exactly once:
     /// with the helper's reply, a transport failure, or after the same wait
     /// as an enforcement change, since pointing the Mac at the proxy first
     /// waits for the proxy to answer a test lookup.
@@ -1336,7 +1367,7 @@ final class HelperClient: NSObject, ObservableObject {
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
             finish(false, String(localized: "The change never reached the helper: \(error.localizedDescription)"))
         }) as? HelperProtocol, let set = proxy.setSystemDNSEnabled else {
-            finish(false, String(localized: "The FreeSnitch helper is not connected."))
+            finish(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
         set(enabled) { ok, message in finish(ok, message) }

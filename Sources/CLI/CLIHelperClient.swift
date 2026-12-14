@@ -37,8 +37,8 @@ final class CLIHelperClient: NSObject {
         observedVersion = version
         guard !version.isEmpty else {
             throw CLIError(.helperUnreachable,
-                           message: "The FreeSnitch helper answered with an empty version.",
-                           remediation: "Run `freesnitch settings helper recheck`, then approve FreeSnitch in System Settings > General > Login Items & Extensions.")
+                           message: "The FreeFirewall helper answered with an empty version.",
+                           remediation: "Run `freefirewall settings helper recheck`, then approve FreeFirewall in System Settings > General > Login Items & Extensions.")
         }
         guard AppConstants.identityMatches(reported: version, expected: CLIAppBundle.expectedBuildIdentity) else {
             // Still read where the old helper runs from; a helper too old to
@@ -58,14 +58,14 @@ final class CLIHelperClient: NSObject {
         guard !data.isEmpty else {
             throw CLIError(.helperUnreachable,
                            message: "The helper returned an empty status response.",
-                           remediation: "Run `freesnitch settings helper recheck` and inspect the helper logs.")
+                           remediation: "Run `freefirewall settings helper recheck` and inspect the helper logs.")
         }
         do {
             return try FreeSnitchWireCodec.decode(HelperStatus.self, from: data)
         } catch {
             throw CLIError(.operationFailed,
                            message: "The helper returned a status payload this CLI could not decode: \(error.localizedDescription).",
-                           remediation: "Use matching FreeSnitch app and helper versions, then run `freesnitch doctor`.")
+                           remediation: "Use matching FreeFirewall app and helper versions, then run `freefirewall doctor`.")
         }
     }
 
@@ -112,7 +112,7 @@ final class CLIHelperClient: NSObject {
         } catch {
             throw CLIError(.operationFailed,
                            message: "The helper returned invalid authoritative rule snapshot data: \(error.localizedDescription).",
-                           remediation: "Run `freesnitch doctor` and check that the app and helper versions match.")
+                           remediation: "Run `freefirewall doctor` and check that the app and helper versions match.")
         }
     }
 
@@ -194,7 +194,7 @@ final class CLIHelperClient: NSObject {
         // downloaded (#252, #497) or whose download could not be saved (#278),
         // not a helper or pf problem.
         try await requireSuccess(timeout: 120,
-                                 remediation: "Check that each list's and feed's address is reachable and that the disk has free space, then run `freesnitch blocklists refresh` again.") { proxy, reply in
+                                 remediation: "Check that each list's and feed's address is reachable and that the disk has free space, then run `freefirewall blocklists refresh` again.") { proxy, reply in
             proxy.refreshBlocklists(reply: reply)
         }
     }
@@ -232,7 +232,7 @@ final class CLIHelperClient: NSObject {
             throw CLIError(.operationFailed,
                            message: message,
                            remediation: unknownID
-                               ? "Run `freesnitch ip-feeds` to see current IDs and names."
+                               ? "Run `freefirewall ip-feeds` to see current IDs and names."
                                : "Nothing was changed. Try again in a moment.")
         }
         guard let data = reply.0 else {
@@ -308,7 +308,7 @@ final class CLIHelperClient: NSObject {
             throw CLIError(.operationFailed,
                            code: "alert_list_failed",
                            message: "The helper could not list pending alerts: \(message).",
-                           remediation: "Run `freesnitch doctor`, then retry.")
+                           remediation: "Run `freefirewall doctor`, then retry.")
         }
         return try decode(PendingAlertListing.self, data: response.data, what: "pending alert")
     }
@@ -334,7 +334,7 @@ final class CLIHelperClient: NSObject {
             throw CLIError(.invalidArgument,
                            code: "alert_answer_rejected",
                            message: "The helper rejected the alert answer: \(message).",
-                           remediation: "Run `freesnitch alerts answer --help` for the accepted scopes and durations.")
+                           remediation: "Run `freefirewall alerts answer --help` for the accepted scopes and durations.")
         }
         return try decode(PendingAlertAnswerResponse.self, data: response.data, what: "pending alert answer")
     }
@@ -377,7 +377,7 @@ final class CLIHelperClient: NSObject {
         guard let proxy = conn.remoteObjectProxyWithErrorHandler(handler) as? HelperProtocol else {
             throw CLIError(.helperUnreachable,
                            message: "The helper XPC proxy could not be created.",
-                           remediation: "Approve the FreeSnitch helper and use the bundled CLI from the same app.")
+                           remediation: "Approve the FreeFirewall helper and use the bundled CLI from the same app.")
         }
         return proxy
     }
@@ -404,12 +404,12 @@ final class CLIHelperClient: NSObject {
                 let proxy = try proxy { error in
                     finish(.failure(CLIError(.helperUnreachable,
                                              message: "The helper XPC request failed: \(error.localizedDescription).",
-                                             remediation: "Run `freesnitch settings helper recheck` and approve the helper in Login Items.")))
+                                             remediation: "Run `freefirewall settings helper recheck` and approve the helper in Login Items.")))
                 }
                 let work = DispatchWorkItem {
                     finish(.failure(CLIError(.helperUnreachable,
                                              message: "The helper did not answer within \(Int(timeout ?? self.timeout)) seconds.",
-                                             remediation: "Run `freesnitch doctor`; the helper may be unapproved, stopped, or from a different build.")))
+                                             remediation: "Run `freefirewall doctor`; the helper may be unapproved, stopped, or from a different build.")))
                 }
                 timeoutWork = work
                 DispatchQueue.global().asyncAfter(deadline: .now() + (timeout ?? self.timeout), execute: work)
@@ -422,7 +422,7 @@ final class CLIHelperClient: NSObject {
     }
 
     private func requireSuccess(timeout: TimeInterval,
-                                remediation: String = "Run `freesnitch doctor` for helper and pf diagnostics.",
+                                remediation: String = "Run `freefirewall doctor` for helper and pf diagnostics.",
                                 _ invoke: @escaping (HelperProtocol, @escaping (Bool, String?) -> Void) -> Void) async throws {
         let reply: HelperOperationReply = try await perform(timeout: timeout) { proxy, completion in
             invoke(proxy) { ok, message in
@@ -442,7 +442,7 @@ final class CLIHelperClient: NSObject {
         } catch {
             throw CLIError(.operationFailed,
                            message: "The helper returned invalid \(what) data: \(error.localizedDescription).",
-                           remediation: "Run `freesnitch doctor` and check that the app and helper versions match.")
+                           remediation: "Run `freefirewall doctor` and check that the app and helper versions match.")
         }
     }
 }

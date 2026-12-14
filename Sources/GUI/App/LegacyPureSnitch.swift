@@ -9,8 +9,8 @@ import Foundation
 /// together.
 ///
 /// Like PrivilegedUninstall, every path here is a fixed compile-time constant,
-/// and nothing named FreeSnitch is ever touched. PureSnitch's own user data is
-/// kept. The shared `puresnitch` pf anchor is FreeSnitch's now and is left
+/// and nothing named FreeFirewall is ever touched. PureSnitch's own user data is
+/// kept. The shared `puresnitch` pf anchor is FreeFirewall's now and is left
 /// alone too.
 enum LegacyPureSnitch {
     static let app = URL(fileURLWithPath: "/Applications/PureSnitch.app", isDirectory: true)
@@ -22,7 +22,7 @@ enum LegacyPureSnitch {
         var daemon: Bool
         /// macOS still runs PureSnitch's network extension. Since macOS 15.3
         /// moving the app to the Trash no longer reliably removes it (see
-        /// PrivilegedUninstall.trashApplicationBundle), and FreeSnitch can't
+        /// PrivilegedUninstall.trashApplicationBundle), and FreeFirewall can't
         /// deactivate another app's extension, so this is checked on its own
         /// and the user is pointed to System Settings while it stays.
         var extensionActive: Bool = false
@@ -134,27 +134,27 @@ enum LegacyPureSnitch {
         let action: String
         switch (found.daemon, found.app) {
         case (true, true):
-            action = String(localized: "FreeSnitch can stop PureSnitch's helper and move PureSnitch to the Trash; macOS asks for your password once.")
+            action = String(localized: "FreeFirewall can stop PureSnitch's helper and move PureSnitch to the Trash; macOS asks for your password once.")
         case (true, false):
-            action = String(localized: "PureSnitch's helper is still installed. FreeSnitch can stop and remove that helper; macOS asks for your password once.")
+            action = String(localized: "PureSnitch's helper is still installed. FreeFirewall can stop and remove that helper; macOS asks for your password once.")
         default:
-            action = String(localized: "FreeSnitch can move PureSnitch to the Trash.")
+            action = String(localized: "FreeFirewall can move PureSnitch to the Trash.")
         }
-        return String(localized: "PureSnitch is still installed on this Mac. Its network filter and FreeSnitch's must not run together. \(action) Your PureSnitch data is kept.")
+        return String(localized: "PureSnitch is still installed on this Mac. Its network filter and FreeFirewall's must not run together. \(action) Your PureSnitch data is kept.")
     }
 
-    /// Only the extension is left: FreeSnitch can't remove another app's
+    /// Only the extension is left: FreeFirewall can't remove another app's
     /// extension, so it says exactly where the user can.
-    static let extensionOnlyText = String(localized: "PureSnitch's app is gone, but macOS is still running its network extension, and its filter and FreeSnitch's must not run together. If you just removed PureSnitch, restart your Mac first. If it is still there after that, open System Settings > General > Login Items & Extensions, find PureSnitch under Extensions, click its info button and delete its network extension there.")
+    static let extensionOnlyText = String(localized: "PureSnitch's app is gone, but macOS is still running its network extension, and its filter and FreeFirewall's must not run together. If you just removed PureSnitch, restart your Mac first. If it is still there after that, open System Settings > General > Login Items & Extensions, find PureSnitch under Extensions, click its info button and delete its network extension there.")
 
     /// Asks at launch when an old install is present. Shown on every launch
     /// until it is gone, because both filters running together is a real
-    /// conflict, but "Not Now" always lets FreeSnitch carry on.
+    /// conflict, but "Not Now" always lets FreeFirewall carry on.
     ///
     /// `continueStartup` runs exactly once: at once when there is nothing to
     /// remove or the user says Not Now, and only after the removal has
     /// finished (or failed, or was cancelled) when they choose Remove, so
-    /// FreeSnitch's own filter never starts while PureSnitch is still being
+    /// FreeFirewall's own filter never starts while PureSnitch is still being
     /// taken out.
     @MainActor
     static func offerRemovalAtLaunch(then continueStartup: @escaping @MainActor () -> Void) {
@@ -240,11 +240,11 @@ enum LegacyPureSnitch {
             return
         case .removed:
             alert.messageText = String(localized: "PureSnitch was removed")
-            alert.informativeText = String(localized: "Restart your Mac when it suits you; that finishes removing PureSnitch's network extension. If macOS keeps it, FreeSnitch tells you where to delete it in System Settings.")
+            alert.informativeText = String(localized: "Restart your Mac when it suits you; that finishes removing PureSnitch's network extension. If macOS keeps it, FreeFirewall tells you where to delete it in System Settings.")
         case .failed(let reason):
             alert.alertStyle = .warning
             alert.messageText = String(localized: "PureSnitch could not be removed")
-            alert.informativeText = String(localized: "\(reason) FreeSnitch will ask again next time it opens.")
+            alert.informativeText = String(localized: "\(reason) FreeFirewall will ask again next time it opens.")
         }
         alert.runModal()
     }

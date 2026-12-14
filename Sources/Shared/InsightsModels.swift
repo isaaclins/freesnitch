@@ -111,7 +111,7 @@ public enum FlowDecision: String, Codable, Hashable, Sendable {
     case allowed
     /// A rule or the mode dropped it, or the user answered Deny.
     case blocked
-    /// Let through without a filtering decision: FreeSnitch's own and local
+    /// Let through without a filtering decision: FreeFirewall's own and local
     /// traffic, name lookups and DHCP, no policy loaded yet, or an alert that
     /// nobody answered (the fail-open path).
     case unfiltered
@@ -1009,7 +1009,7 @@ public struct InsightsUnresolvedDestination: Codable, Sendable, Hashable, Identi
     /// Tailscale, NTP and plenty of ordinary software connect to bare
     /// addresses, and the DNS map is only as complete as the DNS proxy.
     public static let signalWording =
-        String(localized: "Apps usually look up a name before they connect. FreeSnitch saw no lookup for these addresses. That is often harmless: VPNs, Tailscale, time servers and apps that do their own lookups connect to addresses directly. Worth a glance, not a verdict.")
+        String(localized: "Apps usually look up a name before they connect. FreeFirewall saw no lookup for these addresses. That is often harmless: VPNs, Tailscale, time servers and apps that do their own lookups connect to addresses directly. Worth a glance, not a verdict.")
 }
 
 /// A proposal. Nothing here is in force. A human accepts each one, per D2.
@@ -1184,7 +1184,7 @@ public struct InsightsOverview: Codable, Sendable, Hashable {
     /// D5's known limits, stated rather than hidden behind bare addresses.
     public var namingNote: String {
         dnsMappingCount == 0
-            ? String(localized: "No DNS answers have been recorded, so destinations are shown as raw addresses. FreeSnitch only learns names from the DNS proxy, which runs when enforcement is on, and apps that resolve names themselves bypass it.")
+            ? String(localized: "No DNS answers have been recorded, so destinations are shown as raw addresses. FreeFirewall only learns names from the DNS proxy, which runs when enforcement is on, and apps that resolve names themselves bypass it.")
             : InsightsOverview.generalNamingNote
     }
 

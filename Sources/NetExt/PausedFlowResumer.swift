@@ -1,6 +1,6 @@
 //
 //  PausedFlowResumer.swift
-//  FreeSnitch Network System Extension
+//  FreeFirewall Network System Extension
 //
 //  When a paused flow is resumed, and with what (#483). FilterDataProvider
 //  pauses a flow while it waits for the flow's bundle identity (#197) or for

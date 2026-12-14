@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the byte totals of `freesnitch summary` (#469).
+# Checks the byte totals of `freefirewall summary` (#469).
 #
 # The helper saves every open socket again on each poll, with the bytes it
 # had moved by then, and nettop reports a total per process that already

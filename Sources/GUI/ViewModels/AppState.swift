@@ -73,13 +73,13 @@ final class AppState: ObservableObject {
     /// Helper waits for it to report back (#547).
     @Published var helperUpdateRestartRunning: Bool = false
     @Published var helperNeedsRepair: Bool = false
-    /// The other FreeSnitch copy the helper is running from, when the helper
+    /// The other FreeFirewall copy the helper is running from, when the helper
     /// reports one that isn't this app (#418). Nil when they match or when the
     /// helper is too old to say.
     @Published var helperOtherCopyPath: String?
     @Published var pfctlEnabled: Bool = false
     @Published var dnsProxyEnabled: Bool = false
-    /// "Use FreeSnitch for this Mac's DNS" as the helper reports it (#160).
+    /// "Use FreeFirewall for this Mac's DNS" as the helper reports it (#160).
     /// Nil while no helper that has the switch is connected.
     @Published var systemDNS: SystemDNSStatus?
     /// The switch was flipped and the helper has not answered yet.
@@ -237,7 +237,7 @@ final class AppState: ObservableObject {
     func showDemoPFLeftover() {
         pfctlEnabled = true
         dnsProxyEnabled = false
-        pfctlFailure = "FreeSnitch could not empty its pf anchor, so its last firewall rules may still be active. "
+        pfctlFailure = "FreeFirewall could not empty its pf anchor, so its last firewall rules may still be active. "
             + "Flushing it failed: pfctl: Operation not permitted. Loading an empty rule set failed: pfctl: Operation not permitted"
         enforcementToggle.statusArrived(active: true, onlyLeftover: true, changePending: false)
         applyEnforcementToggle()
@@ -277,7 +277,7 @@ final class AppState: ObservableObject {
         applyEnforcementToggle()
     }
 
-    /// Flips "Use FreeSnitch for this Mac's DNS" (#160). The switch shows the
+    /// Flips "Use FreeFirewall for this Mac's DNS" (#160). The switch shows the
     /// new value only once the helper agreed; the status that follows says
     /// whether the Mac now points at the proxy. A demo never reaches a helper.
     func setSystemDNS(_ enabled: Bool) {
@@ -851,7 +851,7 @@ final class AppState: ObservableObject {
     }
 
     /// Publishes the alert this app is already showing to the helper's bounded
-    /// registry so `freesnitch alerts` can see and answer it.
+    /// registry so `freefirewall alerts` can see and answer it.
     ///
     /// This is an index entry, not the flow. The extension's callback stays
     /// here, the registry entry expires before the flow's own budget, and a
@@ -861,7 +861,7 @@ final class AppState: ObservableObject {
         guard let proxy = helper.remote else { return }
         guard proxy.registerPendingAlert != nil else {
             appendLog(level: "info",
-                      message: String(localized: "The running helper is too old to index pending alerts, so “freesnitch alerts” cannot see this one."))
+                      message: String(localized: "The running helper is too old to index pending alerts, so “freefirewall alerts” cannot see this one."))
             return
         }
         let now = Date()

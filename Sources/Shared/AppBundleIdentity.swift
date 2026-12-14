@@ -36,7 +36,7 @@ public enum AppBundleIdentity {
 
     /// The containing app as it was when this process started. A helper keeps
     /// running from the copy that registered it, so this is the copy whose
-    /// code is executing, wherever the user opened FreeSnitch from (#418).
+    /// code is executing, wherever the user opened FreeFirewall from (#418).
     public static let runningAppPath: String? = containingAppURL?.path
 
     /// The helper's app copy when it is known to differ from `thisAppPath`,
@@ -159,11 +159,11 @@ public enum AppBundleIdentity {
     }
 }
 
-/// What FreeSnitch says when its helper runs from another app copy (#418).
-/// One text for the app's banner and for `freesnitch doctor`.
+/// What FreeFirewall says when its helper runs from another app copy (#418).
+/// One text for the app's banner and for `freefirewall doctor`.
 public enum HelperOtherCopyMessage {
     public static func detail(other: String, this: String) -> String {
-        String(localized: "macOS is running FreeSnitch's helper from \(other), not from this copy at \(this), so updates to this copy don't reach the helper. \(keep(other: other))")
+        String(localized: "macOS is running FreeFirewall's helper from \(other), not from this copy at \(this), so updates to this copy don't reach the helper. \(keep(other: other))")
     }
 
     /// What to do about a helper older than the installed build. When it
@@ -177,6 +177,6 @@ public enum HelperOtherCopyMessage {
     }
 
     public static func keep(other: String) -> String {
-        String(localized: "Keep \(other) where it is until you have restarted your Mac and this message is gone. Deleting it before that leaves FreeSnitch without its helper, which runs the traffic monitor and the firewall rules.")
+        String(localized: "Keep \(other) where it is until you have restarted your Mac and this message is gone. Deleting it before that leaves FreeFirewall without its helper, which runs the traffic monitor and the firewall rules.")
     }
 }

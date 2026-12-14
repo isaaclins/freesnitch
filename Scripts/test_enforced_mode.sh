@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The mode the app shows is the mode that is enforced (issue #452).
 #
-# FreeSnitch stores two modes: a global one and each profile's own. What the
+# FreeFirewall stores two modes: a global one and each profile's own. What the
 # helper enforces (DNS proxy, extension snapshot, status) is the ACTIVE
 # profile's. The mode can change four ways: the mode picker (menu bar,
-# Settings), the Profiles page, `freesnitch mode`, and an automatic switch when
+# Settings), the Profiles page, `freefirewall mode`, and an automatic switch when
 # the network changes. The harness below drives each of them through the
 # shipping Sources/Shared code and checks, after each, that what the helper
 # reports and what the Profiles page reads are the enforced mode, and that the
@@ -55,7 +55,7 @@ for fn in 'private func authoritativePolicyState(' 'private func authoritativeSn
 done
 pass "status, snapshot and republish all read the active profile's mode"
 
-# 2. A mode set through the helper (the mode picker and `freesnitch mode`) tells
+# 2. A mode set through the helper (the mode picker and `freefirewall mode`) tells
 #    every open app to refresh, so its Profiles page follows too.
 setmode_body="$(function_body "$HELPER" 'func setMode(rawValue')"
 grep -Fq 'draft.activeProfileMode = m' <<<"$setmode_body" \
@@ -120,7 +120,7 @@ let service = ProfileCommandService(store: store, coordinator: coordinator)
 var refreshes = 0
 service.onPolicyChanged = { _ in refreshes += 1 }
 
-/// What the helper does for `setMode` (the mode picker and `freesnitch mode`).
+/// What the helper does for `setMode` (the mode picker and `freefirewall mode`).
 func helperSetMode(_ mode: AppMode) throws {
     _ = try store.mutateActivePolicy { draft in
         draft.mode = mode
@@ -154,11 +154,11 @@ func check(_ expected: AppMode, after how: String) throws {
 
 guard enforced() == .silentAllow else { fail("a fresh install does not start in Silent Allow") }
 
-// The mode picker and `freesnitch mode`.
+// The mode picker and `freefirewall mode`.
 try helperSetMode(.alert)
-try check(.alert, after: "the mode picker or `freesnitch mode` set Alert")
+try check(.alert, after: "the mode picker or `freefirewall mode` set Alert")
 try helperSetMode(.silentDeny)
-try check(.silentDeny, after: "the mode picker or `freesnitch mode` set Silent Deny")
+try check(.silentDeny, after: "the mode picker or `freefirewall mode` set Silent Deny")
 
 // The Profiles page changes only the profile's mode. The global mode is left
 // behind, which is exactly the split #452 is about: nothing may report it.
