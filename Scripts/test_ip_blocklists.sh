@@ -244,6 +244,42 @@ struct IPBlocklistHarness {
         checks.expect(BlocklistManager.parse("a.example\nb.example\nc.example\n", maxEntries: 2) == nil,
                       "a domain list over its entry ceiling must still be refused whole")
 
+        // Hosts aliases must reach the DNS proxy's blocklist too (#207).
+        let hosts = "0.0.0.0 ads.example\tTracker.example ads.example # ignored.example\r\n"
+                  + "::1 localhost v6.example extra.example#comment\n"
+                  + "192.0.2.1 first.example last.example\n"
+        let names: Set<String> = ["ads.example", "tracker.example", "v6.example", "extra.example",
+                                  "first.example", "last.example"]
+        let parsedHosts = BlocklistManager.parse(hosts, maxEntries: names.count)
+        checks.expect(parsedHosts == names, "hosts entries must include every distinct alias, got \(String(describing: parsedHosts))")
+        let hostsPolicy = DNSPolicy(mode: .silentAllow, blocklist: parsedHosts ?? [])
+        for name in names.sorted() {
+            checks.expect(hostsPolicy.verdict(forName: name) == .deny, "DNS must block \(name)")
+        }
+        checks.expect(hostsPolicy.verdict(forName: "ignored.example") == .allow, "a hosts comment must not block a name")
+        checks.expect(BlocklistManager.parse("127.0.0.1 a.example b.example", maxEntries: 1) == nil,
+                      "an alias exceeding the entry ceiling must reject the whole list")
+        let absoluteHosts = BlocklistManager.parse("::1 Localhost. . Ads.example. Tracker.example.# note", maxEntries: 8)
+        checks.expect(absoluteHosts == ["ads.example", "tracker.example"],
+                      "absolute hosts names must match the wire spelling and retain exclusions")
+        let absolutePolicy = DNSPolicy(mode: .silentAllow, blocklist: absoluteHosts ?? [])
+        checks.expect(absolutePolicy.verdict(forName: "tracker.example") == .deny,
+                      "DNS must block a dotless lookup for a trailing-dot alias")
+        checks.expect(BlocklistManager.parse("0.0.0.0 Ads.example. ads.example", maxEntries: 1) == ["ads.example"],
+                      "dotted and dotless spellings must count as one entry")
+        let annotatedHosts = "0.0.0.0 ads.example tracker.example ; note.example # more\n"
+                           + "::1 ipv6.example.;attached.example\n"
+        let annotatedNames = BlocklistManager.parse(annotatedHosts, maxEntries: 10)
+        checks.expect(annotatedNames == ["ads.example", "tracker.example", "ipv6.example"],
+                      "hosts aliases must stop at a spaced or attached semicolon")
+        let annotatedPolicy = DNSPolicy(mode: .silentAllow, blocklist: annotatedNames ?? [])
+        checks.expect(annotatedPolicy.verdict(forName: "note.example") == .allow,
+                      "DNS must allow a name mentioned only in a semicolon comment")
+        checks.expect(annotatedPolicy.verdict(forName: "ipv6.example") == .deny,
+                      "DNS must block the alias immediately before a semicolon")
+        checks.expect(BlocklistManager.parse(annotatedHosts, maxEntries: 3) != nil,
+                      "semicolon comments must not count against the entry limit")
+
         // 1. IPv4 membership and boundaries.
         let v4 = IPBlocklistSet(entries: ["203.0.113.0/24", "198.51.100.7", "8.8.4.0/30"])
         checks.expect(v4.acceptedEntryCount == 3, "three valid IPv4 entries should be accepted, got \(v4.acceptedEntryCount)")
