@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > Command Line: says the `freesnitch` command exists, sets it up
+/// Settings > Command Line: says the `freefirewall` command exists, sets it up
 /// for Terminal, and hands over the first commands to try (#423).
 ///
 /// Before this, nothing in the app mentioned the CLI at all, and the only way
@@ -24,10 +24,24 @@ struct CommandLineSettingsView: View {
 
     private var canInstall: Bool { DemoMode.isOn || CommandLineTool.canInstall() }
 
+    /// `FREESNITCH_DEMO_CLI=legacy` shows the note about the old link.
+    @State private var hasLegacyLink = DemoMode.isOn
+        ? ProcessInfo.processInfo.environment["FREESNITCH_DEMO_CLI"] == "legacy"
+        : CommandLineTool.hasLegacyLink()
+
+    private var legacyLinkAdvice: String {
+        if case .installed(let path) = state, path == CommandLineTool.linkPath {
+            return String(localized: "Remove Command takes its link away too.")
+        }
+        return canInstall
+            ? String(localized: "Install Command replaces it with “freefirewall”.")
+            : String(localized: "Type “freefirewall” instead.")
+    }
+
     var body: some View {
         Form {
             Section("Command-line tool") {
-                Text("Most of what FreeSnitch does can also be done from Terminal with the `freesnitch` command: check its status, change the mode, manage rules and blocklists, and answer alerts. Scripts can use it too, since every command can answer in JSON.")
+                Text("Most of what FreeFirewall does can also be done from Terminal with the `freefirewall` command: check its status, change the mode, manage rules and blocklists, and answer alerts. Scripts can use it too, since every command can answer in JSON.")
                     .fixedSize(horizontal: false, vertical: true)
                 LabeledContent("Status") {
                     Text(statusText)
@@ -44,6 +58,11 @@ struct CommandLineSettingsView: View {
                 Text(LocalizedStringKey(explanation))
                     .font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if hasLegacyLink {
+                    Text(String(localized: "The “freesnitch” command from before the rename no longer works. \(legacyLinkAdvice)"))
+                        .font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Section("Try it") {
                 ForEach(CommandLineTool.examples, id: \.command) { example in
@@ -103,19 +122,22 @@ struct CommandLineSettingsView: View {
     private var explanation: String {
         switch state {
         case .installed(let path) where path == CommandLineTool.linkPath:
-            return String(localized: "Type `freesnitch` in any Terminal window. `\(path)` is a link to the tool inside FreeSnitch.app, so it updates with the app. Uninstalling FreeSnitch removes it too.")
+            return String(localized: "Type `freefirewall` in any Terminal window. `\(path)` is a link to the tool inside FreeFirewall.app, so it updates with the app. Uninstalling FreeFirewall removes it too.")
         case .installed:
-            return String(localized: "Type `freesnitch` in any Terminal window. FreeSnitch did not make this link, so it leaves it as it is.")
+            return String(localized: "Type `freefirewall` in any Terminal window. FreeFirewall did not make this link, so it leaves it as it is.")
         case .notInstalled where canInstall:
-            return String(localized: "Install Command adds `\(CommandLineTool.linkPath)`, a link to the tool inside FreeSnitch.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeSnitch removes it too.")
+            return String(localized: "Install Command adds `\(CommandLineTool.linkPath)`, a link to the tool inside FreeFirewall.app. macOS asks for your password once. You can remove it here at any time, and uninstalling FreeFirewall removes it too.")
         case .notInstalled:
-            return String(localized: "FreeSnitch can set up the command once it runs from the Applications folder. Until then, use the full path below.")
+            return String(localized: "FreeFirewall can set up the command once it runs from the Applications folder. Until then, use the full path below.")
         case .occupied(let detail):
-            return String(localized: "\(detail) FreeSnitch leaves it alone. Use the full path below, or remove that file yourself and come back here.")
+            return String(localized: "\(detail) FreeFirewall leaves it alone. Use the full path below, or remove that file yourself and come back here.")
         }
     }
 
-    private func refresh() { linkState = CommandLineTool.linkState() }
+    private func refresh() {
+        linkState = CommandLineTool.linkState()
+        if !DemoMode.isOn { hasLegacyLink = CommandLineTool.hasLegacyLink() }
+    }
 
     private func install() { perform(CommandLineTool.install, installs: true) }
 

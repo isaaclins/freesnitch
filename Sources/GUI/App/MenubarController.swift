@@ -63,7 +63,7 @@ final class MenubarController {
     ///
     /// Quitting removes it anyway, but the uninstall ends with a bundle that is
     /// already in the Trash, and an icon that outlives the app it belongs to is
-    /// exactly what made "FreeSnitch has been removed" read as a lie (#133).
+    /// exactly what made "FreeFirewall has been removed" read as a lie (#133).
     func removeStatusItem() {
         guard let statusItem else { return }
         trafficCancellable?.cancel()
@@ -116,7 +116,7 @@ final class MenubarController {
         modeItem.submenu = modeMenu
         menu.addItem(modeItem)
         menu.addItem(.separator())
-        menu.addItem(makeItem(String(localized: "Quit FreeSnitch"), #selector(quit), keyEq: "q"))
+        menu.addItem(makeItem(String(localized: "Quit FreeFirewall"), #selector(quit), keyEq: "q"))
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
@@ -156,7 +156,7 @@ final class MenubarController {
         let filtering = isFilterReady
         let symbol = filtering ? "record.circle" : "shield.slash"
         let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "FreeSnitch")?
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "FreeFirewall")?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
@@ -173,7 +173,7 @@ final class MenubarController {
         }
 
         button.toolTip = tooltip
-        button.setAccessibilityLabel("FreeSnitch: \(tooltip)")
+        button.setAccessibilityLabel("FreeFirewall: \(tooltip)")
     }
 
     private var isFilterReady: Bool {
@@ -184,7 +184,7 @@ final class MenubarController {
         guard isFilterReady else {
             switch systemExtension.status {
             case .needsApproval:
-                return String(localized: "Firewall not filtering. Approve FreeSnitch under General > Login Items & Extensions > Network Extensions")
+                return String(localized: "Firewall not filtering. Approve FreeFirewall under General > Login Items & Extensions > Network Extensions")
             case .failed(let message):
                 return String(localized: "Firewall not filtering: \(message)")
             case .unsupported:

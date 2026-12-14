@@ -283,7 +283,7 @@ extension Rule {
     /// existing one off.
     public var nameOnlyRejectionReason: String? {
         guard enabled, namesAppOnlyByName else { return nil }
-        return String(localized: "the rule for \u{201C}\(processName ?? "")\u{201D} names the app only by its name. FreeSnitch matches apps by path or bundle id, so this rule would apply to every app. Add the rule again for the app, or keep this one turned off")
+        return String(localized: "the rule for \u{201C}\(processName ?? "")\u{201D} names the app only by its name. FreeFirewall matches apps by path or bundle id, so this rule would apply to every app. Add the rule again for the app, or keep this one turned off")
     }
 }
 

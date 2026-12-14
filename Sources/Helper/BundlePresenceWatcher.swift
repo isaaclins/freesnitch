@@ -1,13 +1,13 @@
 import Foundation
 
-/// Issue #71: dragging FreeSnitch.app to the Trash is how Macs work, and it
+/// Issue #71: dragging FreeFirewall.app to the Trash is how Macs work, and it
 /// leaves this root daemon enforcing a firewall on behalf of an app that no
 /// longer exists.
 ///
 /// What this file does, and deliberately does not do
 /// ------------------------------------------------
 /// It STANDS DOWN. When the containing app bundle is provably gone it stops
-/// enforcing: the FreeSnitch pf anchor is flushed and the DNS proxy is stopped,
+/// enforcing: the FreeFirewall pf anchor is flushed and the DNS proxy is stopped,
 /// through the same `setEnforcementEnabled(false)` path the user's own toggle
 /// uses. Nothing else.
 ///
@@ -393,7 +393,7 @@ final class HelperBundleWatchdog: @unchecked Sendable {
             // Logged BEFORE anything is acted on, so a wrong decision survives
             // in the log even if the action itself goes badly.
             PSLog.error(PSLog.helper,
-                        "AUDIT: the containing app bundle is gone; standing down enforcement. \(evidence.logSummary). The launchd registration and the policy database are left untouched and the shared pf anchor file is emptied, not removed; reinstalling FreeSnitch restores enforcement.")
+                        "AUDIT: the containing app bundle is gone; standing down enforcement. \(evidence.logSummary). The launchd registration and the policy database are left untouched and the shared pf anchor file is emptied, not removed; reinstalling FreeFirewall restores enforcement.")
             guard let action else {
                 PSLog.error(PSLog.helper, "AUDIT: no stand-down action is wired; enforcement was left as it was")
                 break

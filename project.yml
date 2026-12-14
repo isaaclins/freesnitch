@@ -1,4 +1,4 @@
-name: FreeSnitch
+name: FreeFirewall
 options:
   bundleIdPrefix: io.isaaclins.freesnitch
   deploymentTarget:
@@ -40,7 +40,7 @@ packages:
     exactVersion: 2.10.1
 
 targets:
-  FreeSnitch:
+  FreeFirewall:
     type: application
     platform: macOS
     sources:
@@ -61,18 +61,18 @@ targets:
     info:
       path: Sources/GUI/Info.plist
       properties:
-        CFBundleName: FreeSnitch
-        CFBundleDisplayName: FreeSnitch
+        CFBundleName: FreeFirewall
+        CFBundleDisplayName: FreeFirewall
         CFBundleShortVersionString: "1.5.0"
         CFBundleVersion: "38"
         LSMinimumSystemVersion: "13.0"
         LSUIElement: true
-        NSHumanReadableCopyright: "© 2026 FreeSnitch contributors. MIT License."
+        NSHumanReadableCopyright: "© 2026 FreeFirewall contributors. MIT License."
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         # Only used to place the "your Mac" node on the connection map. The
         # map degrades to endpoints without lines when this is refused.
-        NSLocationWhenInUseUsageDescription: "FreeSnitch shows your Mac on the connection map so you can see where your traffic goes."
+        NSLocationWhenInUseUsageDescription: "FreeFirewall shows your Mac on the connection map so you can see where your traffic goes."
         NSPrincipalClass: NSApplication
         # English is the fallback for every language without a translation.
         CFBundleDevelopmentRegion: en
@@ -107,7 +107,7 @@ targets:
         # Xcode 27 no longer falls back to the target name here: without an
         # explicit PRODUCT_NAME the Swift module name resolves to "" and the
         # build fails with 'Module name "" is not a valid identifier'.
-        PRODUCT_NAME: FreeSnitch
+        PRODUCT_NAME: FreeFirewall
         PRODUCT_MODULE_NAME: FreeSnitch
         PRODUCT_BUNDLE_IDENTIFIER: io.isaaclins.freesnitch
         INFOPLIST_KEY_LSUIElement: YES
@@ -156,7 +156,7 @@ targets:
           CLI_BIN="${BUILT_PRODUCTS_DIR}/FreeSnitchCLI"
           if [ -f "$CLI_BIN" ]; then
             mkdir -p "$APP/Contents/Helpers"
-            cp -f "$CLI_BIN" "$APP/Contents/Helpers/freesnitch"
+            cp -f "$CLI_BIN" "$APP/Contents/Helpers/freefirewall"
           else
             echo "warning: CLI binary not found, skipping embed"
           fi
@@ -186,12 +186,12 @@ targets:
       path: Sources/NetExt/Info.plist
       properties:
         CFBundleName: FreeSnitchNetExt
-        CFBundleDisplayName: FreeSnitch Network Extension
+        CFBundleDisplayName: FreeFirewall Network Extension
         CFBundleShortVersionString: "1.5.0"
         CFBundleVersion: "38"
         CFBundlePackageType: SYSX
         LSMinimumSystemVersion: "13.0"
-        NSSystemExtensionUsageDescription: "FreeSnitch filters per-app network connections."
+        NSSystemExtensionUsageDescription: "FreeFirewall filters per-app network connections."
         NetworkExtension:
           NEMachServiceName: BHAF4L4726.io.isaaclins.freesnitch.ipc
           NEProviderClasses:

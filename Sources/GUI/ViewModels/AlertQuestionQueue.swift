@@ -109,7 +109,7 @@ enum AlertArrival {
 enum AlertClosing: Equatable {
     /// Someone answered in the app's alert window.
     case answeredHere(allow: Bool, remember: Bool)
-    /// Someone answered with `freesnitch alerts answer`. A remembered rule,
+    /// Someone answered with `freefirewall alerts answer`. A remembered rule,
     /// if asked for, was already stored by the helper, which owns policy.
     case answeredFromCommandLine(allow: Bool)
     /// The helper's registry was full, so nobody can answer it from the

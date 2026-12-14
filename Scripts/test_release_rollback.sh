@@ -97,8 +97,8 @@ STUB
     rm -f "$dir/repo/.git/objects/${blob:0:2}/${blob:2}"
   fi
 
-  printf 'disk image\n' >"$dir/build/FreeSnitch-9.9.9.dmg"
-  printf 'zip archive\n' >"$dir/archives/FreeSnitch-9.9.9.zip"
+  printf 'disk image\n' >"$dir/build/FreeFirewall-9.9.9.dmg"
+  printf 'zip archive\n' >"$dir/archives/FreeFirewall-9.9.9.zip"
   printf 'sums\n' >"$dir/build/SHA256SUMS.txt"
   printf '<rss>9.9.9</rss>\n' >"$dir/build/appcast.xml"
   printf 'notes\n' >"$dir/notes.md"
@@ -112,7 +112,7 @@ cd "$dir/repo"
 ROOT="$dir/repo" BUILD_ROOT="$dir/build" APPCAST_ARCHIVES="$dir/archives"
 VERSION=9.9.9 BUILD_NUMBER=99 REPOSITORY=example/freesnitch FEED_URL=https://example.invalid/appcast.xml
 NOTES_INPUT="$dir/notes.md" VERSIONED_TRACKED_PATHS=(project.yml)
-DMG_PATH="\$BUILD_ROOT/FreeSnitch-9.9.9.dmg" ZIP_PATH="\$APPCAST_ARCHIVES/FreeSnitch-9.9.9.zip"
+DMG_PATH="\$BUILD_ROOT/FreeFirewall-9.9.9.dmg" ZIP_PATH="\$APPCAST_ARCHIVES/FreeFirewall-9.9.9.zip"
 SUMS_PATH="\$BUILD_ROOT/SHA256SUMS.txt"
 source "$WORK/state.sh"
 source "$WORK/functions.sh"

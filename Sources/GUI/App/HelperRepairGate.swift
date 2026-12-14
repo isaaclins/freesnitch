@@ -11,7 +11,7 @@ enum HelperRepairState: Equatable {
 ///
 /// An attempt holds the gate from the click until its privileged work is over
 /// (the authorization prompt and kickstart, or the registration call). After a
-/// registration the state stays `.inProgress` while FreeSnitch waits for the
+/// registration the state stays `.inProgress` while FreeFirewall waits for the
 /// helper to reconnect, and that wait still counts as the same attempt: a
 /// second click then would register again or open a second prompt. The banner
 /// shows the button as "Repairing…" and disabled for as long as this refuses.

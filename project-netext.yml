@@ -20,7 +20,7 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: "FreeSnitch NetExt DeveloperID 2026-11"
         CODE_SIGN_STYLE: Manual
 
-  FreeSnitch:
+  FreeFirewall:
     entitlements:
       path: Sources/GUI/FreeSnitch-netext.entitlements
       properties:

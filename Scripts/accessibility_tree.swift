@@ -1,6 +1,6 @@
-// Prints what VoiceOver reads in a running FreeSnitch, and where Tab goes.
+// Prints what VoiceOver reads in a running FreeFirewall, and where Tab goes.
 //
-//   FREESNITCH_DEMO=1 FREESNITCH_DEMO_WINDOW=rules <path to FreeSnitch.app>/Contents/MacOS/FreeSnitch &
+//   FREESNITCH_DEMO=1 FREESNITCH_DEMO_WINDOW=rules <path to FreeFirewall.app>/Contents/MacOS/FreeFirewall &
 //   swift Scripts/accessibility_tree.swift <pid>          # every window's tree
 //   swift Scripts/accessibility_tree.swift <pid> tab 20   # press Tab 20 times
 //   swift Scripts/accessibility_tree.swift <pid> listen 15  # print announcements for 15 s

@@ -41,8 +41,8 @@ struct ConnectionAlertView: View {
         let asked = state.firstContactAskedToday
         let allowed = state.knownContactsAllowedToday
         guard asked > 0 || allowed > 0 else { return nil }
-        guard allowed > 0 else { return String(localized: "Today FreeSnitch has asked about \(asked) new connections.") }
-        return String(localized: "Today FreeSnitch has asked about \(asked) new connections and silently allowed \(allowed) it already knew.")
+        guard allowed > 0 else { return String(localized: "Today FreeFirewall has asked about \(asked) new connections.") }
+        return String(localized: "Today FreeFirewall has asked about \(asked) new connections and silently allowed \(allowed) it already knew.")
     }
 
     /// What is behind this dialog. A question that is one of several should say

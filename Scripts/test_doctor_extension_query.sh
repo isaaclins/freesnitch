@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replays #255: when `systemextensionsctl list` fails and prints nothing about
-# FreeSnitch, doctor must say approval is unknown because the query failed,
+# FreeFirewall, doctor must say approval is unknown because the query failed,
 # not that the extension is unapproved. Only a listing that succeeded can show
 # the extension is missing. Built from the real CLI and shared sources; nothing
 # here runs systemextensionsctl or talks to a helper.
@@ -34,10 +34,10 @@ struct Check {
             return findings.first { $0.id == "extension_approval" }
         }
 
-        // The failure from the issue: the query exits nonzero with no FreeSnitch line.
+        // The failure from the issue: the query exits nonzero with no FreeFirewall line.
         for (text, status) in [("", Int32(1)), ("systemextensionsctl: XPC error\n", Int32(64)), ("0 extension(s)\n", Int32(1))] {
             let observed = SystemExtensionProbe.parse(text, exitStatus: status)
-            expect(observed.state == "unknown", "exit \(status) with no FreeSnitch line reads as \(observed.state), not unknown")
+            expect(observed.state == "unknown", "exit \(status) with no FreeFirewall line reads as \(observed.state), not unknown")
             expect(observed.detail.contains("query failed") && observed.detail.contains("exit status \(status)"),
                    "exit \(status) detail does not say the query failed: \(observed.detail)")
             let finding = doctor(observed)
@@ -47,19 +47,19 @@ struct Check {
             expect(finding?.action.lowercased().contains("approve") != true, "doctor tells the user to approve after a failed query: \(finding?.action ?? "")")
         }
 
-        // A listing that succeeded and has no FreeSnitch line still proves it is missing.
+        // A listing that succeeded and has no FreeFirewall line still proves it is missing.
         let missing = SystemExtensionProbe.parse("0 extension(s)\n", exitStatus: 0)
-        expect(missing.state == "not-approved", "a successful listing without FreeSnitch reads as \(missing.state)")
+        expect(missing.state == "not-approved", "a successful listing without FreeFirewall reads as \(missing.state)")
         let missingFinding = doctor(missing)
         expect(missingFinding?.state == "problem" && missingFinding?.exitCode == CLIExitCode.extensionNotApproved.rawValue,
                "doctor no longer reports a missing extension from a successful listing")
 
-        // A FreeSnitch record still counts even when the exit status is nonzero.
+        // A FreeFirewall record still counts even when the exit status is nonzero.
         let id = AppConstants.bundleIdNetExt
         let active = SystemExtensionProbe.parse("*\t*\tTEAM\t\(id) (1.0/1)\tFreeSnitch\t[activated enabled]\n", exitStatus: 1)
-        expect(active.state == "approved", "an activated FreeSnitch record with exit 1 reads as \(active.state)")
+        expect(active.state == "approved", "an activated FreeFirewall record with exit 1 reads as \(active.state)")
         let waiting = SystemExtensionProbe.parse("\t\tTEAM\t\(id) (1.0/1)\tFreeSnitch\t[activated waiting for user approval]\n", exitStatus: 0)
-        expect(waiting.state == "not-approved", "a FreeSnitch record waiting for approval reads as \(waiting.state)")
+        expect(waiting.state == "not-approved", "a FreeFirewall record waiting for approval reads as \(waiting.state)")
 
         if failures.isEmpty {
             print("doctor extension query: PASS")

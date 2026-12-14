@@ -1700,7 +1700,7 @@ extension InsightsStore {
     /// called by helper background work or a helper query, never by the
     /// extension's verdict callback.
     ///
-    /// A connection FreeSnitch blocked is not evidence that the app may reach
+    /// A connection FreeFirewall blocked is not evidence that the app may reach
     /// that destination (#451), and neither is one it let through without a
     /// decision (#640): an alert nobody answered, or no rules loaded yet. A
     /// pair counts only once one of its connections was allowed, or was
