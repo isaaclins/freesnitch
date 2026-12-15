@@ -15,10 +15,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-boot-save.XXXXXX")"
 # Mutations still running in the background stop with the harness, together
 # with whatever they started (an audit, swiftc), before its folder goes.
+# Each process is paused first, so it can neither report its killed child
+# nor start its next step, then its children go, then it does.
 kill_tree() {
   local child
+  kill -STOP "$1" 2>/dev/null || return 0
   for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
-  kill "$1" 2>/dev/null || true
+  kill -KILL "$1" 2>/dev/null || true
 }
 trap 'for pid in $(jobs -p); do kill_tree "$pid"; done; rm -rf "$TMP"' EXIT
 
