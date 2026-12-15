@@ -14,7 +14,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-filter-off.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+# Mutations still running in the background stop with the harness.
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 compile_harness() {
   local dir="$TMP/harness"
