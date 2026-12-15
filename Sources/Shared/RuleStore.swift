@@ -71,11 +71,18 @@ public final class RuleStore: @unchecked Sendable {
         /// Like `appendToActiveProfile`, for a remembered alert answer: when
         /// a stored rule already decides the same thing, that rule counts one
         /// more hit instead of a copy being stored (RuleDuplicates). Returns
-        /// the rule as stored, the kept one or the new one.
+        /// the rule as stored, the kept one or the new one. A rule whose id is
+        /// already stored (the retry of a save the firewall refused after it
+        /// was written) replaces that row, so a retry never leaves two.
         @discardableResult
         public mutating func rememberInActiveProfile(_ rule: Rule, at now: Date) -> Rule {
             var stamped = rule
             stamped.profile = activeProfileName
+            if let index = rules.firstIndex(where: { $0.id == stamped.id }) {
+                stamped = RuleSigningTeam.keepingLearnedTeam(stamped, over: rules[index])
+                rules[index] = stamped
+                return stamped
+            }
             if let absorbed = RuleDuplicates.absorbing(stamped, into: rules, at: now),
                let kept = absorbed.rules.first(where: { $0.id == absorbed.keptID }) {
                 rules = absorbed.rules

@@ -229,13 +229,19 @@ extension Array where Element == PendingConnectionAlert {
         return ClosedAlert(alert: alert, closing: closing, logLines: lines)
     }
 
-    /// The waiting questions a just-remembered rule decides. Matched with the
-    /// same matcher the firewall uses, so a host rule closes the questions for
-    /// the host's other addresses and ports too, which an exact repeat check
-    /// does not (#245 counts only exact repeats).
-    func idsDecided(by rule: Rule) -> [UUID] {
-        guard rule.enabled else { return [] }
+    /// The waiting questions a just-remembered rule decides. Each is decided
+    /// the way the firewall would decide it with the new rule added to the
+    /// stored ones, so a host rule closes the questions for the host's other
+    /// addresses and ports too (#245 counts only exact repeats), while a
+    /// question an earlier rule keeps asking about, such as an Ask rule with a
+    /// higher priority, stays open.
+    func idsDecided(by rule: Rule, alongside stored: [Rule]) -> [UUID] {
+        guard rule.enabled, rule.action != .ask else { return [] }
+        let prepared = PreparedRuleSet(rules: stored + [rule])
         let matcher = RuleMatcher()
-        return filter { matcher.matches(rule: rule, connection: $0.connection) }.map(\.id)
+        return filter { alert in
+            let decided = matcher.explainedDecision(for: alert.connection, prepared: prepared, defaultMode: .alert)
+            return decided.matchedRuleID != nil && decided.action == rule.action
+        }.map(\.id)
     }
 }

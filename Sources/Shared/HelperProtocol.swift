@@ -15,6 +15,14 @@ import Foundation
     func reloadRules(rulesJSON: Data, reply: @escaping (Bool, String?) -> Void)
     func addRule(ruleJSON: Data, reply: @escaping (Bool, String?) -> Void)
     func removeRule(idString: String, reply: @escaping (Bool, String?) -> Void)
+    /// Stores a remembered alert answer from the app's alert window. Like
+    /// `addRule`, except that a rule already stored that decides the same
+    /// thing counts one more hit instead of a copy being stored, decided
+    /// inside the helper's own transaction so a stale copy held by the app
+    /// never overwrites a newer rule. Optional because a helper from before
+    /// it drops the request unanswered, so the app asks only a helper whose
+    /// status sets `answersRememberRule`.
+    @objc optional func rememberRule(ruleJSON: Data, reply: @escaping (Bool, String?) -> Void)
     /// Optional so an already-running older helper can answer other requests;
     /// clients must refuse policy sync when this getter is absent.
     @objc optional func getAuthoritativeSnapshot(reply: @escaping (Data) -> Void)

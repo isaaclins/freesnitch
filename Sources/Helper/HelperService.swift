@@ -904,7 +904,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             pfAnchorAttached: pf.isAnchorAttached,
             answersRefreshOutcome: true,
             dnsQueries: dnsStats.queries,
-            systemDNS: systemDNSStatus
+            systemDNS: systemDNSStatus,
+            answersRememberRule: true
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1068,6 +1069,36 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             }
             // Saved but not enforced is a real difference; say so instead of
             // reporting plain success.
+            do { try applyRulesIfEnforcing() } catch {
+                recordPFError(error)
+                reply(false, "rule saved but the firewall refused it: \(error)")
+                return
+            }
+            reply(true, nil)
+        } catch {
+            reply(false, error.localizedDescription)
+        }
+    }
+
+    func rememberRule(ruleJSON: Data, reply: @escaping (Bool, String?) -> Void) {
+        do {
+            try RuleTransportBoundary.validateSingleRuleBytes(ruleJSON)
+            let rule = try FreeSnitchWireCodec.decode(Rule.self, from: ruleJSON)
+            try RuleTransportBoundary.validate(rule: rule)
+            if let reason = rejectionReason(for: rule) {
+                reply(false, reason)
+                return
+            }
+            let now = Date()
+            _ = try mutatePolicy { draft in
+                // Decided against the stored rules as this commits, the same
+                // way `alerts answer --remember` does: a copy of a stored rule
+                // adds a hit to it, and the profile is the one active now.
+                var updated = draft
+                updated.rememberInActiveProfile(rule, at: now)
+                try RuleTransportBoundary.validateBounds(rules: updated.rules)
+                draft = updated
+            }
             do { try applyRulesIfEnforcing() } catch {
                 recordPFError(error)
                 reply(false, "rule saved but the firewall refused it: \(error)")

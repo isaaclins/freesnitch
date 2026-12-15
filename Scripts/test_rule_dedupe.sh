@@ -149,6 +149,14 @@ do {
     let added = other.rememberInActiveProfile(rule(profile: "default"), at: now)
     check(other.rules.count == 2 && added.profile == "home" && added.id != stored.id,
           "the same answer in another active profile is a new rule there")
+
+    // A retry of a save the firewall refused after it was written sends the
+    // same rule, same id, again: it replaces that row instead of adding one.
+    var retried = RuleStore.PolicyDraft(mode: .alert, rules: [], activeProfileName: "work")
+    let first = retried.rememberInActiveProfile(rule(profile: "work"), at: now)
+    let again = retried.rememberInActiveProfile(first, at: now)
+    check(retried.rules.count == 1 && again.id == first.id && again.hitCount == first.hitCount,
+          "a retried remembered answer replaces its own row and counts no extra hit")
 }
 
 // MARK: - One answer closes the waiting questions its rule decides
@@ -183,7 +191,7 @@ do {
         check(false, "the answered connection makes a host rule")
         exit(1)
     }
-    let decided = queue.idsDecided(by: remembered)
+    let decided = queue.idsDecided(by: remembered, alongside: [])
     check(Set(decided) == Set([ids[1], ids[2]]),
           "the host rule decides the same app's questions for the other address and port, and no others")
 
@@ -205,12 +213,46 @@ do {
     _ = queue.admit(connection(), allowAsKnownContact: false, capacity: 12, reply: replies.reply)
     var disabled = connection().rememberedRule(scope: .thisHost, allow: false, profile: "default", expiresAt: nil)!
     disabled.enabled = false
-    check(queue.idsDecided(by: disabled).isEmpty, "a disabled rule decides no waiting question")
+    check(queue.idsDecided(by: disabled, alongside: []).isEmpty, "a disabled rule decides no waiting question")
     let deny = connection().rememberedRule(scope: .thisHost, allow: false, profile: "default", expiresAt: nil)!
     let closed = queue.closeAlert(id: queue[0].id, because: .decidedByRememberedRule(allow: false))
     closed?.answer()
     check(deny.action == .deny && replies.answers.first.map { !$0.allow && !$0.remember } == true,
           "a remembered deny closes the questions it decides with deny")
+}
+
+do {
+    // An Ask rule above the new rule keeps asking about what it covers: the
+    // firewall would still ask, so that question must stay open (#824).
+    var queue: [PendingConnectionAlert] = []
+    let replies = Replies()
+    var ids: [UUID] = []
+    for c in [connection(), connection(ip: "151.101.64.223"), connection(port: 80)] {
+        if case .asked(let alert) = queue.admit(c, allowAsKnownContact: false, capacity: 12, reply: replies.reply).arrival {
+            ids.append(alert.id)
+        }
+    }
+    _ = queue.closeAlert(id: ids[0], because: .answeredHere(allow: true, remember: true))?.answer()
+    let remembered = connection().rememberedRule(scope: .thisHost, allow: true, profile: "default", expiresAt: nil)!
+    var askOnPort80 = connection(port: 80).rememberedRule(scope: .thisAddressAndPort, allow: true,
+                                                          profile: "default", expiresAt: nil)!
+    askOnPort80.action = .ask
+    askOnPort80.priority = remembered.priority + 10
+    let decided = queue.idsDecided(by: remembered, alongside: [askOnPort80])
+    check(Set(decided) == Set([ids[1]]),
+          "a higher-priority Ask rule keeps its question open; the other address still closes")
+
+    // A stored deny that comes first decides the other way: not closed as allowed.
+    var denyFirst = remembered
+    denyFirst.id = UUID()
+    denyFirst.action = .deny
+    denyFirst.priority = remembered.priority + 10
+    check(queue.idsDecided(by: remembered, alongside: [denyFirst]).isEmpty,
+          "a question an earlier rule decides the other way is not closed with this answer")
+
+    var ask = remembered
+    ask.action = .ask
+    check(queue.idsDecided(by: ask, alongside: []).isEmpty, "an Ask rule closes no question")
 }
 
 if failures > 0 {
@@ -232,3 +274,28 @@ if ! xcrun swiftc -O \
   exit 1
 fi
 "$TMP/build/dedupe"
+
+# The alert window lets the helper decide about copies inside its own
+# transaction, so a stale copy of a stored rule held by the app never
+# overwrites a newer one; an older helper without that request gets addRule.
+APPSTATE="$ROOT/Sources/GUI/ViewModels/AppState.swift"
+CLIENT="$ROOT/Sources/GUI/App/HelperClient.swift"
+HELPER="$ROOT/Sources/Helper/HelperService.swift"
+fail=0
+grep -q 'helper.rememberRule(answer.rule)' "$APPSTATE" \
+  || { echo "rule dedupe: FAIL: the alert window stores a remembered answer through rememberRule" >&2; fail=1; }
+if grep -q 'RuleDuplicates' "$APPSTATE"; then
+  echo "rule dedupe: FAIL: the app must not merge against its own copy of the rules" >&2; fail=1
+fi
+grep -q 'pendingAlerts.idsDecided(by: rule, alongside: rules)' "$APPSTATE" \
+  || { echo "rule dedupe: FAIL: questions are closed by the firewall's ordered decision over the stored rules" >&2; fail=1; }
+grep -q 'self.rememberRuleConnection = status?.answersRememberRule == true ? asked : nil' "$CLIENT" \
+  || { echo "rule dedupe: FAIL: the app asks only a helper whose status says it answers rememberRule" >&2; fail=1; }
+grep -q 'addRule(rule, completion: completion)' "$CLIENT" \
+  || { echo "rule dedupe: FAIL: an older helper gets addRule" >&2; fail=1; }
+grep -q 'answersRememberRule: true' "$HELPER" \
+  || { echo "rule dedupe: FAIL: the helper says it answers rememberRule" >&2; fail=1; }
+grep -q 'updated.rememberInActiveProfile(rule, at: now)' "$HELPER" \
+  || { echo "rule dedupe: FAIL: the helper merges remembered answers inside mutatePolicy" >&2; fail=1; }
+[ "$fail" -eq 0 ] && echo "rule dedupe: PASS: the window's remembered answers are merged in the helper"
+exit "$fail"

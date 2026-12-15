@@ -1000,22 +1000,17 @@ final class AppState: ObservableObject {
         // The same app often asks again for the host's other addresses or
         // ports while this question waited. The rule just made decides those
         // too, so they close with this answer instead of each needing one.
-        for id in pendingAlerts.idsDecided(by: rule) {
+        for id in pendingAlerts.idsDecided(by: rule, alongside: rules) {
             if closeAlert(id: id, because: .decidedByRememberedRule(allow: allow)) {
                 withdrawPendingAlertFromHelper(id)
             }
         }
-        // A rule that is already stored is not stored again: the stored one
-        // is sent back under its own id with one more hit, so the helper
-        // replaces it in place.
-        let toStore = RuleDuplicates.absorbing(rule, into: rules, at: Date())
-            .flatMap { absorbed in absorbed.rules.first { $0.id == absorbed.keptID } } ?? rule
         saveRememberedRule(UnsavedRememberedAnswer(processName: alert.connection.processName,
                                                    destination: alert.connection.remoteHost.isEmpty
                                                        ? alert.connection.remoteIP
                                                        : alert.connection.remoteHost,
                                                    allow: allow,
-                                                   rule: toStore,
+                                                   rule: rule,
                                                    reason: ""))
     }
 
@@ -1024,7 +1019,11 @@ final class AppState: ObservableObject {
     /// to the alert window with the reason, instead of only a log line in
     /// Settings that nobody answering an alert would see (#246).
     private func saveRememberedRule(_ answer: UnsavedRememberedAnswer) {
-        helper.addRule(answer.rule) { [weak self] ok, message in
+        // The helper decides inside its own transaction whether a stored rule
+        // already says this, and then adds a hit to it instead of storing a
+        // copy. Deciding it here from the app's copy of the rules could write
+        // an old copy over a rule changed since.
+        helper.rememberRule(answer.rule) { [weak self] ok, message in
             guard let self else { return }
             guard ok else {
                 let reason = message.flatMap { $0.isEmpty ? nil : $0 }
