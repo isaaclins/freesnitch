@@ -96,7 +96,7 @@ enum CLIHelp {
 
     Other controls:
       blocklists [refresh]            List or refresh all blocklists.
-      blocklist <id> <on|off>         Toggle in the active profile's selection;
+      blocklist <id> <on|off>         Turn on or off for the active profile;
                                      other profiles keep theirs.
       ip-feeds                        List the IP and CIDR feeds.
       ip-feed <id|name> <on|off>      Toggle one IP or CIDR feed.

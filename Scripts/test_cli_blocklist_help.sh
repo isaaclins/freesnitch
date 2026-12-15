@@ -9,19 +9,6 @@ trap 'rm -rf "$TMP"' EXIT
 cat > "$TMP/check.swift" <<'SWIFT'
 import Foundation
 
-// CLIHelp also builds alert-related help at compile time; this check only
-// exercises blocklist help, so keep those unrelated references lightweight.
-enum PendingAlertLimits {
-    static let maxLifetime: TimeInterval = 55
-    static let minRememberDuration: TimeInterval = 1
-    static let maxRememberDuration: TimeInterval = 365 * 86400
-    static let temporaryRememberDuration: TimeInterval = 60
-}
-
-enum PendingAlertDuration {
-    static func describe(_ seconds: TimeInterval) -> String { "\(Int(seconds))s" }
-}
-
 @main
 struct Check {
     static func main() {
@@ -40,7 +27,7 @@ struct Check {
                "settings blocklist help must explain the same profile behavior")
 
         let rootHelp = CLIHelp.text(for: []).replacingOccurrences(of: "\n", with: " ")
-        expect(rootHelp.contains("Toggle in the active profile's selection"),
+        expect(rootHelp.contains("Turn on or off for the active profile;"),
                "root help must describe the active profile's selection")
         expect(rootHelp.contains("other profiles keep theirs."),
                "root help must say other profiles keep their selections")
@@ -54,6 +41,8 @@ struct Check {
 }
 SWIFT
 
-swiftc -parse-as-library -o "$TMP/run" \
-  "$ROOT/Sources/CLI/CLIHelp.swift" "$TMP/check.swift"
+# shellcheck disable=SC2046
+xcrun swiftc -parse-as-library -o "$TMP/run" \
+  $(ls "$ROOT"/Sources/CLI/*.swift | grep -v '/CLIEntry.swift$') \
+  "$ROOT"/Sources/Shared/*.swift "$TMP/check.swift"
 "$TMP/run"
