@@ -309,9 +309,14 @@ struct IPBlocklistHarness {
                      + "cosmetic.example#%#//scriptlet('x')\n"
                      + "a.example,b.example##.banner\n"
                      + "##.global-ad\n"
+                     + "||csp.example^$csp=script-src 'self'\n"
+                     + "||replace.example^$replace=/<div class=\"ad\">//\n"
         let cosmeticNames = BlocklistManager.parse(cosmetic, maxEntries: 10)
         checks.expect(cosmeticNames == [],
                       "Adblock element-hiding rules must not become names to block, got \(String(describing: cosmeticNames))")
+        let spacedHash = BlocklistManager.parse("spaced.example ## note\nquestion.example #? maybe\n", maxEntries: 2)
+        checks.expect(spacedHash == ["spaced.example", "question.example"],
+                      "a spaced comment that starts like element hiding must keep the name, got \(String(describing: spacedHash))")
         checks.expect(BlocklistManager.parse("||Dotted.example.^\n", maxEntries: 1) == ["dotted.example"],
                       "an Adblock name with a root dot must match the wire spelling")
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],

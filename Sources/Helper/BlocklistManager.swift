@@ -491,12 +491,18 @@ final class BlocklistManager: @unchecked Sendable {
                 // `#?#`, `#$#`, `#%#`) only hide parts of a page. The part
                 // before the `#` is the site they apply to, never a name to
                 // block, so the whole line is skipped.
-                if commentStart < line.endIndex, line[commentStart] == "#" {
+                if commentStart > line.startIndex, commentStart < line.endIndex, line[commentStart] == "#",
+                   !separator(line[line.index(before: commentStart)]) {
                     let next = line.index(after: commentStart)
                     if next < line.endIndex, "#@?$%".contains(line[next]) { return true }
                 }
-                guard let first = line[..<commentStart]
-                    .split(whereSeparator: separator).first else { return true }
+                let words = line[..<commentStart].split(whereSeparator: separator)
+                guard let first = words.first else { return true }
+                // An Adblock rule with more words carries options that
+                // contain spaces (`||site^$csp=script-src 'self'`). Such a
+                // rule rewrites or restricts a page, so it must not block
+                // the whole site.
+                if first.hasPrefix("||") && words.count > 1 { return true }
                 names = [first]
             }
             for name in names {
