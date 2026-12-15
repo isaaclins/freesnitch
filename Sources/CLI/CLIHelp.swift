@@ -151,8 +151,9 @@ enum CLIHelp {
     Usage: freefirewall alerts list [--json]
 
     Lists the connection alerts waiting for an answer: stable ID, process,
-    destination name, address, port, and how many seconds are left before the
-    alert expires.
+    destination name, address, port, how many seconds are left before the
+    alert expires, and the domain levels an answer can cover with
+    `alerts answer --scope domain:<name>`.
 
     An empty list always carries a reason: either no alert is waiting, or the
     FreeFirewall app is not running and therefore no alert can exist. Neither is
@@ -165,10 +166,16 @@ enum CLIHelp {
     Options:
       --allow                      Let this flow through.
       --deny                       Block this flow.
-      --scope process|domain|ip|port
+      --scope process|domain|ip|port|domain:<name>
                                    What a remembered decision applies to.
                                    Default: domain when a host name is known,
-                                   otherwise ip. Requires --remember or
+                                   otherwise ip. domain:<name> covers that
+                                   name and every name under it, for a name
+                                   `alerts list` shows as one of the alert's
+                                   domain levels (for api.cdn.example.com:
+                                   domain:cdn.example.com or
+                                   domain:example.com, never co.uk or
+                                   github.io). Requires --remember or
                                    --temporary.
       --remember <duration>        Store a rule for this decision. Use forever,
                                    or a number with s, m, h, or d, from
@@ -190,6 +197,7 @@ enum CLIHelp {
       freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny
       freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --remember forever
       freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny --scope ip --temporary
+      freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --scope domain:example.com --remember forever
     """
 
     private static let status = """

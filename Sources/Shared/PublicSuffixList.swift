@@ -68,6 +68,17 @@ public struct PublicSuffixList: Sendable {
         }
     }
 
+    /// The level of `host` a typed name stands for, in the host's own form,
+    /// or nil when it is not one of `domainLevels(of:)`. Case, a final root
+    /// dot and `xn--` versus Unicode spelling do not matter; anything else
+    /// does, so `co.uk`, `github.io`, an unrelated name or a name that only
+    /// ends in the same letters (`ample.com` for `example.com`) is never one.
+    public func domainLevel(matching typed: String, of host: String) -> String? {
+        let wanted = Self.asciiName(lowercasedHostName(typed.trimmingCharacters(in: .whitespaces)))
+        guard !wanted.isEmpty else { return nil }
+        return domainLevels(of: host).first { Self.asciiName($0) == wanted }
+    }
+
     /// How many of the trailing labels are the public suffix.
     private func publicSuffixLabelCount(_ labels: [String]) -> Int {
         // An exception names a registrable domain: its suffix is everything
@@ -176,4 +187,30 @@ public enum Punycode {
         }
         return k + (base - tMin + 1) * delta / (delta + skew)
     }
+}
+
+extension PublicSuffixList {
+    /// The list shipped in the app bundle, read once on first use. The app
+    /// finds it in its own resources; the helper and the command line tool,
+    /// which live inside the same bundle, find it there too, so all three
+    /// offer and accept the same domain levels.
+    ///
+    /// Nil when the file is missing or unreadable: then no domain level is
+    /// offered or accepted at all. An empty list must never stand in for it,
+    /// because with no rules every name's top level alone is the suffix, and
+    /// `amazonaws.com` or `github.io` would be treated as if one owner had
+    /// them.
+    public static let bundled: PublicSuffixList? = {
+        let candidates = [
+            Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat"),
+            AppBundleIdentity.containingAppURL?
+                .appendingPathComponent("Contents/Resources/public_suffix_list.dat"),
+        ]
+        for case let url? in candidates {
+            if let text = try? String(contentsOf: url, encoding: .utf8) {
+                return PublicSuffixList(text: text)
+            }
+        }
+        return nil
+    }()
 }

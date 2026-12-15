@@ -941,8 +941,9 @@ final class CLIRunner {
         }
         let rows = report.alerts.map { alert in
             "  \(alert.id.uuidString)  \(alert.process.isEmpty ? "unnamed process" : alert.process) -> \(alert.destination):\(alert.port)\n    address=\(alert.address.isEmpty ? "-" : alert.address) direction=\(alert.direction) protocol=\(alert.protocolName) expires in \(alert.secondsRemaining)s"
+                + (alert.domainLevels.isEmpty ? "" : "\n    domain levels: " + alert.domainLevels.map { "domain:\($0)" }.joined(separator: " "))
         }.joined(separator: "\n")
-        return "Pending alerts (\(report.count) of at most \(report.capacity))\n\(rows)\n\nAnswer one with: freefirewall alerts answer ID --allow|--deny [--scope process|domain|ip|port] [--remember 30m|--temporary]"
+        return "Pending alerts (\(report.count) of at most \(report.capacity))\n\(rows)\n\nAnswer one with: freefirewall alerts answer ID --allow|--deny [--scope process|domain|ip|port|domain:NAME] [--remember 30m|--temporary]"
     }
 
     private func humanAlertAnswer(_ report: AlertAnswerReport) -> String {
