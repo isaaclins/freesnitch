@@ -300,6 +300,17 @@ struct IPBlocklistHarness {
         for name in ["note", "other.example", "tail.example", "second.example", "localhost"] {
             checks.expect(plainPolicy.verdict(forName: name) == .allow, "DNS must not block \(name) from a plain-domain comment or extra word")
         }
+        // Adblock element-hiding rules name the site they hide parts of;
+        // they must never block that site.
+        let cosmetic = "cosmetic.example##.ad\n"
+                     + "cosmetic.example#@#.ad\n"
+                     + "cosmetic.example#?#.ad:has(a)\n"
+                     + "cosmetic.example#$#.ad { display: none }\n"
+                     + "cosmetic.example#%#//scriptlet('x')\n"
+                     + "a.example,b.example##.banner\n"
+                     + "##.global-ad\n"
+        checks.expect(BlocklistManager.parse(cosmetic, maxEntries: 10) == [],
+                      "Adblock element-hiding rules must not become names to block, got \(String(describing: BlocklistManager.parse(cosmetic, maxEntries: 10)))")
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
                       "dotted and dotless plain-domain spellings must count as one entry")
 

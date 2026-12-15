@@ -486,7 +486,16 @@ final class BlocklistManager: @unchecked Sendable {
             } else {
                 // A plain-domain line holds one name; anything after it,
                 // like an inline comment, is not a name to block (#830).
-                guard let first = line.prefix(while: { $0 != "#" && $0 != ";" })
+                let commentStart = line.firstIndex { $0 == "#" || $0 == ";" } ?? line.endIndex
+                // Adblock element-hiding rules (`site##.ad`, `site#@#.ad`,
+                // `#?#`, `#$#`, `#%#`) only hide parts of a page. The part
+                // before the `#` is the site they apply to, never a name to
+                // block, so the whole line is skipped.
+                if commentStart < line.endIndex, line[commentStart] == "#" {
+                    let next = line.index(after: commentStart)
+                    if next < line.endIndex, "#@?$%".contains(line[next]) { return true }
+                }
+                guard let first = line[..<commentStart]
                     .split(whereSeparator: separator).first else { return true }
                 names = [first]
             }
