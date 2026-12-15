@@ -477,22 +477,34 @@ final class BlocklistManager: @unchecked Sendable {
             let line = raw.trimmingCharacters(in: .whitespaces)
             // "[Adblock Plus]" heads every Adblock-syntax list.
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
-            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            if parts.isEmpty { return true }
-            var host = parts.last ?? ""
-            if parts.count >= 2, (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1" || parts[0] == "::1") {
-                host = parts[1]
+            let separator: (Character) -> Bool = { $0 == " " || $0 == "\t" }
+            let names: [Substring]
+            let isHostsLine: Bool
+            if let end = line.firstIndex(where: separator),
+               IPBlocklistAddress.parse(String(line[..<end])) != nil {
+                // Hosts lines can list several names before an inline comment (#207).
+                isHostsLine = true
+                names = line[end...].prefix { $0 != "#" && $0 != ";" }.split(whereSeparator: separator)
+            } else {
+                isHostsLine = false
+                guard let last = line.split(whereSeparator: separator).last else { return true }
+                names = [last]
             }
-            if host.hasPrefix("||") {
-                let idx = host.firstIndex(of: "^") ?? host.endIndex
-                host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+            for name in names {
+                var host = String(name)
+                // DNSWire.readName omits the root dot from absolute names.
+                if isHostsLine && host.last == "." { host.removeLast() }
+                if host.hasPrefix("||") {
+                    let idx = host.firstIndex(of: "^") ?? host.endIndex
+                    host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+                }
+                host = host.lowercased()
+                if host.contains("/") { continue }
+                if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
+                if host.isEmpty { continue }
+                out.insert(host)
+                if out.count > maxEntries { overLimit = true; return false }
             }
-            host = host.lowercased()
-            if host.contains("/") { return true }
-            if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { return true }
-            if host.isEmpty { return true }
-            out.insert(host)
-            if out.count > maxEntries { overLimit = true; return false }
             return true
         }
         return overLimit ? nil : out
