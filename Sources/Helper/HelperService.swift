@@ -216,6 +216,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// and answered from outside it. The helper never owns the flow itself; it
     /// owns the bounded, expiring index of what is answerable.
     private let pendingAlerts = PendingAlertRegistry()
+    /// Which stored rule each recently remembered answer was merged into, so
+    /// the retry of a save the firewall refused adds no second hit (#834).
+    /// Guarded by `policyQueue`: read and written only inside `mutatePolicy`.
+    private var rememberedAnswerMerges = RememberedAnswerMerges()
     /// The helper is the sole owner of policy mutation and snapshot
     /// construction. This queue is never held across XPC replies, PF work, or
     /// other network operations.
@@ -1090,15 +1094,22 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 return
             }
             let now = Date()
+            var storedID = rule.id
             _ = try mutatePolicy { draft in
                 // Decided against the stored rules as this commits, the same
                 // way `alerts answer --remember` does: a copy of a stored rule
-                // adds a hit to it, and the profile is the one active now.
+                // adds a hit to it, and the profile is the one active now. A
+                // retry of an answer merged before counts no second hit.
                 var updated = draft
-                updated.rememberInActiveProfile(rule, at: now)
+                storedID = updated.rememberInActiveProfile(
+                    rule, at: now,
+                    mergedBefore: rememberedAnswerMerges.rule(mergedFrom: rule.id)).id
                 try RuleTransportBoundary.validateBounds(rules: updated.rules)
                 draft = updated
             }
+            // Recorded only once the change committed: a save that was never
+            // written is merged afresh by its retry, and counts its one hit.
+            policyQueue.sync { rememberedAnswerMerges.record(answer: rule.id, storedAs: storedID) }
             do { try applyRulesIfEnforcing() } catch {
                 recordPFError(error)
                 reply(false, "rule saved but the firewall refused it: \(error)")
