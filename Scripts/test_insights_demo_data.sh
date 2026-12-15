@@ -61,6 +61,8 @@ for entry in InsightsDemoData.unresolved {
           "\(entry.remoteIP) shows the same number of apps as its No Name row")
     check(reaching.reduce(0) { $0 + $1.connectionCount } == entry.connectionCount,
           "\(entry.remoteIP)'s app connection counts add up to its No Name row")
+    check(reaching.reduce(Int64(0)) { $0 + $1.bytesIn + $1.bytesOut } == entry.bytesIn + entry.bytesOut,
+          "\(entry.remoteIP)'s app bytes add up to its No Name row")
     for app in reaching {
         let matchingRow = InsightsDemoData.destinations(for: app.appIdentity)
             .first { $0.remoteIP == entry.remoteIP }

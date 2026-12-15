@@ -131,7 +131,7 @@ enum InsightsDemoData {
         InsightsUnresolvedDestination(remoteIP: "198.51.100.77", connectionCount: 96, appCount: 1,
                                       appNames: ["Zed"], bytesIn: 8_300_000, bytesOut: 920_000, lastSeen: now),
         InsightsUnresolvedDestination(remoteIP: "192.0.2.51", connectionCount: 60, appCount: 3,
-                                      appNames: [], bytesIn: 1_200_000, bytesOut: 240_000, lastSeen: now)
+                                      appNames: [], bytesIn: 1_136_000, bytesOut: 284_000, lastSeen: now)
     ]
 
     static let proposals: [InsightsProposedRule] = [
