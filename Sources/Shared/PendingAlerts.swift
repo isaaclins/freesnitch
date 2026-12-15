@@ -72,23 +72,84 @@ public enum PendingAlertError: LocalizedError, Equatable {
 
 /// The remember scopes a command line answer can pick. They only partly match
 /// the alert panel's scopes (see `PendingAlertRuleFactory`).
-public enum PendingAlertScope: String, Codable, Sendable, CaseIterable {
+///
+/// On the wire and on the command line each is one word, and a domain level is
+/// `domain:<name>`: the name and every name under it, like the alert panel's
+/// "cdn.example.com and subdomains" (#831).
+public enum PendingAlertScope: Hashable, Sendable, Codable {
     case process
     case domain
     case ip
     case port
+    /// A parent of the alert's host (or the host itself), down to its
+    /// registrable domain from the Public Suffix List. Which names are levels
+    /// of the host is decided against the alert, not here.
+    case domainLevel(String)
+
+    public static let domainLevelPrefix = "domain:"
 
     public var ruleScope: RuleScope {
         switch self {
         case .process: return .process
-        case .domain: return .domain
+        case .domain, .domainLevel: return .domain
         case .ip: return .ip
         case .port: return .port
         }
     }
 
+    public var rawValue: String {
+        switch self {
+        case .process: return "process"
+        case .domain: return "domain"
+        case .ip: return "ip"
+        case .port: return "port"
+        case .domainLevel(let level): return Self.domainLevelPrefix + level
+        }
+    }
+
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "process": self = .process
+        case "domain": self = .domain
+        case "ip": self = .ip
+        case "port": self = .port
+        default:
+            guard rawValue.hasPrefix(Self.domainLevelPrefix) else { return nil }
+            let level = String(rawValue.dropFirst(Self.domainLevelPrefix.count))
+            // A name with at least two labels and nothing a host name cannot
+            // hold. Whether it is a level of this alert's host is checked
+            // against the alert.
+            guard level.contains("."), !level.hasPrefix("."), !level.contains(".."),
+                  !level.contains(where: { $0.isWhitespace || $0 == "*" || $0 == "/" || $0 == ":" }),
+                  level.utf8.count <= 253 else { return nil }
+            self = .domainLevel(level)
+        }
+    }
+
+    /// Reads what the user typed: the scope words in any case, and a domain
+    /// level with case and one final root dot ignored.
     public static func parse(_ value: String) -> PendingAlertScope? {
-        PendingAlertScope(rawValue: value.lowercased())
+        let lowered = value.lowercased()
+        if lowered.hasPrefix(domainLevelPrefix) {
+            let level = lowercasedHostName(String(lowered.dropFirst(domainLevelPrefix.count)))
+            return PendingAlertScope(rawValue: domainLevelPrefix + level)
+        }
+        return PendingAlertScope(rawValue: lowered)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let scope = PendingAlertScope(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container,
+                                                   debugDescription: "unknown alert scope `\(raw)`")
+        }
+        self = scope
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -502,9 +563,65 @@ public enum PendingAlertRuleFactory {
         descriptor.hasHostname ? .domain : .ip
     }
 
+    /// The names `--scope domain:<name>` accepts for this alert, nearest
+    /// first: the host and its parents down to the registrable domain. Empty
+    /// for an alert known only by its address, and when the list is missing.
+    public static func domainLevels(for descriptor: PendingAlertDescriptor,
+                                    suffixes: PublicSuffixList?) -> [String] {
+        guard descriptor.hasHostname, let suffixes else { return [] }
+        return suffixes.domainLevels(of: descriptor.remoteHost)
+    }
+
+    /// The level a `domain:<name>` scope stands for, in the host's own form.
+    /// Throws when the name is not a level of this alert's host: a name that
+    /// is not a parent of the host, or one the Public Suffix List says many
+    /// owners share (`co.uk`, `github.io`). The helper checks this before it
+    /// answers the flow, so a wrong name answers nothing.
+    public static func checkedDomainLevel(_ level: String,
+                                          for descriptor: PendingAlertDescriptor,
+                                          suffixes: PublicSuffixList?) throws -> String {
+        guard descriptor.hasHostname else {
+            throw PendingAlertError.unsupportedScope(
+                "this alert has no host name, so it has no domain levels; use --scope ip")
+        }
+        guard let suffixes else {
+            throw PendingAlertError.unsupportedScope(
+                "the Public Suffix List is missing from the app, so no domain level can be checked; use --scope domain")
+        }
+        if let matched = suffixes.domainLevel(matching: level, of: descriptor.remoteHost) {
+            return matched
+        }
+        let offered = suffixes.domainLevels(of: descriptor.remoteHost)
+        let choices = offered.isEmpty
+            ? "this host has no domain level, so use --scope domain"
+            : "this alert offers " + offered.map { "domain:\($0)" }.joined(separator: ", ")
+        throw PendingAlertError.unsupportedScope(
+            "`\(level)` is not a domain level of \(descriptor.remoteHost): \(choices)")
+    }
+
+    /// Why an answer must be refused before it answers anything, or nil.
+    /// Only a domain level is checked this early (#831): it is the one scope
+    /// whose names are typed, so a typo or a shared suffix is refused while
+    /// the alert is still waiting and can be answered again. An alert that is
+    /// no longer waiting is left to the claim, which says why.
+    public static func refusalBeforeAnswer(_ request: PendingAlertAnswerRequest,
+                                           waiting: [PendingAlertDescriptor],
+                                           suffixes: PublicSuffixList?) -> String? {
+        guard request.answer.remember.storesRule,
+              case .domainLevel(let level) = request.answer.scope,
+              let alert = waiting.first(where: { $0.id == request.id }) else { return nil }
+        do {
+            _ = try checkedDomainLevel(level, for: alert, suffixes: suffixes)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     public static func rule(for descriptor: PendingAlertDescriptor,
                             answer: PendingAlertAnswer,
                             profile: String,
+                            suffixes: PublicSuffixList? = nil,
                             now: Date = Date()) throws -> Rule? {
         guard answer.remember.storesRule else { return nil }
         let scope = answer.scope ?? defaultScope(for: descriptor)
@@ -540,6 +657,23 @@ public enum PendingAlertRuleFactory {
                         processPath: descriptor.processPath.isEmpty ? nil : descriptor.processPath,
                         processName: descriptor.processName.isEmpty ? nil : descriptor.processName,
                         remoteHost: descriptor.remoteHost,
+                        direction: descriptor.direction,
+                        action: action,
+                        scope: .domain,
+                        profile: profile,
+                        notes: notes,
+                        temporary: temporary,
+                        expiresAt: expiresAt)
+        case .domainLevel(let level):
+            // The same rule the alert panel saves for "<level> and
+            // subdomains": `*.<level>`, which covers the level itself and
+            // every name under it.
+            let matched = try checkedDomainLevel(level, for: descriptor, suffixes: suffixes)
+            return Rule(processBundleId: descriptor.processBundleId,
+                        processTeamId: descriptor.processTeamId,
+                        processPath: descriptor.processPath.isEmpty ? nil : descriptor.processPath,
+                        processName: descriptor.processName.isEmpty ? nil : descriptor.processName,
+                        remoteHost: "*." + matched,
                         direction: descriptor.direction,
                         action: action,
                         scope: .domain,
