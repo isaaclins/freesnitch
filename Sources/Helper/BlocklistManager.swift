@@ -479,21 +479,23 @@ final class BlocklistManager: @unchecked Sendable {
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
             let separator: (Character) -> Bool = { $0 == " " || $0 == "\t" }
             let names: [Substring]
-            let isHostsLine: Bool
             if let end = line.firstIndex(where: separator),
                IPBlocklistAddress.parse(String(line[..<end])) != nil {
                 // Hosts lines can list several names before an inline comment (#207).
-                isHostsLine = true
                 names = line[end...].prefix { $0 != "#" && $0 != ";" }.split(whereSeparator: separator)
             } else {
-                isHostsLine = false
-                guard let last = line.split(whereSeparator: separator).last else { return true }
-                names = [last]
+                // A plain-domain line holds one name; anything after it,
+                // like an inline comment, is not a name to block (#830).
+                guard let first = line.prefix(while: { $0 != "#" && $0 != ";" })
+                    .split(whereSeparator: separator).first else { return true }
+                names = [first]
             }
             for name in names {
                 var host = String(name)
                 // DNSWire.readName omits the root dot from absolute names.
-                if isHostsLine && host.last == "." { host.removeLast() }
+                // Adblock `||name^` lines never end in a dot, so this only
+                // touches hosts and plain-domain names.
+                if host.last == "." { host.removeLast() }
                 if host.hasPrefix("||") {
                     let idx = host.firstIndex(of: "^") ?? host.endIndex
                     host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
