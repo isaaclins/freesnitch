@@ -3,7 +3,7 @@ import Foundation
 /// The one on-disk contract for rule backups, shared by the CLI and the GUI.
 ///
 /// Both clients write `freesnitch.rules.v1` and both clients read it, so a file
-/// produced by `freesnitch rules export` restores through the GUI and a file
+/// produced by `freefirewall rules export` restores through the GUI and a file
 /// exported from the GUI restores through the CLI.
 public struct RuleExportDocument: Codable, Sendable {
     /// Stable name of the canonical document. A file whose `format` differs is
@@ -73,7 +73,7 @@ public enum RuleExportError: Error, LocalizedError, Equatable {
         case .tooManyRules(let count, let limit):
             return String(localized: "The rule file declares \(count) rules, above the \(limit)-rule import limit.")
         case .notRuleJSON:
-            return String(localized: "The file is not a FreeSnitch rule export: it is neither a \(RuleExportDocument.formatIdentifier) document nor a JSON array of rules.")
+            return String(localized: "The file is not a FreeFirewall rule export: it is neither a \(RuleExportDocument.formatIdentifier) document nor a JSON array of rules.")
         case .unsupportedFormat(let format):
             return String(localized: "Unsupported rule export format “\(format)”. This build reads “\(RuleExportDocument.formatIdentifier)”.")
         case .unsupportedVersion(let version):
@@ -92,11 +92,11 @@ public enum RuleExportError: Error, LocalizedError, Equatable {
     public var remediation: String {
         switch self {
         case .empty, .notRuleJSON, .malformed:
-            return String(localized: "Create the file with “freesnitch rules export” or the GUI export button.")
+            return String(localized: "Create the file with “freefirewall rules export” or the GUI export button.")
         case .oversized, .tooManyRules:
             return String(localized: "Split the backup into smaller files and import them one after another.")
         case .unsupportedFormat, .unsupportedVersion:
-            return String(localized: "Export the file again with this version of FreeSnitch, or update FreeSnitch to a build that knows this format.")
+            return String(localized: "Export the file again with this version of FreeFirewall, or update FreeFirewall to a build that knows this format.")
         case .invalidRule, .duplicateRuleID:
             return String(localized: "Fix the named rule in the file and import it again. Nothing was imported.")
         }
@@ -253,7 +253,7 @@ public enum RuleExportCodec {
     }
 
     /// Decides the shape from the first structural byte so an object that is
-    /// not a FreeSnitch document is never coerced into one.
+    /// not a FreeFirewall document is never coerced into one.
     private static func shape(of data: Data) throws -> Shape {
         for byte in data {
             switch byte {

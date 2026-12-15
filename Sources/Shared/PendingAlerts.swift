@@ -470,7 +470,7 @@ public struct PendingAlertListing: Codable, Sendable {
     public let reason: String?
 
     public static let noGUIReason = """
-        No FreeSnitch app is connected to the helper. Connection alerts are raised by the network \
+        No FreeFirewall app is connected to the helper. Connection alerts are raised by the network \
         extension against the running app, so none can exist and none can be answered while the app \
         is not running. Flows still resume with the fail-open default when their ask timeout expires.
         """
@@ -511,7 +511,7 @@ public enum PendingAlertRuleFactory {
         let action: RuleAction = answer.allow ? .allow : .deny
         let expiresAt = answer.remember.expiration(from: now)
         let temporary = expiresAt != nil
-        let notes = "Created from “freesnitch alerts answer”"
+        let notes = "Created from “freefirewall alerts answer”"
 
         switch scope {
         case .process:
@@ -767,7 +767,7 @@ public final class PendingAlertRegistry: @unchecked Sendable {
     /// The alerts that can be answered right now, oldest first. Due entries are
     /// expired first, so a caller can never be shown an alert it cannot answer.
     /// Each one's `expiresAt` is read off its uptime deadline against `now`,
-    /// so `freesnitch alerts` shows the time actually left after a sleep or a
+    /// so `freefirewall alerts` shows the time actually left after a sleep or a
     /// change of the system clock (#559).
     public func pending(now: Date = Date()) -> [PendingAlertDescriptor] {
         expireDueEntries(now: now)

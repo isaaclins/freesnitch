@@ -161,7 +161,7 @@ struct ConnectionHistoryHarness {
         check(failing.statusLine.hasPrefix("not saving since ") && failing.statusLine.hasSuffix("saved connection lists are out of date"),
               "status says saving stopped while saves fail (\(failing.statusLine))")
 
-        // `freesnitch status`: the helper part of the JSON and the human line
+        // `freefirewall status`: the helper part of the JSON and the human line
         // come from the helper status through the real mapping.
         let status = HelperStatus(version: "1", running: true, pfctlActive: false, dnsProxyActive: false,
                                   dnsProxyPort: 53, activeRules: 0, blockedToday: 0,
@@ -170,8 +170,8 @@ struct ConnectionHistoryHarness {
         // any app that search must end at the root (it looped on macOS 15).
         check(AppBundleIdentity.containingAppURL(for: URL(fileURLWithPath: "/tmp/no-app/verify")) == nil,
               "a program outside any app finds no app and returns")
-        check(AppBundleIdentity.containingAppURL(for: URL(fileURLWithPath: "/Applications/FreeSnitch.app/Contents/MacOS/freesnitch"))?.path
-              == "/Applications/FreeSnitch.app", "a program inside an app finds it")
+        check(AppBundleIdentity.containingAppURL(for: URL(fileURLWithPath: "/Applications/FreeFirewall.app/Contents/MacOS/freesnitch"))?.path
+              == "/Applications/FreeFirewall.app", "a program inside an app finds it")
         let helperReport = CLIRunner.helperReport(status)
         let helperJSON = String(data: try JSONEncoder().encode(helperReport), encoding: .utf8) ?? ""
         check(helperJSON.contains("\"connectionHistoryWriteFailure\"") && helperJSON.contains("\"failingNow\":true"),

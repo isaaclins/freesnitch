@@ -580,7 +580,7 @@ public enum IPBlocklistVerdict: String, Sendable, Equatable {
 /// An immutable pairing of a loaded set with the bypasses that outrank it.
 ///
 /// The bypasses are evaluated before the set, always, so no feed can block
-/// loopback, FreeSnitch's own traffic, DHCP, or a configured resolver. They are
+/// loopback, FreeFirewall's own traffic, DHCP, or a configured resolver. They are
 /// not a filter applied to the feed, which could be forgotten; they are the
 /// first branches of the lookup.
 public struct IPBlocklistPolicy: Sendable {

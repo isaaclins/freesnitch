@@ -2,9 +2,9 @@
 # Replays #281 against the real InternetAccessPolicyLoader.
 #
 # Before the fix the loader cached every answer per app for as long as
-# FreeSnitch ran, a broken or missing policy file included, so an app whose
+# FreeFirewall ran, a broken or missing policy file included, so an app whose
 # InternetAccessPolicy.json was corrected kept showing no policy details in the
-# rule inspector until FreeSnitch restarted. The harness checks that:
+# rule inspector until FreeFirewall restarted. The harness checks that:
 #   - a broken policy file shows no details (unchanged)
 #   - correcting it in place shows the details on the next selection
 #   - an unreadable policy file that is made readable is picked up

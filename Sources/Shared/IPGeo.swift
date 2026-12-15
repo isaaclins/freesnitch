@@ -131,7 +131,7 @@ public final class IPGeoCache: @unchecked Sendable {
     static let maxNameBytes = 128 * 1024 * 1024
 
     static let indexFileName = "dbip-city.index"
-    /// Files an older FreeSnitch cached that this version no longer reads.
+    /// Files an older FreeFirewall cached that this version no longer reads.
     static let obsoleteCacheFileNames = ["dbip-country-ipv4.csv"]
 
     // MARK: - Instance state
@@ -404,7 +404,7 @@ public final class IPGeoCache: @unchecked Sendable {
         static func run(url: URL, to destination: URL, maxBytes: Int,
                         timeout: TimeInterval = 600) -> String? {
             var request = URLRequest(url: url, timeoutInterval: 120)
-            request.setValue("FreeSnitch/0.2", forHTTPHeaderField: "User-Agent")
+            request.setValue("FreeFirewall/0.2", forHTTPHeaderField: "User-Agent")
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForResource = timeout
             let delegateQueue = OperationQueue()

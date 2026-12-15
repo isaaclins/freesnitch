@@ -2,14 +2,14 @@
 
 ## Process model
 
-FreeSnitch is a 3-process application:
+FreeFirewall is a 3-process application:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│                          FreeSnitch.app                              │
+│                          FreeFirewall.app                              │
 │                                                                      │
 │  ┌────────────────────────────────────────────────────────────────┐  │
-│  │                       FreeSnitch (GUI)                         │  │
+│  │                       FreeFirewall (GUI)                         │  │
 │  │  user-space, runs as the logged-in user                        │  │
 │  │  Bundle: io.isaaclins.freesnitch                               │  │
 │  │  - SwiftUI views (Menubar, NetworkMonitor, RulesManager, ...)  │  │
@@ -49,7 +49,7 @@ Defined in `Sources/Shared/HelperProtocol.swift`:
 ## DNS path
 
 ```
-app → libsystem_resolver → 127.0.0.1:53 (FreeSnitch DNS proxy)
+app → libsystem_resolver → 127.0.0.1:53 (FreeFirewall DNS proxy)
                               │
                               ├─ blocklist match? ──→ NXDOMAIN
                               │
@@ -67,7 +67,7 @@ Both UDP and TCP DNS are handled. DoH is `application/dns-message` POST to a sin
 
 ## pfctl path
 
-FreeSnitch maintains the established anchor named `puresnitch` referenced from `/etc/pf.conf`:
+FreeFirewall maintains the established anchor named `puresnitch` referenced from `/etc/pf.conf`:
 
 ```
 anchor "puresnitch"
@@ -204,7 +204,7 @@ sources, entirely offline.
 ## Network owner and on-demand lookups (`Sources/Shared/IPASN.swift`, `Sources/Shared/RDAPRecord.swift`)
 
 Selecting a destination in the Network Monitor shows a **Selected Destination**
-section: the address, the name FreeSnitch saw for it, the network owner, the AS
+section: the address, the name FreeFirewall saw for it, the network owner, the AS
 number, the address range and the estimated location.
 
 The owner, ASN and range come from **DB-IP ASN Lite** (IPv4 and IPv6, CC BY

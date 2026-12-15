@@ -3,7 +3,7 @@ import SystemConfiguration
 
 /// The VPNs connected right now and the resolvers macOS uses, kept current
 /// from the system's own change notifications (#424). Settings read both: a
-/// VPN that connects while the window is open changes what FreeSnitch's DNS
+/// VPN that connects while the window is open changes what FreeFirewall's DNS
 /// protection covers, so the answer must not wait for the window to be
 /// reopened.
 @MainActor

@@ -2,7 +2,7 @@
 # Replays #619: when the privileged uninstall step fails, the Uninstall screen's
 # headline and body must match the step that failed. A failed history or
 # database delete must not say the firewall rules were not removed, and a
-# failed pf flush must not say FreeSnitch has stopped filtering.
+# failed pf flush must not say FreeFirewall has stopped filtering.
 #
 # Compiles the shipping `PrivilegedUninstall.Step` (cut out of
 # PrivilegedUninstall.swift, which also imports AppKit and so cannot be
@@ -57,7 +57,7 @@ for step in [Step.commandLink, .insights, .database] {
 }
 check(Step.insights.failureHeadline.contains("connection history"), "the history step is named")
 check(Step.database.failureHeadline.contains("rules database"), "the database step is named")
-check(Step.commandLink.failureHeadline.contains("freesnitch command"), "the command link step is named")
+check(Step.commandLink.failureHeadline.contains("freefirewall command"), "the command link step is named")
 
 // Steps that empty the rules file and the anchor: the Mac may still filter.
 for step in [Step.emptyAnchorFile, .flushAnchor, .loadEmptyAnchor] {
@@ -65,12 +65,12 @@ for step in [Step.emptyAnchorFile, .flushAnchor, .loadEmptyAnchor] {
     check(step.failureHeadline.contains("firewall rules"), "\(step): the headline names the firewall rules: \(step.failureHeadline)")
     check(step.failureBody.contains("may still be loaded"), "\(step): the body says the rules may still be loaded")
     check(step.failureBody.contains("may still be filtering"), "\(step): the body says the Mac may still be filtering")
-    check(!step.failureBody.contains("isn’t protecting"), "\(step): the body does not say FreeSnitch stopped filtering")
+    check(!step.failureBody.contains("isn’t protecting"), "\(step): the body does not say FreeFirewall stopped filtering")
 }
 
 // Every step has its own text, none of it the old catch-all headline.
 let headlines = Step.allCases.map(\.failureHeadline)
-check(!headlines.contains("FreeSnitch couldn’t finish removing its firewall rules and data"),
+check(!headlines.contains("FreeFirewall couldn’t finish removing its firewall rules and data"),
       "no step uses the old catch-all headline")
 
 // Under a headline that names the step, only the command's own words are

@@ -152,7 +152,7 @@ do {
     let calls = Calls()
     RuleSaveRequest.addRule(ruleJSON, over: nil, describe: describe) { ok, message in calls.add(ok, message) }
     check(calls.all.count == 1 && calls.all.first?.0 == false
-          && calls.all.first?.1 == "The FreeSnitch helper is not connected.",
+          && calls.all.first?.1 == "The FreeFirewall helper is not connected.",
           "no connection ends the save once, as not connected")
 }
 

@@ -100,14 +100,14 @@ final class PFManager: @unchecked Sendable {
     }
 
     /// What the user is told when the anchor holds the rules but the running
-    /// ruleset does not attach it. FreeSnitch adds the attach to /etc/pf.conf,
+    /// ruleset does not attach it. FreeFirewall adds the attach to /etc/pf.conf,
     /// which macOS loads at startup, but does not reload pf.conf itself:
     /// that replaces the whole main ruleset and drops the rules a VPN or
     /// another firewall added since, so their protection could silently stop
-    /// (#485). Waiting for the restart only delays FreeSnitch's own pf rules.
+    /// (#485). Waiting for the restart only delays FreeFirewall's own pf rules.
     static let anchorNotAttachedMessage =
-        "FreeSnitch's IP blocklists start blocking after you restart this Mac: pf only attaches "
-        + "FreeSnitch's anchor when macOS reads /etc/pf.conf at startup. Your rules already apply "
+        "FreeFirewall's IP blocklists start blocking after you restart this Mac: pf only attaches "
+        + "FreeFirewall's anchor when macOS reads /etc/pf.conf at startup. Your rules already apply "
         + "to new connections."
 
     /// The clock the re-read interval is measured with; tests move it.
@@ -165,7 +165,7 @@ final class PFManager: @unchecked Sendable {
         pfConfDirectives(output).contains { $0 == ["anchor", anchorName] || $0 == ["anchor", anchorName, "all"] }
     }
 
-    /// Turns enforcement off. Throws when FreeSnitch cannot confirm the kernel
+    /// Turns enforcement off. Throws when FreeFirewall cannot confirm the kernel
     /// anchor is empty: the old rules may still be in force, so reporting
     /// success would show the firewall off while it can still block (issue
     /// #211). The anchor then stays marked as loaded, so status keeps saying
@@ -200,7 +200,7 @@ final class PFManager: @unchecked Sendable {
     /// Empties the anchor in the kernel and in the file pf.conf loads it from.
     /// Flushing only the kernel left the last rules in the file, so any later
     /// load of pf.conf (boot, a VPN, another tool) brought them back while
-    /// FreeSnitch reported enforcement off (issue #190). The file is emptied,
+    /// FreeFirewall reported enforcement off (issue #190). The file is emptied,
     /// not deleted: pf.conf still names it, and a missing file would make that
     /// load fail. Caller holds `applyLock`.
     ///
@@ -216,7 +216,7 @@ final class PFManager: @unchecked Sendable {
             } catch {
                 PSLog.error(PSLog.pf, "could not empty \(public: anchorPath): \(error: error)")
                 onWarning?("PF could not empty \(anchorPath), so a later load of /etc/pf.conf could bring "
-                    + "back FreeSnitch's last rules: \(error.localizedDescription)")
+                    + "back FreeFirewall's last rules: \(error.localizedDescription)")
             }
         }
         let flushError: Error?
@@ -226,7 +226,7 @@ final class PFManager: @unchecked Sendable {
             emptyLoadError = error
         }
         if let flushError, let emptyLoadError {
-            let message: PSLogMessage = "FreeSnitch could not empty its pf anchor, so its last firewall rules may still be active. Flushing it failed: \(error: flushError). Loading an empty rule set failed: \(error: emptyLoadError)"
+            let message: PSLogMessage = "FreeFirewall could not empty its pf anchor, so its last firewall rules may still be active. Flushing it failed: \(error: flushError). Loading an empty rule set failed: \(error: emptyLoadError)"
             PSLog.error(PSLog.pf, message)
             return NSError(domain: "PFManager", code: 211, userInfo: [NSLocalizedDescriptionKey: message.unredacted])
         }
@@ -242,7 +242,7 @@ final class PFManager: @unchecked Sendable {
     }
 
     /// What the anchor file holds while enforcement is off: no rules at all.
-    static let emptyAnchor = "# FreeSnitch pf anchor - enforcement is off, so it holds no rules.\n"
+    static let emptyAnchor = "# FreeFirewall pf anchor - enforcement is off, so it holds no rules.\n"
 
     var isLoaded: Bool {
         stateLock.lock()
@@ -433,7 +433,7 @@ final class PFManager: @unchecked Sendable {
         onRejected: ((Rule, String) -> Void)? = nil
     ) -> String {
         var lines: [String] = []
-        lines.append("# FreeSnitch pf anchor - auto-generated. Do not edit.")
+        lines.append("# FreeFirewall pf anchor - auto-generated. Do not edit.")
         lines.append("# Hostname rules are intentionally not emitted to pf, nor are denies that name a hostname and an address.")
         lines.append("# The Network Extension filter evaluates them when active, avoiding pf's one-time DNS resolution.")
         lines.append("# If that filter is inactive, hostname rules are not enforced by this anchor.")
@@ -720,7 +720,7 @@ final class PFManager: @unchecked Sendable {
     /// Makes pf.conf attach the anchor to packet processing and load it from
     /// the anchor file at boot. Only active directives count: a comment such
     /// as `# anchor "puresnitch"`, or an attach without its load, used to be
-    /// taken as both, so FreeSnitch loaded its rules into an anchor no packet
+    /// taken as both, so FreeFirewall loaded its rules into an anchor no packet
     /// ever passed through (issue #206). Only the missing directives are
     /// added, at the end, and the user's own lines are left as they are.
     private func ensureMainPFConfReferencesAnchor() throws {

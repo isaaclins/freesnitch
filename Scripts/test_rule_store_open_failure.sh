@@ -55,14 +55,14 @@ struct Verify {
 
         // The support folder cannot exist: its parent is a plain file.
         FileManager.default.createFile(atPath: base + "/blocker", contents: Data("x".utf8))
-        let notDir = openFailure(base + "/blocker/FreeSnitch/freesnitch.sqlite") ?? ""
-        check(notDir.contains("Not a directory") && notDir.contains("/blocker/FreeSnitch"),
+        let notDir = openFailure(base + "/blocker/FreeFirewall/freesnitch.sqlite") ?? ""
+        check(notDir.contains("Not a directory") && notDir.contains("/blocker/FreeFirewall"),
               "a folder under a plain file names the system reason (\(notDir))")
 
         // The support folder cannot be created: its parent is read-only.
         try FileManager.default.createDirectory(atPath: base + "/locked", withIntermediateDirectories: true)
         chmod(base + "/locked", 0o500)
-        let denied = getuid() == 0 ? "skipped as root" : (openFailure(base + "/locked/FreeSnitch/freesnitch.sqlite") ?? "")
+        let denied = getuid() == 0 ? "skipped as root" : (openFailure(base + "/locked/FreeFirewall/freesnitch.sqlite") ?? "")
         check(getuid() == 0 || denied.contains("Permission denied"),
               "a folder under a read-only folder names the system reason (\(denied))")
         chmod(base + "/locked", 0o700)
@@ -112,20 +112,20 @@ struct Verify {
         // (main.swift, checked above): with private data on it names the reason
         // and path; without it, the error's domain and code but not the path.
         do {
-            _ = try RuleStore(path: base + "/blocker/FreeSnitch/freesnitch.sqlite", owner: geteuid())
+            _ = try RuleStore(path: base + "/blocker/FreeFirewall/freesnitch.sqlite", owner: geteuid())
             check(false, "the store under a plain file does not open")
         } catch {
             let logged: PSLogMessage = "service init failed: \(error: error)"
             let full = logged.unredacted
             let shared = logged.redacted
-            check(full.contains("Not a directory") && full.contains("/blocker/FreeSnitch"),
+            check(full.contains("Not a directory") && full.contains("/blocker/FreeFirewall"),
                   "the helper's startup log line names the reason and path (\(full))")
-            check(shared.contains("[RuleStore ") && !shared.contains("/blocker/FreeSnitch"),
+            check(shared.contains("[RuleStore ") && !shared.contains("/blocker/FreeFirewall"),
                   "without private data it keeps the error's domain and code, not the path (\(shared))")
         }
 
         // A healthy store still opens.
-        check(openFailure(base + "/good/FreeSnitch/freesnitch.sqlite") == nil, "a healthy store opens")
+        check(openFailure(base + "/good/FreeFirewall/freesnitch.sqlite") == nil, "a healthy store opens")
 
         if failures > 0 {
             print("rule store open failure: \(failures) check(s) failed")

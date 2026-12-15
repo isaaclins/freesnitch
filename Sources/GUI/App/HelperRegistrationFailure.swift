@@ -2,7 +2,7 @@ import Foundation
 
 /// What the failed-registration banner tells the user (#409).
 ///
-/// The banner used to end every registration error with "Move FreeSnitch into
+/// The banner used to end every registration error with "Move FreeFirewall into
 /// /Applications and try again", but registration is only attempted from
 /// Applications, so that advice was wrong every time it showed. The message is
 /// now built from what macOS actually said, and the move advice only appears
@@ -36,13 +36,13 @@ enum HelperRegistrationFailure {
             said = String(localized: "macOS said: \(text) (\(domain) \(String(code))).")
         }
         guard inApplications else {
-            return String(localized: "\(said) macOS only installs background helpers for apps in Applications. Move FreeSnitch into /Applications, open it from there and try again.")
+            return String(localized: "\(said) macOS only installs background helpers for apps in Applications. Move FreeFirewall into /Applications, open it from there and try again.")
         }
         return "\(said) \(advice(domain: domain, code: code, description: description))"
     }
 
-    private static let loginItems = String(localized: "FreeSnitch is switched off in the background items. Open System Settings under General > Login Items & Extensions, switch FreeSnitch on under \"Allow in the Background\", then retry.")
-    private static let reinstall = String(localized: "The helper's declaration inside this copy of FreeSnitch is missing or unreadable. Download the signed release again and replace this copy.")
+    private static let loginItems = String(localized: "FreeFirewall is switched off in the background items. Open System Settings under General > Login Items & Extensions, switch FreeFirewall on under \"Allow in the Background\", then retry.")
+    private static let reinstall = String(localized: "The helper's declaration inside this copy of FreeFirewall is missing or unreadable. Download the signed release again and replace this copy.")
     private static let generic = String(localized: "Retry. If it keeps failing, restart the Mac and try again.")
 
     private static func advice(domain: String, code: Int, description: String) -> String {
@@ -56,7 +56,7 @@ enum HelperRegistrationFailure {
         case 9, 11: // kSMErrorJobMustBeEnabled, kSMErrorLaunchDeniedByUser
             return loginItems
         case 3: // kSMErrorInvalidSignature
-            return String(localized: "This copy of FreeSnitch isn't signed the way macOS requires for a helper. Download the signed release again and replace this copy.")
+            return String(localized: "This copy of FreeFirewall isn't signed the way macOS requires for a helper. Download the signed release again and replace this copy.")
         case 8, 10: // kSMErrorJobPlistNotFound, kSMErrorInvalidPlist
             return reinstall
         case 4: // kSMErrorAuthorizationFailure

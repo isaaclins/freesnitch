@@ -1,4 +1,4 @@
-# FreeSnitch brand
+# FreeFirewall brand
 
 ## The mark
 
@@ -50,7 +50,7 @@ sketch informed the design; none of Apple's artwork is distributed here.
 
 ## Deliberately not inherited
 
-FreeSnitch began as a fork of PureSnitch by Moamen Basel, which used an orange
+FreeFirewall began as a fork of PureSnitch by Moamen Basel, which used an orange
 shield containing linked nodes. None of that identity is reused: not the shield,
 not the node motif, not the ember palette. The README credits the original
 author; the brand is separate from that credit.

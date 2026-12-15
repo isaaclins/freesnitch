@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-// FreeSnitch icon, drawn entirely from first principles.
+// FreeFirewall icon, drawn entirely from first principles.
 // Three concentric rings, each broken into three arcs, around a solid core.
 // The core is this Mac; the rings are its outbound connections; the gaps are
 // where a connection can be let through or refused. Every ring is offset from
