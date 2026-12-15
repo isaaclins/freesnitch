@@ -42,11 +42,16 @@ public struct PublicSuffixList: Sendable {
     /// `example.com` for `api.cdn.example.com`, `bbc.co.uk` for
     /// `news.bbc.co.uk`. Nil for a public suffix itself, a single label, an IP
     /// address, or a name that is not a valid host name.
+    ///
+    /// Names come back in the host's own form (lowercased): a Unicode host
+    /// gives Unicode levels, an `xn--` host gives `xn--` levels, so a level is
+    /// always a parent of the host as written and a rule for it matches the
+    /// names the flow reports.
     public func registrableDomain(of host: String) -> String? {
-        guard let labels = Self.labels(of: host) else { return nil }
+        guard let (labels, written) = Self.labels(of: host) else { return nil }
         let suffixCount = publicSuffixLabelCount(labels)
         guard labels.count > suffixCount else { return nil }
-        return labels.suffix(suffixCount + 1).joined(separator: ".")
+        return written.suffix(suffixCount + 1).joined(separator: ".")
     }
 
     /// The domains an answer for `host` can cover with their subdomains,
@@ -54,12 +59,12 @@ public struct PublicSuffixList: Sendable {
     /// or the host itself when it is its registrable domain. Empty when the
     /// host has no registrable domain.
     public func domainLevels(of host: String) -> [String] {
-        guard let labels = Self.labels(of: host),
+        guard let (labels, written) = Self.labels(of: host),
               let registrable = registrableDomain(of: host) else { return [] }
         let registrableCount = registrable.split(separator: ".").count
         guard labels.count > registrableCount else { return [registrable] }
         return (1...(labels.count - registrableCount)).map { dropped in
-            labels.dropFirst(dropped).joined(separator: ".")
+            written.dropFirst(dropped).joined(separator: ".")
         }
     }
 
@@ -84,14 +89,15 @@ public struct PublicSuffixList: Sendable {
         return 1
     }
 
-    /// The labels of a host name as DNS compares them, or nil for an address
-    /// or a name with an empty label.
-    private static func labels(of host: String) -> [String]? {
+    /// The labels of a host name as DNS compares them (`xn--` form) and as
+    /// written (lowercased), or nil for an address or a name with an empty
+    /// label.
+    private static func labels(of host: String) -> (ascii: [String], written: [String])? {
         let name = lowercasedHostName(host)
         guard !name.isEmpty, !isAddress(name) else { return nil }
         let labels = name.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard labels.allSatisfy({ !$0.isEmpty }) else { return nil }
-        return labels.map(asciiLabel)
+        return (labels.map(asciiLabel), labels)
     }
 
     private static func isAddress(_ text: String) -> Bool {

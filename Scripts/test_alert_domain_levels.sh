@@ -118,6 +118,19 @@ if let rule = connection().rememberedRule(scope: .domain("example.com"), allow: 
     check(false, "the registrable domain makes a rule")
 }
 
+// A host DNS reported in Unicode: the levels keep its form, so the level the
+// dialog offers makes a rule, and that rule covers the host as reported.
+let unicodeLevels = list.domainLevels(of: "shop.bücher.de")
+equal(unicodeLevels, ["bücher.de"], "a Unicode host's levels are written like the host")
+if let level = unicodeLevels.first,
+   let rule = connection(host: "shop.bücher.de").rememberedRule(scope: .domain(level), allow: true, profile: "default", expiresAt: nil) {
+    equal(rule.remoteHost, "*.bücher.de", "a Unicode level makes a rule in the host's form")
+    check(matcher.matches(rule: rule, connection: connection(host: "shop.bücher.de")), "the Unicode rule covers the host it was made for")
+} else {
+    check(false, "a Unicode host's offered level makes a rule")
+}
+equal(list.domainLevels(of: "shop.xn--bcher-kva.de"), ["xn--bcher-kva.de"], "an xn-- host's levels stay in xn-- form")
+
 check(connection().rememberedRule(scope: .domain("other.com"), allow: true, profile: "default", expiresAt: nil) == nil,
       "a level that is not a parent of the host makes no rule")
 check(connection().rememberedRule(scope: .domain("ple.com"), allow: true, profile: "default", expiresAt: nil) == nil,
