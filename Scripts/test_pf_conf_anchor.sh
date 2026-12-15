@@ -5,7 +5,7 @@
 #
 # The harness is compiled from the real helper and shared sources, never from a
 # copy. It checks that only active pf.conf directives count: a comment or a
-# half reference that names the anchor no longer stops FreeSnitch from adding
+# half reference that names the anchor no longer stops FreeFirewall from adding
 # the `anchor` and `load anchor` lines pf needs, and lines that are already
 # active are never added twice.
 #
@@ -173,7 +173,7 @@ struct Verify {
 
         // Already attached and loaded, however it is written: no edit.
         for (name, text) in [
-            ("the lines FreeSnitch writes", apple + attach + "\n" + load + "\n"),
+            ("the lines FreeFirewall writes", apple + attach + "\n" + load + "\n"),
             ("unquoted, with tabs and extra options", "anchor\tpuresnitch all\nload  anchor 'puresnitch' from \"/etc/pf.anchors/puresnitch\" # ok\n"),
             ("an escaped backslash inside a comment", "# a \\\\ b\n" + attach + "\n" + load + "\n"),
             ("a load continued over two lines", attach + "\nload anchor \"puresnitch\" \\\n  from \"/etc/pf.anchors/puresnitch\"\n"),

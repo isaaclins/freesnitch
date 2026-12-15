@@ -192,15 +192,15 @@ enum CLIOutput {
             } else {
                 let error = result.error ?? CLIError(result.exitCode,
                                                       message: "The command completed with \(result.exitCode.name).",
-                                                      remediation: "Run `freesnitch doctor` for the relevant recovery steps.")
+                                                      remediation: "Run `freefirewall doctor` for the relevant recovery steps.")
                 let envelope = CLIEnvelope<AnyEncodable>.failure(command: command, error: error, data: result.data)
                 writeEnvelope(envelope)
-                writeStderr("freesnitch: \(error.message)\n")
+                writeStderr("freefirewall: \(error.message)\n")
             }
         } else {
             writeStdout(Data((result.human + "\n").utf8))
             if result.exitCode != .success, let error = result.error {
-                writeStderr("freesnitch: \(error.message)\n")
+                writeStderr("freefirewall: \(error.message)\n")
             }
         }
     }
@@ -210,7 +210,7 @@ enum CLIOutput {
             let envelope = CLIEnvelope<EmptyPayload>.failure(command: command, error: error)
             writeEnvelope(envelope)
         }
-        var message = "freesnitch: \(error.message)"
+        var message = "freefirewall: \(error.message)"
         if let remediation = error.remediation {
             message += "\nWhat to do: \(remediation)"
         }
@@ -227,7 +227,7 @@ enum CLIOutput {
             return
         }
         writeStdout(encodingFailure(command: envelope.command))
-        writeStderr("freesnitch: \(encodingFailureMessage) The command may still have run; check with `freesnitch status`.\n")
+        writeStderr("freefirewall: \(encodingFailureMessage) The command may still have run; check with `freefirewall status`.\n")
         exit(Int32(CLIExitCode.internalFailure.rawValue))
     }
 

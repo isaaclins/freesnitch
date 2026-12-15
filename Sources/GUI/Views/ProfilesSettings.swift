@@ -98,8 +98,8 @@ struct ProfilesSettingsView: View {
             // The network's profile is not in force even though the user
             // chose it for this network, so this is said where they look (#269).
             noticeText(pending.profileName.isEmpty
-                       ? String(localized: "FreeSnitch could not switch to this network's profile: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works.")
-                       : String(localized: "FreeSnitch could not switch to \(Profile.quoted(pending.profileName)) on this network: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works."),
+                       ? String(localized: "FreeFirewall could not switch to this network's profile: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works.")
+                       : String(localized: "FreeFirewall could not switch to \(Profile.quoted(pending.profileName)) on this network: \(pending.problem). It keeps trying, and \(Profile.quoted(profileClient.activeProfileName)) stays active until it works."),
                        tint: .orange)
         }
         if let message = profileClient.errorMessage {
@@ -435,7 +435,7 @@ struct ProfilesSettingsView: View {
                 .controlSize(.small)
                 .disabled(!profileClient.isAvailable || profileClient.snapshot?.currentGatewayMAC == nil)
                 .help(profileClient.snapshot?.currentGatewayMAC == nil
-                      ? "FreeSnitch cannot see this network's gateway yet."
+                      ? "FreeFirewall cannot see this network's gateway yet."
                       : "Switch to \(Profile.quoted(profile.name)) automatically on this network.")
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -460,7 +460,7 @@ struct ProfilesSettingsView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
-            captionText("FreeSnitch recognises a network by the MAC address of its gateway. It never reads the Wi-Fi name and never asks for Location Services.",
+            captionText("FreeFirewall recognises a network by the MAC address of its gateway. It never reads the Wi-Fi name and never asks for Location Services.",
                         tint: .secondary)
         }
     }

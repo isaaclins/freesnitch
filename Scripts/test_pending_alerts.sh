@@ -308,7 +308,7 @@ struct PendingAlertHarness {
             equal(registry.pending(now: woke).map(\.id), [alert.id],
                   "a question on screen when the Mac went to sleep is still answerable after waking")
             check(registry.pending(now: woke).first?.secondsRemaining(now: woke) == Int(PendingAlertLimits.maxLifetime) - 20,
-                  "after waking, freesnitch alerts shows the time actually left, not the wall clock's 0s")
+                  "after waking, freefirewall alerts shows the time actually left, not the wall clock's 0s")
             equal(log.count, 0, "sleep does not use up the answer window")
 
             // After waking it keeps exactly the window it had left.
@@ -1053,7 +1053,7 @@ fi
 for code in alert_already_answered alert_expired alert_owner_disconnected alert_not_found alert_rule_not_stored; do
   require_text "$RUNNER" "\"$code\"" "alerts answer reports $code specifically"
 done
-require_text "$ROOT/docs/CLI.md" "freesnitch alerts answer" \
+require_text "$ROOT/docs/CLI.md" "freefirewall alerts answer" \
   "the CLI documentation describes answering an alert"
 
 if [[ "$failures" -gt 0 ]]; then

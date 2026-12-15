@@ -30,7 +30,7 @@ trap 'rm -rf "$TMP"' EXIT
 SDK="$(xcrun --show-sdk-path)"
 TARGET="arm64-apple-macos13.0"
 STAGE="$TMP/stage"
-APP="$STAGE/FreeSnitch.app"
+APP="$STAGE/FreeFirewall.app"
 SUPPORT="$TMP/support"
 
 mkdir -p "$APP/Contents/MacOS" "$SUPPORT"
@@ -302,7 +302,7 @@ struct BundleWatchdogHarness {
                         "a removed bundle in a quiet directory was not read as absent")
 
         // An install in flight: the new bundle staged beside the old name.
-        let staged = stage.appendingPathComponent("FreeSnitch.app.tmp-install")
+        let staged = stage.appendingPathComponent("FreeFirewall.app.tmp-install")
         try? fm.createDirectory(at: staged, withIntermediateDirectories: true)
         ageParent(of: appURL)
         if case .inconclusive = probe.observe(at: Date()) {} else {
@@ -344,7 +344,7 @@ struct BundleWatchdogHarness {
         // so this only proves something as a normal user.
         if getuid() != 0 {
             let sealed = tmp.appendingPathComponent("sealed")
-            let sealedApp = sealed.appendingPathComponent("FreeSnitch.app")
+            let sealedApp = sealed.appendingPathComponent("FreeFirewall.app")
             try? fm.createDirectory(at: sealed, withIntermediateDirectories: true)
             try? fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: sealed.path)
             if case .inconclusive = BundlePresenceProbe(bundleURL: sealedApp).observe(at: Date()) {} else {
@@ -357,9 +357,9 @@ struct BundleWatchdogHarness {
         // --- 6. a moved app is followed, a trashed one is not (#251) ---------
         restoreBundle(appURL)
         let utilities = stage.appendingPathComponent("Utilities")
-        let movedApp = utilities.appendingPathComponent("FreeSnitch.app")
+        let movedApp = utilities.appendingPathComponent("FreeFirewall.app")
         let trash = stage.appendingPathComponent(".Trash")
-        let trashedApp = trash.appendingPathComponent("FreeSnitch.app")
+        let trashedApp = trash.appendingPathComponent("FreeFirewall.app")
         try? fm.createDirectory(at: utilities, withIntermediateDirectories: true)
         try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
         // Started while the app is in its original place, as the helper is.
@@ -415,11 +415,11 @@ struct BundleWatchdogHarness {
         }
         failures.expect(deletingRecorder.invocations == 1,
                         "an app moved and then deleted produced \(deletingRecorder.invocations) stand-downs")
-        failures.expect(BundlePresenceProbe.isInTrash("/Users/someone/.Trash/FreeSnitch.app"),
+        failures.expect(BundlePresenceProbe.isInTrash("/Users/someone/.Trash/FreeFirewall.app"),
                         "the user's Trash was not recognised")
-        failures.expect(BundlePresenceProbe.isInTrash("/Volumes/Disk/.Trashes/501/FreeSnitch.app"),
+        failures.expect(BundlePresenceProbe.isInTrash("/Volumes/Disk/.Trashes/501/FreeFirewall.app"),
                         "a volume's Trash was not recognised")
-        failures.expect(!BundlePresenceProbe.isInTrash("/Applications/Utilities/FreeSnitch.app"),
+        failures.expect(!BundlePresenceProbe.isInTrash("/Applications/Utilities/FreeFirewall.app"),
                         "/Applications/Utilities was taken for the Trash")
         try? fm.removeItem(at: utilities)
         try? fm.removeItem(at: trash)
@@ -431,7 +431,7 @@ struct BundleWatchdogHarness {
         let updating = HelperBundleWatchdog(bundleURL: appURL)
         let parked = stage.appendingPathComponent("Parked")
         try? fm.createDirectory(at: parked, withIntermediateDirectories: true)
-        do { try fm.moveItem(at: appURL, to: parked.appendingPathComponent("FreeSnitch.app")) } catch {
+        do { try fm.moveItem(at: appURL, to: parked.appendingPathComponent("FreeFirewall.app")) } catch {
             die("could not park the test bundle: \(error)")
         }
         restoreBundle(appURL)

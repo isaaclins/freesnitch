@@ -330,7 +330,7 @@ struct IPBlocklistHarness {
         checks.expect(policy.verdict(remoteIP: "2606:4700::1", remotePort: 443, isOwnTraffic: false) == .blocked,
                       "an enforced IPv6 feed entry must block")
         checks.expect(policy.verdict(remoteIP: "203.0.113.9", remotePort: 443, isOwnTraffic: true) == .exemptOwnTraffic,
-                      "FreeSnitch's own traffic must never be blocked by a feed")
+                      "FreeFirewall's own traffic must never be blocked by a feed")
         checks.expect(policy.verdict(remoteIP: "127.0.0.1", remotePort: 443, isOwnTraffic: false) == .exemptLoopback,
                       "loopback must never be blocked by a feed")
         checks.expect(policy.verdict(remoteIP: "::1", remotePort: 443, isOwnTraffic: false) == .exemptLoopback,
@@ -1083,7 +1083,7 @@ struct IPBlocklistHarness {
                       "with every feed off nothing may be left in the pf table")
 
         // 7c. Feeds are downloaded again after start (#491): "Refresh Lists"
-        // and `freesnitch blocklists refresh` reach the address feeds, and a
+        // and `freefirewall blocklists refresh` reach the address feeds, and a
         // schedule does so by itself, a day after a clean download and an
         // hour after a failed one. A failure on any of them still fails open.
         final class DownloadCounter: @unchecked Sendable {
@@ -1357,7 +1357,7 @@ struct IPBlocklistHarness {
         sqlite3_close(cleanupLocker)
 
         // Feed settings that cannot be saved are reported, not dropped
-        // silently (#628): Refresh Lists and `freesnitch blocklists refresh`
+        // silently (#628): Refresh Lists and `freefirewall blocklists refresh`
         // (both refreshAll) say so, the feed schedule retries after an hour
         // like a failed download, and what is enforced is still the new
         // download. Domain lists are off here so only the feeds can fail.
@@ -1407,7 +1407,7 @@ struct IPBlocklistHarness {
 
         // A feed that could not be downloaded is named in the refresh's
         // answer (#497), not only on the feed: Refresh Lists and
-        // `freesnitch blocklists refresh` both show this message. One feed
+        // `freefirewall blocklists refresh` both show this message. One feed
         // downloaded before and keeps blocking its copy; the other never
         // downloaded and blocks nothing, and the message tells them apart.
         let neverID = IPBlocklistCatalog.defaults[1].id.uuidString

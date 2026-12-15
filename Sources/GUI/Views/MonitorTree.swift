@@ -230,14 +230,14 @@ struct MonitorTreeBuild: Sendable {
 /// Safari, Mail and every app with an Apple web view (#159).
 ///
 /// Shared by all of them, so it is never named after one: which app a page
-/// is for is not something FreeSnitch can see from that process. The alert,
+/// is for is not something FreeFirewall can see from that process. The alert,
 /// the Rules table and the Monitor say so in the same words.
 enum WebContentProcess {
     static let title = String(localized: "Web content (Safari and other apps)")
     /// The same name inside a sentence, where the title's capital is wrong.
     static let inlineName = String(localized: "web content from Safari and other apps",
                                    comment: "Names Apple's shared web process inside a sentence, as in: Creates a rule for <this> reaching example.com")
-    static let explanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process, so FreeSnitch cannot tell which app this is for. A rule for it applies to web pages in all of them.")
+    static let explanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process, so FreeFirewall cannot tell which app this is for. A rule for it applies to web pages in all of them.")
 
     /// Where macOS keeps WebKit: the system frameworks, the cryptex Safari
     /// and the OS are updated through, and the staged copy older macOS

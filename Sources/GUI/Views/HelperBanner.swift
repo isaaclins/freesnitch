@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The one piece of UI that keeps FreeSnitch honest: when the privileged helper
+/// The one piece of UI that keeps FreeFirewall honest: when the privileged helper
 /// isn't approved or isn't reachable, every panel in the app reads zero. Before
 /// this banner existed that state was indistinguishable from "the app is
 /// broken", which is exactly what users reported.
@@ -100,14 +100,14 @@ private struct BannerInfo {
     let action: BannerAction?
 
     /// launchd runs the helper from the copy that registered it. After
-    /// FreeSnitch is moved or copied to /Applications, that can be an older
+    /// FreeFirewall is moved or copied to /Applications, that can be an older
     /// copy the user no longer opens (#418). Nothing here changes the
     /// registration: unregistering an enabled helper can remove it (#24).
     init?(helperOtherCopy: String?, thisCopy: String) {
         guard let other = helperOtherCopy else { return nil }
         icon = "square.on.square"
         tint = Color.orange
-        title = String(localized: "The helper runs from another copy of FreeSnitch")
+        title = String(localized: "The helper runs from another copy of FreeFirewall")
         detail = HelperOtherCopyMessage.detail(other: other, this: thisCopy)
         action = BannerAction(title: String(localized: "Show in Finder")) { _, _ in
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: other)])
@@ -133,7 +133,7 @@ private struct BannerInfo {
             title = String(localized: "The running helper is not the installed build")
             switch repairState {
             case .inProgress:
-                detail = String(localized: "The helper process is running v\(helperVersion), but the installed app is v\(appVersion). Waiting for you to authorize the restart. FreeSnitch only restarts the existing service; it never unregisters it.")
+                detail = String(localized: "The helper process is running v\(helperVersion), but the installed app is v\(appVersion). Waiting for you to authorize the restart. FreeFirewall only restarts the existing service; it never unregisters it.")
             case .manualRequired(let reason):
                 detail = String(localized: "The helper process is running v\(helperVersion), but the installed app is v\(appVersion). Helper-side fixes are not active. \(reason) The current pf anchor is left in place.")
             case .idle:
@@ -151,7 +151,7 @@ private struct BannerInfo {
             tint = Color.orange
             title = String(localized: "The helper needs repairing")
             if repairInProgress {
-                detail = String(localized: "It is approved but not responding. FreeSnitch is restarting it. If macOS asks, authorize the restart. The enabled service is never unregistered and your approval stays intact.")
+                detail = String(localized: "It is approved but not responding. FreeFirewall is restarting it. If macOS asks, authorize the restart. The enabled service is never unregistered and your approval stays intact.")
             } else {
                 detail = String(localized: "It is approved but not responding. Repair Helper restarts it for you, and macOS will ask you to authorize that. It is non-destructive: the enabled service is never unregistered and your approval stays intact.")
             }
@@ -159,25 +159,25 @@ private struct BannerInfo {
         case .enabled:
             icon = "hourglass"
             tint = Color.orange
-            title = String(localized: "Connecting to the FreeSnitch helper…")
+            title = String(localized: "Connecting to the FreeFirewall helper…")
             detail = String(localized: "The helper is approved but hasn't answered yet. This usually clears within a few seconds.")
             action = nil
         case .requiresApproval:
             icon = "exclamationmark.triangle.fill"
             tint = Color.orange
-            title = String(localized: "FreeSnitch needs your approval to monitor traffic")
-            detail = String(localized: "Open System Settings under General > Login Items & Extensions and switch FreeSnitch on under \"Allow in the Background\". Until then no connections, rules or traffic can be shown.")
+            title = String(localized: "FreeFirewall needs your approval to monitor traffic")
+            detail = String(localized: "Open System Settings under General > Login Items & Extensions and switch FreeFirewall on under \"Allow in the Background\". Until then no connections, rules or traffic can be shown.")
             action = BannerAction(title: String(localized: "Open Login Items")) { state, _ in state.helper.openLoginItemsSettings() }
         case .notRegistered:
             icon = "bolt.horizontal.circle.fill"
             tint = Color.orange
-            title = String(localized: "The FreeSnitch helper isn't registered yet")
+            title = String(localized: "The FreeFirewall helper isn't registered yet")
             detail = String(localized: "The helper runs the traffic monitor and the firewall rules. Register it from this signed app, then approve it in System Settings if macOS asks.")
             action = BannerAction(title: String(localized: "Register Helper")) { state, _ in state.helper.registerDaemon() }
         case .unknown:
             icon = "questionmark.circle.fill"
             tint = Color.orange
-            title = String(localized: "The FreeSnitch helper state is unknown")
+            title = String(localized: "The FreeFirewall helper state is unknown")
             detail = String(localized: "Refresh the helper state or run the CLI diagnostics. No registration change was attempted.")
             action = BannerAction(title: String(localized: "Check Again")) { state, _ in state.helper.refreshInstallState(); state.helper.ping() }
         case .wrongLocation where InstallLocation.stuckInstalledCopy != nil:
@@ -197,11 +197,11 @@ private struct BannerInfo {
             tint = Color.red
             let fromHome = InstallLocation.isInUserApplications(InstallLocation.runningOriginal)
             if fromHome {
-                title = String(localized: "Copy FreeSnitch to the main Applications folder")
-                detail = String(localized: "\(InstallLocation.userApplicationsReason) FreeSnitch can copy itself there and reopen.")
+                title = String(localized: "Copy FreeFirewall to the main Applications folder")
+                detail = String(localized: "\(InstallLocation.userApplicationsReason) FreeFirewall can copy itself there and reopen.")
             } else {
-                title = String(localized: "Move FreeSnitch to your Applications folder")
-                detail = String(localized: "macOS refuses to install background helpers for apps launched from a disk image or the Downloads folder. FreeSnitch can move itself into Applications and reopen from there.")
+                title = String(localized: "Move FreeFirewall to your Applications folder")
+                detail = String(localized: "macOS refuses to install background helpers for apps launched from a disk image or the Downloads folder. FreeFirewall can move itself into Applications and reopen from there.")
             }
             action = BannerAction(title: fromHome ? String(localized: "Copy to Applications") : String(localized: "Move to Applications")) { _, _ in
                 InstallLocation.moveToApplications()
@@ -209,12 +209,12 @@ private struct BannerInfo {
         case .notFound:
             icon = "exclamationmark.triangle.fill"
             tint = Color.orange
-            title = String(localized: "macOS cannot find the FreeSnitch helper registration")
+            title = String(localized: "macOS cannot find the FreeFirewall helper registration")
             if HelperClient.hasBundledHelper {
-                detail = String(localized: "This signed app still contains the helper declaration and executable, but SMAppService lost or cannot find its registration record. Background App Activity may still show FreeSnitch as on while launchd has no service. Register it again; toggling that switch alone is not sufficient.")
+                detail = String(localized: "This signed app still contains the helper declaration and executable, but SMAppService lost or cannot find its registration record. Background App Activity may still show FreeFirewall as on while launchd has no service. Register it again; toggling that switch alone is not sufficient.")
                 action = BannerAction(title: String(localized: "Register Helper")) { state, _ in state.helper.registerDaemon() }
             } else {
-                detail = String(localized: "This app copy does not contain both the helper declaration and executable, so registration cannot be attempted. Install the signed FreeSnitch release again.")
+                detail = String(localized: "This app copy does not contain both the helper declaration and executable, so registration cannot be attempted. Install the signed FreeFirewall release again.")
                 action = nil
             }
         case .failed(let message):
@@ -250,7 +250,7 @@ private struct BannerInfo {
                       liveRulesReady ? String(localized: "The filter is using them now.") : nil,
                       // The reason carries its own advice: removing rules
                       // only helps when the count or size is the cause (#341).
-                      String(localized: "After the Mac or the filter restarts, the per-process filter lets every connection through until FreeSnitch is open and sends them again.", comment: "\"them\" is the current firewall rules"),
+                      String(localized: "After the Mac or the filter restarts, the per-process filter lets every connection through until FreeFirewall is open and sends them again.", comment: "\"them\" is the current firewall rules"),
                       recoveryMessage]
                 .compactMap { $0?.isEmpty == false ? $0 : nil }
                 .joined(separator: " ")
@@ -262,12 +262,12 @@ private struct BannerInfo {
             return
         }
         title = persistenceDegraded
-            ? String(localized: "FreeSnitch could not save the current rules")
+            ? String(localized: "FreeFirewall could not save the current rules")
             : String(localized: "The network filter needs attention")
         let base = persistenceDegraded
             ? (liveRulesReady
-                ? String(localized: "The filter is using them now, but after a restart it may not have them until FreeSnitch sends them again.")
-                : String(localized: "After a restart the filter may use older saved rules until FreeSnitch sends them again."))
+                ? String(localized: "The filter is using them now, but after a restart it may not have them until FreeFirewall sends them again.")
+                : String(localized: "After a restart the filter may use older saved rules until FreeFirewall sends them again."))
             : ""
         detail = [base, recoveryMessage]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
@@ -314,14 +314,14 @@ private struct BannerInfo {
         case .activating:
             icon = "hourglass"
             tint = Color.orange
-            title = String(localized: "Starting the FreeSnitch firewall")
+            title = String(localized: "Starting the FreeFirewall firewall")
             detail = String(localized: "The network extension is starting. Filtering is not active until the extension is approved and receives the current rule snapshot.")
             action = nil
         case .needsApproval:
             icon = "exclamationmark.triangle.fill"
             tint = Color.orange
-            title = String(localized: "FreeSnitch needs approval to filter traffic")
-            detail = String(localized: "The network extension is staged but not approved. Until you approve it under General > Login Items & Extensions > Network Extensions, FreeSnitch can monitor traffic but cannot filter connections or show alerts.")
+            title = String(localized: "FreeFirewall needs approval to filter traffic")
+            detail = String(localized: "The network extension is staged but not approved. Until you approve it under General > Login Items & Extensions > Network Extensions, FreeFirewall can monitor traffic but cannot filter connections or show alerts.")
             action = BannerAction(title: String(localized: "Open Network Extensions")) { _, manager in
                 manager.openNetworkExtensionsSettings()
             }
@@ -329,12 +329,12 @@ private struct BannerInfo {
             icon = "xmark.octagon.fill"
             tint = Color.red
             title = String(localized: "Network filtering is unavailable in this build")
-            detail = String(localized: "This copy of FreeSnitch does not include a supported Network Extension. Traffic monitoring can continue, but the firewall is not filtering connections.")
+            detail = String(localized: "This copy of FreeFirewall does not include a supported Network Extension. Traffic monitoring can continue, but the firewall is not filtering connections.")
             action = nil
         case .failed(let message):
             icon = "xmark.octagon.fill"
             tint = Color.red
-            title = String(localized: "FreeSnitch is not filtering traffic")
+            title = String(localized: "FreeFirewall is not filtering traffic")
             detail = String(localized: "The network extension failed: \(message)")
             action = nil
         case .active:
@@ -344,15 +344,15 @@ private struct BannerInfo {
             case .unavailable:
                 icon = "exclamationmark.shield.fill"
                 tint = Color.orange
-                title = String(localized: "FreeSnitch is not filtering traffic")
-                detail = String(localized: "The network extension is active, but it has not received a rule snapshot. FreeSnitch is monitoring traffic only until the rules are delivered.")
+                title = String(localized: "FreeFirewall is not filtering traffic")
+                detail = String(localized: "The network extension is active, but it has not received a rule snapshot. FreeFirewall is monitoring traffic only until the rules are delivered.")
                 action = nil
             case .invalid:
                 icon = "xmark.octagon.fill"
                 tint = Color.red
-                title = String(localized: "FreeSnitch could not deliver its rules")
+                title = String(localized: "FreeFirewall could not deliver its rules")
                 let reason = snapshotStatus.message ?? String(localized: "the rule snapshot was rejected")
-                detail = String(localized: "The network extension is active, but its rule snapshot is invalid: \(reason). FreeSnitch is not filtering traffic.")
+                detail = String(localized: "The network extension is active, but its rule snapshot is invalid: \(reason). FreeFirewall is not filtering traffic.")
                 action = nil
             }
         }

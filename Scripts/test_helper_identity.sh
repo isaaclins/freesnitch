@@ -15,7 +15,7 @@
 # Before the fix the helper reported the disk value at call time, so the stale
 # process answered "0.2.0 (20)" and nothing surfaced the staleness.
 #
-# It also replays #418: FreeSnitch is copied to another Applications folder
+# It also replays #418: FreeFirewall is copied to another Applications folder
 # while the helper keeps running from the first copy. The helper must keep
 # reporting the copy it started from, and the comparison the app and doctor
 # use must name that copy as the other one.
@@ -27,7 +27,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 SDK="$(xcrun --show-sdk-path)"
 TARGET="arm64-apple-macos13.0"
-APP="$TMP/FreeSnitch.app"
+APP="$TMP/FreeFirewall.app"
 
 write_info_plist() {
   local build="$1"
@@ -173,7 +173,7 @@ struct HelperIdentityHarness {
             failures.expect(false, "a legacy status payload no longer decodes: \(error.localizedDescription)")
         }
 
-        // #418: the user copies FreeSnitch to another folder (the move to
+        // #418: the user copies FreeFirewall to another folder (the move to
         // /Applications) while this helper keeps running from the first copy.
         let helperCopy = AppBundleIdentity.containingAppURL?.path
         let movedCopy = ProcessInfo.processInfo.environment["FREESNITCH_MOVED_COPY"] ?? ""
@@ -255,7 +255,7 @@ cp "$TMP/run" "$APP/Contents/MacOS/FreeSnitchHelper"
 mkdir -p "$TMP/Applications"
 ln -s "$APP" "$TMP/link.app"
 printf 'helper identity harness: running from %s\n' "$APP/Contents/MacOS/FreeSnitchHelper"
-FREESNITCH_MOVED_COPY="$TMP/Applications/FreeSnitch.app" FREESNITCH_LINK_TO_COPY="$TMP/link.app" \
+FREESNITCH_MOVED_COPY="$TMP/Applications/FreeFirewall.app" FREESNITCH_LINK_TO_COPY="$TMP/link.app" \
   "$APP/Contents/MacOS/FreeSnitchHelper"
 
 # The restart path must stay a kickstart. #24 showed that unregistering an

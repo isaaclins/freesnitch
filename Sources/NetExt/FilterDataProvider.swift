@@ -1,6 +1,6 @@
 //
 //  FilterDataProvider.swift
-//  FreeSnitch Network System Extension
+//  FreeFirewall Network System Extension
 //
 //  A NEFilterDataProvider content filter (the same mechanism Little Snitch
 //  uses). Every new socket flow is evaluated against the rule set restored from
@@ -350,7 +350,7 @@ final class FilterDataProvider: NEFilterDataProvider {
         let observe: (FlowDecision) -> Void = { [weak self] decision in
             self?.recordObservation(conn, observedAt: observedAt, version: identity.metadata?.version, decision: decision)
         }
-        // FreeSnitch must never hold up its own traffic. The helper shells out
+        // FreeFirewall must never hold up its own traffic. The helper shells out
         // to nettop and lsof to observe connections, and pausing those to ask
         // the user deadlocks the app that is supposed to answer the question.
         if isOwnTraffic(conn) || isLoopback(conn.remoteIP) { observe(.unfiltered); return .allow() }

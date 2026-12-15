@@ -177,7 +177,7 @@ final class ProfileClient: ObservableObject {
     var unavailableReason: String {
         transport == nil
             ? String(localized: "Profiles live in the privileged helper. Approve the helper first, then reopen this window.")
-            : String(localized: "FreeSnitch cannot reach the privileged helper, so profiles cannot be changed right now.")
+            : String(localized: "FreeFirewall cannot reach the privileged helper, so profiles cannot be changed right now.")
     }
 
     var profiles: [Profile] { snapshot?.profiles ?? [] }

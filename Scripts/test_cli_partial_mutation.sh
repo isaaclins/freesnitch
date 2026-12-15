@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays #258 (and #607, the helper dropping on the first ID): `freesnitch rules disable A B` where the helper changes A and
+# Replays #258 (and #607, the helper dropping on the first ID): `freefirewall rules disable A B` where the helper changes A and
 # then stops answering before B. The command must still say that A changed,
 # list B (and anything after it) as failed with a reason, and exit nonzero.
 # Built from the real CLI and shared sources with a scripted helper in place
@@ -20,7 +20,7 @@ struct Check {
         func expect(_ ok: Bool, _ message: String) { if !ok { failures.append(message) } }
         let a = UUID(), b = UUID(), c = UUID()
         let gone = CLIError(.helperUnreachable, message: "The helper connection was interrupted.",
-                            remediation: "Run `freesnitch doctor`.")
+                            remediation: "Run `freefirewall doctor`.")
         let ready: (state: String, message: String?, generation: UInt64?) = ("not-checked", "not sent", nil)
 
         // A changes, then the helper disconnects on B (the issue's steps), with C still to go.
@@ -85,8 +85,8 @@ struct Check {
             expect(error.message.hasPrefix(gone.message), "the message must still carry the helper error: \(error.message)")
             expect(error.message.contains("Result unknown for rule \(a.uuidString)"), "the message must name A as possibly changed: \(error.message)")
             expect(error.message.contains("1 rule after it was not attempted"), "the message must say B was not tried: \(error.message)")
-            expect(error.remediation?.contains("freesnitch rules show \(a.uuidString)") == true, "the remediation must give the rules show hint for A")
-            expect(error.remediation?.contains("freesnitch doctor") == true, "the helper's own remediation must be kept")
+            expect(error.remediation?.contains("freefirewall rules show \(a.uuidString)") == true, "the remediation must give the rules show hint for A")
+            expect(error.remediation?.contains("freefirewall doctor") == true, "the helper's own remediation must be kept")
             let envelope = CLIEnvelope<AnyEncodable>.failure(command: "rules rm", error: error, data: nil)
             let json = ((try? CLIJSON.encode(envelope)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
             let payload = json["error"] as? [String: Any]
@@ -107,7 +107,7 @@ struct Check {
                    "a first-ID mismatch must keep exit 67 and the observed helper version")
             expect(error.message.contains("Result unknown for rule \(a.uuidString)") && !error.message.contains("not attempted"),
                    "a single in-flight ID must be named without a not-attempted note: \(error.message)")
-            expect(error.remediation?.hasPrefix("Run `freesnitch rules show \(a.uuidString)`") == true, "the hint must lead the remediation")
+            expect(error.remediation?.hasPrefix("Run `freefirewall rules show \(a.uuidString)`") == true, "the hint must lead the remediation")
         } catch {
             failures.append("unexpected error \(error)")
         }

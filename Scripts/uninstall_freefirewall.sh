@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Remove the current FreeSnitch installation without touching legacy PureSnitch data.
+# Remove the current FreeFirewall installation without touching legacy PureSnitch data.
 #
 # This script finishes an uninstall; it cannot start one. Under System
 # Integrity Protection, which is the default, `systemextensionsctl uninstall`
 # refuses to run even as root, so the app itself is the only component macOS
-# lets deactivate the system extension. Do that first in FreeSnitch under
+# lets deactivate the system extension. Do that first in FreeFirewall under
 # Settings > Uninstall, then run this.
 #
 # Everything here is a deliberate, user-initiated teardown. Nothing in this
@@ -26,7 +26,11 @@ readonly TEAM_ID="BHAF4L4726"
 readonly APP_BUNDLE_ID="io.isaaclins.freesnitch"
 readonly NETEXT_BUNDLE_ID="io.isaaclins.freesnitch.netext"
 readonly HELPER_LABEL="io.isaaclins.freesnitch.helper"
-readonly APP="${TEST_ROOT}/Applications/FreeSnitch.app"
+readonly APP="${TEST_ROOT}/Applications/FreeFirewall.app"
+# The app's name before the rename (#812). FreeFirewall renames itself after
+# an update from FreeSnitch; this is still there when that rename could not
+# happen, and the helper then runs from it.
+readonly LEGACY_APP="${TEST_ROOT}/Applications/FreeSnitch.app"
 readonly SUPPORT="${TEST_ROOT}/Library/Application Support/FreeSnitch"
 readonly INSIGHTS="${SUPPORT}/Insights"
 readonly DATABASE="${SUPPORT}/freesnitch.sqlite"
@@ -37,12 +41,16 @@ readonly DATABASE_WAL="${DATABASE}-wal"
 readonly DATABASE_SHM="${DATABASE}-shm"
 readonly DATABASE_JOURNAL="${DATABASE}-journal"
 readonly HELPER_PLIST="${APP}/Contents/Library/LaunchDaemons/${HELPER_LABEL}.plist"
+readonly LEGACY_HELPER_PLIST="${LEGACY_APP}/Contents/Library/LaunchDaemons/${HELPER_LABEL}.plist"
 readonly PF_ANCHOR="${TEST_ROOT}/etc/pf.anchors/puresnitch"
-# The `freesnitch` command link Settings > Command Line installs (#423), and
+# The `freefirewall` command link Settings > Command Line installs (#423), and
 # the one target it may point at.
-readonly COMMAND_LINK="${TEST_ROOT}/usr/local/bin/freesnitch"
-readonly COMMAND_TARGET="/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
-# What the Mac's DNS settings were before "Use FreeSnitch for this Mac's DNS"
+readonly COMMAND_LINK="${TEST_ROOT}/usr/local/bin/freefirewall"
+readonly COMMAND_TARGET="/Applications/FreeFirewall.app/Contents/Helpers/freefirewall"
+# The link Install Command made before the rename, and its target.
+readonly LEGACY_COMMAND_LINK="${TEST_ROOT}/usr/local/bin/freesnitch"
+readonly LEGACY_COMMAND_TARGET="/Applications/FreeSnitch.app/Contents/Helpers/freesnitch"
+# What the Mac's DNS settings were before "Use FreeFirewall for this Mac's DNS"
 # pointed them at the proxy (#160). The helper puts them back itself when it is
 # stopped; this file is only still here when it could not.
 readonly SYSTEM_DNS_BACKUP="${SUPPORT}/system-dns-backup.json"
@@ -52,14 +60,14 @@ remove_database=0
 
 usage() {
   cat <<'EOF'
-Usage: Scripts/uninstall_freesnitch.sh [--yes] [--remove-database]
+Usage: Scripts/uninstall_freefirewall.sh [--yes] [--remove-database]
 
-Finishes a FreeSnitch uninstall: flushes the reused puresnitch PF anchor,
-removes the FreeSnitch app and the root Insights data, and leaves the legacy
+Finishes a FreeFirewall uninstall: flushes the reused puresnitch PF anchor,
+removes the FreeFirewall app and the root Insights data, and leaves the legacy
 PureSnitch user data untouched. It needs root: run it with sudo, or it asks
 for your password once before it starts.
 
-Deactivate the system extension FIRST, in FreeSnitch under Settings >
+Deactivate the system extension FIRST, in FreeFirewall under Settings >
 Uninstall. `systemextensionsctl uninstall` cannot do it while System Integrity
 Protection is enabled, which is the default, so this script refuses to remove
 the app while macOS still holds a record for the extension. Deactivation
@@ -69,7 +77,7 @@ usually completes only after a restart.
   --remove-database    Also delete freesnitch.sqlite (and its -wal, -shm and
                        -journal files), which holds your rules,
                        profiles and blocklists and the record of every
-                       connection FreeSnitch has seen. It can exceed 300 MB. Without
+                       connection FreeFirewall has seen. It can exceed 300 MB. Without
                        this flag the database is kept and a later reinstall
                        picks it up again.
 
@@ -151,9 +159,9 @@ parse_arguments() {
 confirm() {
   (( assume_yes == 0 )) || return 0
   if (( remove_database == 1 )); then
-    printf 'This removes the FreeSnitch app, the root Insights data, AND %s with all your rules. Continue? [y/N] ' "$DATABASE"
+    printf 'This removes the FreeFirewall app, the root Insights data, AND %s with all your rules. Continue? [y/N] ' "$DATABASE"
   else
-    printf 'This removes the FreeSnitch app and root Insights data. %s is kept. Continue? [y/N] ' "$DATABASE"
+    printf 'This removes the FreeFirewall app and root Insights data. %s is kept. Continue? [y/N] ' "$DATABASE"
   fi
   read -r answer
   [[ "$answer" == "y" || "$answer" == "Y" ]] || { log 'Uninstall cancelled.'; exit 0; }
@@ -172,7 +180,7 @@ run_privileged() { "$@"; }
 require_root() {
   (( CURRENT_UID == 0 )) && return 0
   [[ -n "$SUDO" ]] || return 0
-  log "FreeSnitch's data folder can only be read by root, so this runs itself again as root through sudo."
+  log "FreeFirewall's data folder can only be read by root, so this runs itself again as root through sudo."
   exec "$SUDO" -- /bin/bash "$SCRIPT_PATH" "$@"
 }
 
@@ -180,7 +188,7 @@ assert_exact_path() {
   local path="$1"
   [[ -n "$path" && "$path" == /* ]] || die "refusing a non-absolute path: $path"
   case "$path" in
-    "$APP"|"$SUPPORT"|"$INSIGHTS"|"$DATABASE"|"$DATABASE_WAL"|"$DATABASE_SHM"|"$DATABASE_JOURNAL"|"$HELPER_PLIST"|"$PF_ANCHOR"|"$COMMAND_LINK"|"$SYSTEM_DNS_BACKUP") ;;
+    "$APP"|"$LEGACY_APP"|"$LEGACY_COMMAND_LINK"|"$SUPPORT"|"$INSIGHTS"|"$DATABASE"|"$DATABASE_WAL"|"$DATABASE_SHM"|"$DATABASE_JOURNAL"|"$HELPER_PLIST"|"$LEGACY_HELPER_PLIST"|"$PF_ANCHOR"|"$COMMAND_LINK"|"$SYSTEM_DNS_BACKUP") ;;
     *) die "refusing an unexpected uninstall path: $path" ;;
   esac
 }
@@ -190,15 +198,19 @@ assert_exact_path() {
 # path is compared with the test root stripped, so with no test root these are
 # the same literal assertions as before.
 assert_fixed_paths() {
-  [[ "${APP#"$TEST_ROOT"}" == "/Applications/FreeSnitch.app" ]] || die "FreeSnitch app guard changed"
-  [[ "${SUPPORT#"$TEST_ROOT"}" == "/Library/Application Support/FreeSnitch" ]] || die "FreeSnitch support guard changed"
+  [[ "${APP#"$TEST_ROOT"}" == "/Applications/FreeFirewall.app" ]] || die "FreeFirewall app guard changed"
+  [[ "${LEGACY_APP#"$TEST_ROOT"}" == "/Applications/FreeSnitch.app" ]] || die "FreeSnitch app guard changed"
+  [[ "${SUPPORT#"$TEST_ROOT"}" == "/Library/Application Support/FreeSnitch" ]] || die "FreeFirewall support guard changed"
   [[ "${INSIGHTS#"$TEST_ROOT"}" == "/Library/Application Support/FreeSnitch/Insights" ]] || die "Insights guard changed"
   [[ "${DATABASE#"$TEST_ROOT"}" == "/Library/Application Support/FreeSnitch/freesnitch.sqlite" ]] || die "policy database guard changed"
-  [[ "${HELPER_PLIST#"$TEST_ROOT"}" == "/Applications/FreeSnitch.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist" ]] || die "helper plist guard changed"
+  [[ "${HELPER_PLIST#"$TEST_ROOT"}" == "/Applications/FreeFirewall.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist" ]] || die "helper plist guard changed"
+  [[ "${LEGACY_HELPER_PLIST#"$TEST_ROOT"}" == "/Applications/FreeSnitch.app/Contents/Library/LaunchDaemons/io.isaaclins.freesnitch.helper.plist" ]] || die "old helper plist guard changed"
   [[ "${PF_ANCHOR#"$TEST_ROOT"}" == "/etc/pf.anchors/puresnitch" ]] || die "PF anchor guard changed"
-  [[ "${COMMAND_LINK#"$TEST_ROOT"}" == "/usr/local/bin/freesnitch" ]] || die "command link guard changed"
+  [[ "${COMMAND_LINK#"$TEST_ROOT"}" == "/usr/local/bin/freefirewall" ]] || die "command link guard changed"
   [[ "${SYSTEM_DNS_BACKUP#"$TEST_ROOT"}" == "/Library/Application Support/FreeSnitch/system-dns-backup.json" ]] || die "DNS backup guard changed"
-  [[ "$COMMAND_TARGET" == "/Applications/FreeSnitch.app/Contents/Helpers/freesnitch" ]] || die "command target guard changed"
+  [[ "$COMMAND_TARGET" == "/Applications/FreeFirewall.app/Contents/Helpers/freefirewall" ]] || die "command target guard changed"
+  [[ "${LEGACY_COMMAND_LINK#"$TEST_ROOT"}" == "/usr/local/bin/freesnitch" ]] || die "old command link guard changed"
+  [[ "$LEGACY_COMMAND_TARGET" == "/Applications/FreeSnitch.app/Contents/Helpers/freesnitch" ]] || die "old command target guard changed"
   [[ "$APP_BUNDLE_ID" == "io.isaaclins.freesnitch" && "$NETEXT_BUNDLE_ID" == "io.isaaclins.freesnitch.netext" ]] || die "bundle identifier guard changed"
   [[ "$HELPER_LABEL" == "io.isaaclins.freesnitch.helper" ]] || die "helper label guard changed"
   [[ "$TEAM_ID" == "BHAF4L4726" ]] || die "team identifier guard changed"
@@ -207,7 +219,7 @@ assert_fixed_paths() {
 safe_remove_directory() {
   local path="$1"
   assert_exact_path "$path"
-  [[ "$path" == "$INSIGHTS" || "$path" == "$APP" ]] || die "refusing to remove a non-removable path: $path"
+  [[ "$path" == "$INSIGHTS" || "$path" == "$APP" || "$path" == "$LEGACY_APP" ]] || die "refusing to remove a non-removable path: $path"
   [[ -L "$path" ]] && die "refusing to remove a symlink: $path"
   if [[ -e "$path" ]]; then
     run_privileged rm -rf -- "$path"
@@ -241,16 +253,16 @@ safe_remove_database() {
   done
 }
 
-# Only a symlink to the tool inside the app is FreeSnitch's. Anything else at
+# Only a symlink to the tool inside the app is FreeFirewall's. Anything else at
 # that path, a file or a link elsewhere, is the user's and stays.
 remove_command_link() {
-  local path="$COMMAND_LINK"
+  local path="$1" target="$2"
   assert_exact_path "$path"
-  if [[ -L "$path" && "$(readlink "$path")" == "$COMMAND_TARGET" ]]; then
+  if [[ -L "$path" && "$(readlink "$path")" == "$target" ]]; then
     run_privileged rm -f -- "$path"
     log "Removed $path"
   elif [[ -e "$path" || -L "$path" ]]; then
-    log "Left $path alone: it is not FreeSnitch's command link."
+    log "Left $path alone: it is not FreeFirewall's command link."
   fi
 }
 
@@ -325,14 +337,14 @@ attempt_extension_deactivation() {
   fi
 
   if sip_enabled; then
-    log "System Integrity Protection is enabled, so systemextensionsctl cannot uninstall $NETEXT_BUNDLE_ID. Deactivate it in FreeSnitch under Settings > Uninstall; the app is the only component macOS permits to do this."
+    log "System Integrity Protection is enabled, so systemextensionsctl cannot uninstall $NETEXT_BUNDLE_ID. Deactivate it in FreeFirewall under Settings > Uninstall; the app is the only component macOS permits to do this."
     return 0
   fi
 
   local output
   output="$(run_privileged "$SYSTEMEXTENSIONSCTL" uninstall "$TEAM_ID" "$NETEXT_BUNDLE_ID" 2>&1 || true)"
   if [[ "$output" == *"System Integrity Protection"* ]]; then
-    log "systemextensionsctl refused: System Integrity Protection is enabled. Nothing was deactivated. Deactivate the extension in FreeSnitch under Settings > Uninstall."
+    log "systemextensionsctl refused: System Integrity Protection is enabled. Nothing was deactivated. Deactivate the extension in FreeFirewall under Settings > Uninstall."
     return 0
   fi
   log "Asked systemextensionsctl to deactivate $NETEXT_BUNDLE_ID. Whether the record is gone is verified below, not assumed."
@@ -346,7 +358,7 @@ require_extension_unregistered() {
   case "$EXTENSION_STATE" in
     absent) ;;
     present)
-      die "macOS still holds a record for $NETEXT_BUNDLE_ID, so the app is left in place. Removing it now would strand an extension whose bundle is gone. Uninstall from FreeSnitch under Settings > Uninstall instead."
+      die "macOS still holds a record for $NETEXT_BUNDLE_ID, so the app is left in place. Removing it now would strand an extension whose bundle is gone. Uninstall from FreeFirewall under Settings > Uninstall instead."
       ;;
     *)
       die "could not read the system extension state, so the app is left in place and nothing was removed. ${EXTENSION_QUERY_ERROR:-the query gave no answer}. Run 'systemextensionsctl list' to check that $NETEXT_BUNDLE_ID is gone, then rerun this script."
@@ -360,8 +372,10 @@ require_extension_unregistered() {
 # removing the service to fix something removed the service.
 deactivate_helper_for_uninstall() {
   command -v "$LAUNCHCTL" >/dev/null 2>&1 || return 0
-  [[ -e "$HELPER_PLIST" ]] || return 0
-  if run_privileged "$LAUNCHCTL" bootout system "$HELPER_PLIST" >/dev/null 2>&1; then
+  local plist="$HELPER_PLIST"
+  [[ -e "$plist" ]] || plist="$LEGACY_HELPER_PLIST"
+  [[ -e "$plist" ]] || return 0
+  if run_privileged "$LAUNCHCTL" bootout system "$plist" >/dev/null 2>&1; then
     log "Stopped helper $HELPER_LABEL as part of this uninstall."
   elif run_privileged "$LAUNCHCTL" bootout "system/${HELPER_LABEL}" >/dev/null 2>&1; then
     log "Stopped helper $HELPER_LABEL by label as part of this uninstall."
@@ -370,7 +384,7 @@ deactivate_helper_for_uninstall() {
   fi
 }
 
-# Puts back the DNS servers "Use FreeSnitch for this Mac's DNS" saved (#160),
+# Puts back the DNS servers "Use FreeFirewall for this Mac's DNS" saved (#160),
 # for each service that still points at the proxy. A service the user set to
 # something else meanwhile keeps that. Once the helper is stopped nothing
 # answers on 127.0.0.1, so a Mac left pointing there could not look up names.
@@ -386,7 +400,7 @@ restore_system_dns() {
     name="$(/usr/bin/plutil -extract "services.$i.name" raw -o - "$SYSTEM_DNS_BACKUP")"
     current="$("$NETWORKSETUP" -getdnsservers "$name" 2>/dev/null || true)"
     if [[ "$current" != "127.0.0.1" ]]; then
-      log "Left the DNS servers of $name alone: they no longer point at FreeSnitch."
+      log "Left the DNS servers of $name alone: they no longer point at FreeFirewall."
       continue
     fi
     servers=()
@@ -408,21 +422,21 @@ helper_running_from_bundle() {
   local output
   output="$(run_privileged "$LAUNCHCTL" print "system/${HELPER_LABEL}" 2>/dev/null || true)"
   [[ -n "$output" ]] || return 1
-  [[ "$output" == *"${APP}/"* ]]
+  [[ "$output" == *"${APP}/"* || "$output" == *"${LEGACY_APP}/"* ]]
 }
 
 require_helper_not_running_from_bundle() {
   if helper_running_from_bundle; then
-    die "the privileged helper is still running from ${APP}. Removing the bundle underneath a live root daemon is refused. Switch FreeSnitch off in System Settings > General > Login Items & Extensions, or run 'launchctl bootout system/${HELPER_LABEL}' as root, then rerun this script."
+    die "the privileged helper is still running from FreeFirewall.app or FreeSnitch.app in ${TEST_ROOT}/Applications. Removing the bundle underneath a live root daemon is refused. Switch FreeFirewall off in System Settings > General > Login Items & Extensions, or run 'launchctl bootout system/${HELPER_LABEL}' as root, then rerun this script."
   fi
 }
 
-# What the anchor file holds once FreeSnitch is gone: no rules at all.
-readonly EMPTY_PF_ANCHOR="# FreeSnitch pf anchor - FreeSnitch was uninstalled, so it holds no rules."
+# What the anchor file holds once FreeFirewall is gone: no rules at all.
+readonly EMPTY_PF_ANCHOR="# FreeFirewall pf anchor - FreeFirewall was uninstalled, so it holds no rules."
 
 # /etc/pf.conf loads the anchor from this file at boot, and so does any VPN or
 # tool that reloads pf.conf. Flushing only the kernel left the last rules in
-# the file, so they came back after FreeSnitch was gone, with nothing left on
+# the file, so they came back after FreeFirewall was gone, with nothing left on
 # the Mac to turn them off (issue #192). Empty it, never delete it: pf.conf
 # still names it, and a missing file would make that load fail.
 empty_pf_anchor_file() {
@@ -430,14 +444,14 @@ empty_pf_anchor_file() {
   [[ -e "$PF_ANCHOR" || -L "$PF_ANCHOR" ]] || return 0
   [[ -f "$PF_ANCHOR" && ! -L "$PF_ANCHOR" ]] || die "refusing to write $PF_ANCHOR: it is not a regular file"
   printf '%s\n' "$EMPTY_PF_ANCHOR" | run_privileged /usr/bin/tee "$PF_ANCHOR" >/dev/null \
-    || die "could not empty $PF_ANCHOR, so the next boot would load FreeSnitch's last rules again; empty it by hand, then rerun with --yes"
+    || die "could not empty $PF_ANCHOR, so the next boot would load FreeFirewall's last rules again; empty it by hand, then rerun with --yes"
 }
 
-# FreeSnitch intentionally reuses this old anchor name. Flush the exact anchor
+# FreeFirewall intentionally reuses this old anchor name. Flush the exact anchor
 # before removing the app and store; never disable PF globally or leave rules
 # active with the anchor file gone.
 flush_pf_anchor() {
-  [[ -x "$PFCTL" ]] || die "$PFCTL is unavailable; refusing to remove FreeSnitch while the reused PF anchor cannot be flushed"
+  [[ -x "$PFCTL" ]] || die "$PFCTL is unavailable; refusing to remove FreeFirewall while the reused PF anchor cannot be flushed"
   empty_pf_anchor_file
   if ! run_privileged "$PFCTL" -a puresnitch -F all >/dev/null 2>&1 \
      || ! run_privileged "$PFCTL" -a puresnitch -f /dev/null >/dev/null 2>&1; then
@@ -468,9 +482,11 @@ main() {
   else
     log "Kept $DATABASE with your rules, profiles, blocklists and the record of connections it has seen. Rerun with --remove-database to delete it."
   fi
-  remove_command_link
+  remove_command_link "$COMMAND_LINK" "$COMMAND_TARGET"
+  remove_command_link "$LEGACY_COMMAND_LINK" "$LEGACY_COMMAND_TARGET"
   safe_remove_directory "$APP"
-  log "FreeSnitch uninstall complete. Legacy PureSnitch user data was not touched."
+  safe_remove_directory "$LEGACY_APP"
+  log "FreeFirewall uninstall complete. Legacy PureSnitch user data was not touched."
 }
 
 # Sourcing this file defines the guards without running them, which is how the
