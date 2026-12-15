@@ -501,14 +501,12 @@ final class BlocklistManager: @unchecked Sendable {
             }
             for name in names {
                 var host = String(name)
-                // DNSWire.readName omits the root dot from absolute names.
-                // Adblock `||name^` lines never end in a dot, so this only
-                // touches hosts and plain-domain names.
-                if host.last == "." { host.removeLast() }
                 if host.hasPrefix("||") {
                     let idx = host.firstIndex(of: "^") ?? host.endIndex
                     host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
                 }
+                // DNSWire.readName omits the root dot from absolute names.
+                if host.last == "." { host.removeLast() }
                 host = host.lowercased()
                 if host.contains("/") { continue }
                 if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }

@@ -309,8 +309,11 @@ struct IPBlocklistHarness {
                      + "cosmetic.example#%#//scriptlet('x')\n"
                      + "a.example,b.example##.banner\n"
                      + "##.global-ad\n"
-        checks.expect(BlocklistManager.parse(cosmetic, maxEntries: 10) == [],
-                      "Adblock element-hiding rules must not become names to block, got \(String(describing: BlocklistManager.parse(cosmetic, maxEntries: 10)))")
+        let cosmeticNames = BlocklistManager.parse(cosmetic, maxEntries: 10)
+        checks.expect(cosmeticNames == [],
+                      "Adblock element-hiding rules must not become names to block, got \(String(describing: cosmeticNames))")
+        checks.expect(BlocklistManager.parse("||Dotted.example.^\n", maxEntries: 1) == ["dotted.example"],
+                      "an Adblock name with a root dot must match the wire spelling")
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
                       "dotted and dotless plain-domain spellings must count as one entry")
 
