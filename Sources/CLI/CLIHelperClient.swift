@@ -334,7 +334,7 @@ final class CLIHelperClient: NSObject {
             throw CLIError(.invalidArgument,
                            code: "alert_answer_rejected",
                            message: "The helper rejected the alert answer: \(message).",
-                           remediation: "Nothing was answered. Run `freefirewall alerts list` for the domain levels each alert offers, or `freefirewall alerts answer --help` for the accepted scopes and durations.")
+                           remediation: "Run `freefirewall alerts list` for the domain levels each alert offers, or `freefirewall alerts answer --help` for the accepted scopes and durations.")
         }
         return try decode(PendingAlertAnswerResponse.self, data: response.data, what: "pending alert answer")
     }

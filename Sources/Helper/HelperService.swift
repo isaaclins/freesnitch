@@ -1650,7 +1650,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         if let refusal = PendingAlertRuleFactory.refusalBeforeAnswer(decoded,
                                                                     waiting: pendingAlerts.pending(),
                                                                     suffixes: PublicSuffixList.bundled) {
-            reply(Data(), refusal)
+            reply(Data(), "\(refusal); the alert was not answered and is still waiting")
             return
         }
         let now = Date()
