@@ -400,6 +400,36 @@ SWIFT
   "$dir/harness"
 }
 
+# The audit mutations each work on their own copy of the tree, so up to
+# MUTATION_JOBS of them run at once; one after the other they took most of
+# this harness's run time (#828). The first one that is not caught stops the
+# harness and the others with it.
+MUTATION_JOBS="${MUTATION_JOBS:-4}"
+mutation_pids=()
+in_background() {
+  if [ "${#mutation_pids[@]}" -ge "$MUTATION_JOBS" ]; then
+    wait "${mutation_pids[0]}" || stop_mutations
+    mutation_pids=("${mutation_pids[@]:1}")
+  fi
+  "$@" &
+  mutation_pids+=("$!")
+}
+wait_for_mutations() {
+  local pid
+  for pid in ${mutation_pids[@]+"${mutation_pids[@]}"}; do
+    wait "$pid" || stop_mutations
+  done
+  mutation_pids=()
+}
+stop_mutations() {
+  local pid
+  for pid in ${mutation_pids[@]+"${mutation_pids[@]}"}; do
+    kill "$pid" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+  exit 1
+}
+
 copy_audit_tree() {
   local target="$1"
   mkdir -p "$target"
@@ -431,122 +461,123 @@ bash "$ROOT/Scripts/audit_firewall_safety.sh" >/dev/null
 printf 'filter off audit: passed on the real tree\n'
 
 SEM=Sources/GUI/App/SystemExtensionManager.swift
-mutate_and_expect_failure disable-unserialized "$SEM" \
+in_background mutate_and_expect_failure disable-unserialized "$SEM" \
   $'        // then sees what it wrote and the off is saved last (#309).\n        filterPreferences.run { [weak self] done in' \
   $'        // then sees what it wrote and the off is saved last (#309).\n        do { let done = {}'
-mutate_and_expect_failure save-cycle-unserialized "$SEM" \
+in_background mutate_and_expect_failure save-cycle-unserialized "$SEM" \
   'filterPreferences.run { [weak self] done in
             guard let self else { done(); return }
             self.persistenceCycleDone = done' \
   'do { let done = {}
             self.persistenceCycleDone = done'
-mutate_and_expect_failure disable-keeps-enable-request "$SEM" \
+in_background mutate_and_expect_failure disable-keeps-enable-request "$SEM" \
   $'cancelPendingPersistence()\n        // Turning the filter on and then off before the helper answered must\n        // not let that answer turn it back on.\n        persistenceCycle.dropEnableRequest()' \
   'cancelPendingPersistence()'
-mutate_and_expect_failure restart-reenables-off-filter "$SEM" \
+in_background mutate_and_expect_failure restart-reenables-off-filter "$SEM" \
   'guard mgr.isEnabled else {' 'guard true else {'
-mutate_and_expect_failure writer-outside-line "$SEM" \
+in_background mutate_and_expect_failure writer-outside-line "$SEM" \
   '    private func recordFilterDiagnostic(state: String, detail: String) {' \
   $'    private func sneakyEnable() { NEFilterManager.shared().isEnabled = true }\n\n    private func recordFilterDiagnostic(state: String, detail: String) {'
-mutate_and_expect_failure restart-run-directly "$SEM" \
+in_background mutate_and_expect_failure restart-run-directly "$SEM" \
   'restartFilterProvider()
         }' \
   'runFilterRestart(done: {})
         }'
-mutate_and_expect_failure remove-unserialized "$SEM" \
+in_background mutate_and_expect_failure remove-unserialized "$SEM" \
   $'        persistenceCycle.dropEnableRequest()\n        filterPreferences.run { [weak self] done in' \
   $'        persistenceCycle.dropEnableRequest()\n        do { let done = {}'
 
-mutate_and_expect_failure overtaken-enable-reports-active "$SEM" \
+in_background mutate_and_expect_failure overtaken-enable-reports-active "$SEM" \
   'if completion == .active {
                                 self.filterConfigurationActive = true' \
   'if shouldEnable {
                                 self.filterConfigurationActive = true'
-mutate_and_expect_failure overtaken-not-checked "$SEM" \
+in_background mutate_and_expect_failure overtaken-not-checked "$SEM" \
   'turnOffsNow: self.filterTurnOffs,' 'turnOffsNow: turnOffsAtLoad,'
-mutate_and_expect_failure overtaken-status-kept "$SEM" \
+in_background mutate_and_expect_failure overtaken-status-kept "$SEM" \
   'if completion == .stayedOff {' 'if false {'
-mutate_and_expect_failure disable-not-counted "$SEM" \
+in_background mutate_and_expect_failure disable-not-counted "$SEM" \
   $'        persistenceCycle.dropEnableRequest()\n        filterTurnOffs &+= 1\n        // A save cycle' \
   $'        persistenceCycle.dropEnableRequest()\n        // A save cycle'
-mutate_and_expect_failure remove-not-counted "$SEM" \
+in_background mutate_and_expect_failure remove-not-counted "$SEM" \
   $'        cancelPendingPersistence()\n        filterTurnOffs &+= 1\n        persistenceCycle.dropEnableRequest()\n        filterPreferences.run' \
   $'        cancelPendingPersistence()\n        persistenceCycle.dropEnableRequest()\n        filterPreferences.run'
-mutate_and_expect_failure removal-keeps-active-status "$SEM" \
+in_background mutate_and_expect_failure removal-keeps-active-status "$SEM" \
   $'no longer applies (#311).\n                                self.state?.clearFilterPersistenceFailure()\n                                // A turn-on asked for meanwhile waits behind this\n                                // and decides the state, not this late answer.\n                                if self.filterOff.turnedOff(turnOnPending: self.persistenceCycle.enableRequested) {\n                                    self.showNotFiltering()\n                                }' \
   $'no longer applies (#311).\n                                self.state?.clearFilterPersistenceFailure()\n                                // A turn-on asked for meanwhile waits behind this\n                                // and decides the state, not this late answer.\n                                self.filterOff.turnedOff(turnOnPending: self.persistenceCycle.enableRequested)'
-mutate_and_expect_failure disable-keeps-active-status "$SEM" \
+in_background mutate_and_expect_failure disable-keeps-active-status "$SEM" \
   $'these rules; turning it on saves the current ones again.\n                                self.state?.clearFilterPersistenceFailure()\n                                // A turn-on asked for meanwhile waits behind this\n                                // and decides the state, not this late answer.\n                                if self.filterOff.turnedOff(turnOnPending: self.persistenceCycle.enableRequested) {\n                                    self.showNotFiltering()\n                                }' \
   $'these rules; turning it on saves the current ones again.\n                                self.state?.clearFilterPersistenceFailure()\n                                // A turn-on asked for meanwhile waits behind this\n                                // and decides the state, not this late answer.\n                                self.filterOff.turnedOff(turnOnPending: self.persistenceCycle.enableRequested)'
-mutate_and_expect_failure not-filtering-keeps-status "$SEM" \
+in_background mutate_and_expect_failure not-filtering-keeps-status "$SEM" \
   'if status != .unsupported { status = .idle }' ''
-mutate_and_expect_failure outside-off-keeps-active-status "$SEM" \
+in_background mutate_and_expect_failure outside-off-keeps-active-status "$SEM" \
   'if (filterConfigurationActive || abandonedTurnOnShown) && !persistenceCycle.enableRequested {
                 showNotFiltering()
             }' ''
-mutate_and_expect_failure outside-off-hides-approval "$SEM" \
+in_background mutate_and_expect_failure outside-off-hides-approval "$SEM" \
   'if (filterConfigurationActive || abandonedTurnOnShown) && !persistenceCycle.enableRequested {' 'if true {'
-mutate_and_expect_failure outside-on-stays-not-filtering "$SEM" \
+in_background mutate_and_expect_failure outside-on-stays-not-filtering "$SEM" \
   $'            if hasEmbeddedExtension && settingsTurnOnMayRun {\n                enableFilter(fromSettings: true)' \
   $'            if hasEmbeddedExtension {\n                state?.syncSharedRules()'
-mutate_and_expect_failure outside-on-skips-rules "$SEM" \
+in_background mutate_and_expect_failure outside-on-skips-rules "$SEM" \
   $'            } else {\n                state?.syncSharedRules()\n            }' \
   $'            } else {\n            }'
-mutate_and_expect_failure outside-removal-keeps-active-status "$SEM" \
+in_background mutate_and_expect_failure outside-removal-keeps-active-status "$SEM" \
   'if self.filterConfigurationActive && !self.persistenceCycle.enableRequested { self.showNotFiltering() }' ''
-mutate_and_expect_failure settings-turn-on-overrides-off "$SEM" \
+in_background mutate_and_expect_failure settings-turn-on-overrides-off "$SEM" \
   $'                    self.persistenceCycle.dropEnableRequest()\n                }\n                let decision' \
   $'                }\n                let decision'
-mutate_and_expect_failure settings-turn-on-not-checked "$SEM" \
+in_background mutate_and_expect_failure settings-turn-on-not-checked "$SEM" \
   'fromSettings: self.turnOnFromSettings,' 'fromSettings: false,'
-mutate_and_expect_failure settings-turn-on-skips-approval "$SEM" \
+in_background mutate_and_expect_failure settings-turn-on-skips-approval "$SEM" \
   '        default: return false' '        default: return true'
-mutate_and_expect_failure settings-turn-on-after-failed-activation "$SEM" \
+in_background mutate_and_expect_failure settings-turn-on-after-failed-activation "$SEM" \
   '        case .failed: return turnOnFromSettings || turnOnFailureShown' '        case .failed: return true'
-mutate_and_expect_failure settings-turn-on-failure-sticks "$SEM" \
+in_background mutate_and_expect_failure settings-turn-on-failure-sticks "$SEM" \
   '        case .failed: return turnOnFromSettings || turnOnFailureShown' '        case .failed: return turnOnFromSettings'
-mutate_and_expect_failure failed-turn-on-not-retryable "$SEM" \
+in_background mutate_and_expect_failure failed-turn-on-not-retryable "$SEM" \
   $'        fail(message, logged: logged)\n        turnOnFailureShown = true' $'        fail(message, logged: logged)'
-mutate_and_expect_failure failed-turn-on-still-on "$SEM" \
+in_background mutate_and_expect_failure failed-turn-on-still-on "$SEM" \
   $'        turnOnFailureShown = true\n        filterOff.turnOnFailed()' $'        turnOnFailureShown = true'
-mutate_and_expect_failure activation-failure-retryable "$SEM" \
+in_background mutate_and_expect_failure activation-failure-retryable "$SEM" \
   $'        turnOnFailureShown = false\n        status = .failed(message)' $'        status = .failed(message)'
-mutate_and_expect_failure failed-load-not-retryable "$SEM" \
+in_background mutate_and_expect_failure failed-load-not-retryable "$SEM" \
   'self.failTurnOn(String(localized: "filter load: ' 'self.fail(String(localized: "filter load: '
-mutate_and_expect_failure failed-save-not-retryable "$SEM" \
+in_background mutate_and_expect_failure failed-save-not-retryable "$SEM" \
   'self.failTurnOn(String(localized: "filter save: ' 'self.fail(String(localized: "filter save: '
-mutate_and_expect_failure activation-failure-counts-as-settings "$SEM" \
+in_background mutate_and_expect_failure activation-failure-counts-as-settings "$SEM" \
   $'        // turn-on\'s (#383).\n        turnOnFromSettings = false' $'        // turn-on\'s (#383).'
-mutate_and_expect_failure settings-turn-on-not-marked "$SEM" \
+in_background mutate_and_expect_failure settings-turn-on-not-marked "$SEM" \
   'enableFilter(fromSettings: true)' 'enableFilter()'
-mutate_and_expect_failure abandoned-settings-turn-on-fails "$SEM" \
+in_background mutate_and_expect_failure abandoned-settings-turn-on-fails "$SEM" \
   'if turnOnFromSettings {
                 reportAbandonedSettingsTurnOn(message, logged: logged)' \
   'if false {
                 reportAbandonedSettingsTurnOn(message, logged: logged)'
-mutate_and_expect_failure abandoned-settings-read-failure-hidden "$SEM" \
+in_background mutate_and_expect_failure abandoned-settings-read-failure-hidden "$SEM" \
   'readFailed: error != nil,' 'readFailed: false,'
-mutate_and_expect_failure abandoned-settings-keeps-status "$SEM" \
+in_background mutate_and_expect_failure abandoned-settings-keeps-status "$SEM" \
   $'else { return }\n                    self.showNotFiltering()' \
   $'else { return }'
-mutate_and_expect_failure failed-turn-on-then-off-keeps-error "$SEM" \
+in_background mutate_and_expect_failure failed-turn-on-then-off-keeps-error "$SEM" \
   'if (filterConfigurationActive || abandonedTurnOnShown) &&' 'if (filterConfigurationActive) &&'
-mutate_and_expect_failure failed-turn-on-not-marked "$SEM" \
+in_background mutate_and_expect_failure failed-turn-on-not-marked "$SEM" \
   $'        failTurnOn(message, logged: logged)\n        abandonedTurnOnShown = true' $'        failTurnOn(message, logged: logged)'
-mutate_and_expect_failure abandoned-turn-on-not-retryable "$SEM" \
+in_background mutate_and_expect_failure abandoned-turn-on-not-retryable "$SEM" \
   $'        failTurnOn(message, logged: logged)\n        abandonedTurnOnShown = true' $'        fail(message, logged: logged)\n        abandonedTurnOnShown = true'
-mutate_and_expect_failure abandoned-turn-on-logs-all-private "$SEM" \
+in_background mutate_and_expect_failure abandoned-turn-on-logs-all-private "$SEM" \
   $'        failTurnOn(message, logged: logged)\n        abandonedTurnOnShown = true' $'        failTurnOn(message)\n        abandonedTurnOnShown = true'
-mutate_and_expect_failure abandoned-turn-on-log-line-private "$SEM" \
+in_background mutate_and_expect_failure abandoned-turn-on-log-line-private "$SEM" \
   'let logged: PSLogMessage = "filter snapshot unavailable: \(reason)"' 'let logged: PSLogMessage = .private(message)'
-mutate_and_expect_failure abandoned-settings-hides-approval "$SEM" \
+in_background mutate_and_expect_failure abandoned-settings-hides-approval "$SEM" \
   'guard self.status != .needsApproval && self.status != .activating else { return }
                     self.showNotFiltering()' \
   'self.showNotFiltering()'
-mutate_and_expect_failure abandoned-settings-overrides-newer-turn-on "$SEM" \
+in_background mutate_and_expect_failure abandoned-settings-overrides-newer-turn-on "$SEM" \
   $'                    // A newer turn-on reports the state itself.\n                    guard !self.persistenceCycle.enableRequested else { return }\n' \
   $'                    // A newer turn-on reports the state itself.\n'
-mutate_and_expect_failure abandoned-settings-read-unserialized "$SEM" \
+in_background mutate_and_expect_failure abandoned-settings-read-unserialized "$SEM" \
   $'        turnOnFromSettings = false\n        filterPreferences.run { [weak self] done in' \
   $'        turnOnFromSettings = false\n        do { let done = {}'
+wait_for_mutations
 printf 'filter off vs boot-policy save verification: PASS\n'

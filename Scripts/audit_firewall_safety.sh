@@ -27,8 +27,25 @@ read_all_then() {
 # nested `/* */` comments are removed; string literals, including `"""`
 # strings and the strings inside `\( )` interpolation, are kept as they are,
 # so a URL such as "https://..." is not cut at its `//`.
+# `swift_code FILE` prints one file. `swift_code --into DIR FILE...` writes each
+# file to DIR/FILE in one awk process, which is what the audit does with every
+# source at start: one process per file made the start-up most of the audit's
+# run time, paid again by every mutation a harness checks (#828).
 swift_code() {
-  awk '
+  local into=""
+  if [ "$1" = "--into" ]; then
+    into="$2"
+    shift 2
+  fi
+  awk -v into="$into" '
+    FNR == 1 {
+      # Each file starts outside any comment or string.
+      block = 0; multi = 0; str = 0; interp = 0; inner = 0
+      if (into != "") {
+        if (dest != "") close(dest)
+        dest = into "/" FILENAME
+      }
+    }
     {
       line = $0
       n = length(line)
@@ -70,9 +87,10 @@ swift_code() {
       # A single-line string never runs past its line; resetting keeps one
       # unbalanced quote from swallowing the rest of the file.
       str = 0; interp = 0; inner = 0
-      print out
+      if (dest != "") print out > dest
+      else print out
     }
-  ' "$1"
+  ' "$@"
 }
 
 # Every check below reads the sources from CODE_ROOT: a copy of Sources in
@@ -81,14 +99,16 @@ swift_code() {
 # brace or a forbidden word in a comment cannot change a check's outcome.
 CODE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-audit.XXXXXX")"
 trap 'rm -rf "$CODE_ROOT"' EXIT
+# Every directory and every file that is not Swift is copied as it is; the
+# Swift files are then written over with their comments blanked out.
+(cd "$ROOT" && tar -cf - Sources) | tar -xf - -C "$CODE_ROOT"
+swift_sources=()
 while IFS= read -r -d '' source_file; do
-  mkdir -p "$CODE_ROOT/$(dirname "$source_file")"
-  if [[ "$source_file" == *.swift ]]; then
-    swift_code "$ROOT/$source_file" >"$CODE_ROOT/$source_file"
-  else
-    cp "$ROOT/$source_file" "$CODE_ROOT/$source_file"
-  fi
-done < <(cd "$ROOT" && find Sources -type f -print0)
+  swift_sources+=("$source_file")
+done < <(cd "$ROOT" && find Sources -type f -name '*.swift' -print0)
+if [ "${#swift_sources[@]}" -gt 0 ]; then
+  (cd "$ROOT" && swift_code --into "$CODE_ROOT" "${swift_sources[@]}")
+fi
 
 FILTER="$CODE_ROOT/Sources/NetExt/FilterDataProvider.swift"
 PAUSED_FLOWS="$CODE_ROOT/Sources/NetExt/PausedFlowResumer.swift"
