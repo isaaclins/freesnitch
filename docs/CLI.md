@@ -103,6 +103,8 @@ its report in `data` while also setting `ok: false` and including `error`:
 }
 ```
 
+The error object always includes `remediation`, set to `null` when there is no suggested action.
+
 Dates in CLI output are ISO 8601 strings. Helper payloads using the existing
 numeric date representation are accepted on input. `Rule` objects retain the
 shared model fields: `id`, process identity, host and IP selectors, port,
