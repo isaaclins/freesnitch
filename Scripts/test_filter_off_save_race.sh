@@ -14,8 +14,14 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-filter-off.XXXXXX")"
-# Mutations still running in the background stop with the harness.
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
+# Mutations still running in the background stop with the harness, together
+# with whatever they started (an audit, swiftc), before its folder goes.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+trap 'for pid in $(jobs -p); do kill_tree "$pid"; done; rm -rf "$TMP"' EXIT
 
 compile_harness() {
   local dir="$TMP/harness"
@@ -423,11 +429,7 @@ wait_for_mutations() {
   mutation_pids=()
 }
 stop_mutations() {
-  local pid
-  for pid in ${mutation_pids[@]+"${mutation_pids[@]}"}; do
-    kill "$pid" 2>/dev/null || true
-  done
-  wait 2>/dev/null || true
+  # The EXIT trap stops every mutation still running.
   exit 1
 }
 

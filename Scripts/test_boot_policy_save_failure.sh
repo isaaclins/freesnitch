@@ -13,8 +13,14 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-boot-save.XXXXXX")"
-# Mutations still running in the background stop with the harness.
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
+# Mutations still running in the background stop with the harness, together
+# with whatever they started (an audit, swiftc), before its folder goes.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+trap 'for pid in $(jobs -p); do kill_tree "$pid"; done; rm -rf "$TMP"' EXIT
 
 # Every cycle mutation changes Sources/Shared/BootPolicySaveCycle.swift and
 # nothing else. Compiling all of Shared again for each one was most of this
@@ -43,7 +49,7 @@ build_with_changed_file() {
   # the file that is compiled here.
   for source in "$root"/Sources/Shared/*.swift; do
     if [ "${source##*/}" != "$CHANGED_FILE" ] && ! cmp -s "$source" "$ROOT/Sources/Shared/${source##*/}"; then
-      printf 'boot save harness: FAIL: %s changed, but only %s is rebuilt for a mutation\n' "${source##*/}" "$CHANGED_FILE" >&2
+      printf 'boot save harness build: %s changed, but only %s is rebuilt for a mutation\n' "${source##*/}" "$CHANGED_FILE" >&2
       exit 1
     fi
   done
@@ -74,11 +80,7 @@ wait_for_mutations() {
   mutation_pids=()
 }
 stop_mutations() {
-  local pid
-  for pid in ${mutation_pids[@]+"${mutation_pids[@]}"}; do
-    kill "$pid" 2>/dev/null || true
-  done
-  wait 2>/dev/null || true
+  # The EXIT trap stops every mutation still running, the cycle job too.
   exit 1
 }
 
