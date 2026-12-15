@@ -280,6 +280,48 @@ struct IPBlocklistHarness {
         checks.expect(BlocklistManager.parse(annotatedHosts, maxEntries: 3) != nil,
                       "semicolon comments must not count against the entry limit")
 
+        // Plain-domain lines: one name, comments and a root dot dropped (#830).
+        let plainList = "Tracker.example.\n"
+                  + "ads.example # note\n"
+                  + "semi.example ; other.example\n"
+                  + "attached.example#tail.example\n"
+                  + "two.example second.example\n"
+                  + "||adblock.example^\n"
+                  + "localhost.\n"
+        let plainNames: Set<String> = ["tracker.example", "ads.example", "semi.example",
+                                       "attached.example", "two.example", "adblock.example"]
+        let parsedPlain = BlocklistManager.parse(plainList, maxEntries: plainNames.count)
+        checks.expect(parsedPlain == plainNames,
+                      "plain-domain lines must keep the first name without a root dot, got \(String(describing: parsedPlain))")
+        let plainPolicy = DNSPolicy(mode: .silentAllow, blocklist: parsedPlain ?? [])
+        for name in plainNames.sorted() {
+            checks.expect(plainPolicy.verdict(forName: name) == .deny, "DNS must block plain-domain name \(name)")
+        }
+        for name in ["note", "other.example", "tail.example", "second.example", "localhost"] {
+            checks.expect(plainPolicy.verdict(forName: name) == .allow, "DNS must not block \(name) from a plain-domain comment or extra word")
+        }
+        // Adblock element-hiding rules name the site they hide parts of;
+        // they must never block that site.
+        let cosmetic = "cosmetic.example##.ad\n"
+                     + "cosmetic.example#@#.ad\n"
+                     + "cosmetic.example#?#.ad:has(a)\n"
+                     + "cosmetic.example#$#.ad { display: none }\n"
+                     + "cosmetic.example#%#//scriptlet('x')\n"
+                     + "a.example,b.example##.banner\n"
+                     + "##.global-ad\n"
+                     + "||csp.example^$csp=script-src 'self'\n"
+                     + "||replace.example^$replace=/<div class=\"ad\">//\n"
+        let cosmeticNames = BlocklistManager.parse(cosmetic, maxEntries: 10)
+        checks.expect(cosmeticNames == [],
+                      "Adblock element-hiding rules must not become names to block, got \(String(describing: cosmeticNames))")
+        let spacedHash = BlocklistManager.parse("spaced.example ## note\nquestion.example #? maybe\n", maxEntries: 2)
+        checks.expect(spacedHash == ["spaced.example", "question.example"],
+                      "a spaced comment that starts like element hiding must keep the name, got \(String(describing: spacedHash))")
+        checks.expect(BlocklistManager.parse("||Dotted.example.^\n", maxEntries: 1) == ["dotted.example"],
+                      "an Adblock name with a root dot must match the wire spelling")
+        checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
+                      "dotted and dotless plain-domain spellings must count as one entry")
+
         // 1. IPv4 membership and boundaries.
         let v4 = IPBlocklistSet(entries: ["203.0.113.0/24", "198.51.100.7", "8.8.4.0/30"])
         checks.expect(v4.acceptedEntryCount == 3, "three valid IPv4 entries should be accepted, got \(v4.acceptedEntryCount)")

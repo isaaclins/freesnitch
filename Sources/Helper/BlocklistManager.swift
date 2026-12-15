@@ -479,25 +479,40 @@ final class BlocklistManager: @unchecked Sendable {
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
             let separator: (Character) -> Bool = { $0 == " " || $0 == "\t" }
             let names: [Substring]
-            let isHostsLine: Bool
             if let end = line.firstIndex(where: separator),
                IPBlocklistAddress.parse(String(line[..<end])) != nil {
                 // Hosts lines can list several names before an inline comment (#207).
-                isHostsLine = true
                 names = line[end...].prefix { $0 != "#" && $0 != ";" }.split(whereSeparator: separator)
             } else {
-                isHostsLine = false
-                guard let last = line.split(whereSeparator: separator).last else { return true }
-                names = [last]
+                // A plain-domain line holds one name; anything after it,
+                // like an inline comment, is not a name to block (#830).
+                let commentStart = line.firstIndex { $0 == "#" || $0 == ";" } ?? line.endIndex
+                // Adblock element-hiding rules (`site##.ad`, `site#@#.ad`,
+                // `#?#`, `#$#`, `#%#`) only hide parts of a page. The part
+                // before the `#` is the site they apply to, never a name to
+                // block, so the whole line is skipped.
+                if commentStart > line.startIndex, commentStart < line.endIndex, line[commentStart] == "#",
+                   !separator(line[line.index(before: commentStart)]) {
+                    let next = line.index(after: commentStart)
+                    if next < line.endIndex, "#@?$%".contains(line[next]) { return true }
+                }
+                let words = line[..<commentStart].split(whereSeparator: separator)
+                guard let first = words.first else { return true }
+                // An Adblock rule with more words carries options that
+                // contain spaces (`||site^$csp=script-src 'self'`). Such a
+                // rule rewrites or restricts a page, so it must not block
+                // the whole site.
+                if first.hasPrefix("||") && words.count > 1 { return true }
+                names = [first]
             }
             for name in names {
                 var host = String(name)
-                // DNSWire.readName omits the root dot from absolute names.
-                if isHostsLine && host.last == "." { host.removeLast() }
                 if host.hasPrefix("||") {
                     let idx = host.firstIndex(of: "^") ?? host.endIndex
                     host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
                 }
+                // DNSWire.readName omits the root dot from absolute names.
+                if host.last == "." { host.removeLast() }
                 host = host.lowercased()
                 if host.contains("/") { continue }
                 if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
