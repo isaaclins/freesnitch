@@ -76,7 +76,8 @@ enum CLIHelp {
       settings dns status             Show local DNS proxy status.
       settings blocklists             List blocklists; add refresh to update all.
       settings blocklist <id> <on|off>
-                                     Enable or disable one blocklist.
+                                     Change the active profile's selection;
+                                     other profiles keep theirs.
 
     Rules:
       rules list [filters]            List rules by the Rules Manager categories.
@@ -95,7 +96,8 @@ enum CLIHelp {
 
     Other controls:
       blocklists [refresh]            List or refresh all blocklists.
-      blocklist <id> <on|off>         Toggle one blocklist.
+      blocklist <id> <on|off>         Turn on or off for the active profile;
+                                     other profiles keep theirs.
       ip-feeds                        List the IP and CIDR feeds.
       ip-feed <id|name> <on|off>      Toggle one IP or CIDR feed.
       doh <url>                       Alias for settings doh.
@@ -311,7 +313,9 @@ enum CLIHelp {
     private static let blocklist = """
     Usage: freefirewall blocklist <id> <on|off> [--json]
 
-    Enables or disables one blocklist. Find IDs with `freefirewall blocklists`.
+    Enables or disables a blocklist in the active profile's selection; other
+    profiles keep their own selections. Find IDs with
+    `freefirewall blocklists`.
     """
 
     private static let ipFeeds = """
