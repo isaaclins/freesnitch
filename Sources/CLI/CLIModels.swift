@@ -241,8 +241,12 @@ struct PendingAlertRow: Encodable {
     let askedAt: Date
     let expiresAt: Date
     let secondsRemaining: Int
+    /// The names `--scope domain:<name>` accepts for this alert, nearest
+    /// first, the same levels the alert panel offers (#831).
+    let domainLevels: [String]
 
-    init(_ descriptor: PendingAlertDescriptor, now: Date = Date()) {
+    init(_ descriptor: PendingAlertDescriptor, now: Date = Date(),
+         suffixes: PublicSuffixList? = PublicSuffixList.bundled) {
         self.id = descriptor.id
         self.process = descriptor.processName
         self.processPath = descriptor.processPath
@@ -255,6 +259,7 @@ struct PendingAlertRow: Encodable {
         self.askedAt = descriptor.askedAt
         self.expiresAt = descriptor.expiresAt
         self.secondsRemaining = descriptor.secondsRemaining(now: now)
+        self.domainLevels = PendingAlertRuleFactory.domainLevels(for: descriptor, suffixes: suffixes)
     }
 }
 
@@ -361,7 +366,7 @@ enum AlertsCommandParser {
                 guard let parsed = PendingAlertScope.parse(raw) else {
                     throw CLIError(.invalidArgument,
                                    message: "invalid alert scope `\(raw)`.",
-                                   remediation: "Use process, domain, ip, or port.")
+                                   remediation: "Use process, domain, ip, port, or domain:<name> with a domain level `freefirewall alerts list` shows for the alert.")
                 }
                 scope = parsed
             case "--remember":

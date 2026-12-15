@@ -32,6 +32,12 @@ jobs:
       - name: Audit fail-open firewall invariants
         run: bash Scripts/audit_firewall_safety.sh
 
+      # The audit reads the sources with their comments blanked out, all files
+      # in one awk run. This checks that on Linux's awk too: comments in code
+      # never satisfy a check, and each file comes out as it would on its own.
+      - name: Audit reads code, not comments
+        run: bash Scripts/test_audit_ignores_comments.sh
+
   # The harnesses below run on macOS only right before a merge, so a harness
   # that stops compiling because an app file it compiles started using another
   # app file would only show up on the next pull request merged (#728). This

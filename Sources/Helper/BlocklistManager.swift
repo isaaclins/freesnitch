@@ -477,22 +477,49 @@ final class BlocklistManager: @unchecked Sendable {
             let line = raw.trimmingCharacters(in: .whitespaces)
             // "[Adblock Plus]" heads every Adblock-syntax list.
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
-            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            if parts.isEmpty { return true }
-            var host = parts.last ?? ""
-            if parts.count >= 2, (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1" || parts[0] == "::1") {
-                host = parts[1]
+            let separator: (Character) -> Bool = { $0 == " " || $0 == "\t" }
+            let names: [Substring]
+            if let end = line.firstIndex(where: separator),
+               IPBlocklistAddress.parse(String(line[..<end])) != nil {
+                // Hosts lines can list several names before an inline comment (#207).
+                names = line[end...].prefix { $0 != "#" && $0 != ";" }.split(whereSeparator: separator)
+            } else {
+                // A plain-domain line holds one name; anything after it,
+                // like an inline comment, is not a name to block (#830).
+                let commentStart = line.firstIndex { $0 == "#" || $0 == ";" } ?? line.endIndex
+                // Adblock element-hiding rules (`site##.ad`, `site#@#.ad`,
+                // `#?#`, `#$#`, `#%#`) only hide parts of a page. The part
+                // before the `#` is the site they apply to, never a name to
+                // block, so the whole line is skipped.
+                if commentStart > line.startIndex, commentStart < line.endIndex, line[commentStart] == "#",
+                   !separator(line[line.index(before: commentStart)]) {
+                    let next = line.index(after: commentStart)
+                    if next < line.endIndex, "#@?$%".contains(line[next]) { return true }
+                }
+                let words = line[..<commentStart].split(whereSeparator: separator)
+                guard let first = words.first else { return true }
+                // An Adblock rule with more words carries options that
+                // contain spaces (`||site^$csp=script-src 'self'`). Such a
+                // rule rewrites or restricts a page, so it must not block
+                // the whole site.
+                if first.hasPrefix("||") && words.count > 1 { return true }
+                names = [first]
             }
-            if host.hasPrefix("||") {
-                let idx = host.firstIndex(of: "^") ?? host.endIndex
-                host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+            for name in names {
+                var host = String(name)
+                if host.hasPrefix("||") {
+                    let idx = host.firstIndex(of: "^") ?? host.endIndex
+                    host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+                }
+                // DNSWire.readName omits the root dot from absolute names.
+                if host.last == "." { host.removeLast() }
+                host = host.lowercased()
+                if host.contains("/") { continue }
+                if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
+                if host.isEmpty { continue }
+                out.insert(host)
+                if out.count > maxEntries { overLimit = true; return false }
             }
-            host = host.lowercased()
-            if host.contains("/") { return true }
-            if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { return true }
-            if host.isEmpty { return true }
-            out.insert(host)
-            if out.count > maxEntries { overLimit = true; return false }
             return true
         }
         return overLimit ? nil : out

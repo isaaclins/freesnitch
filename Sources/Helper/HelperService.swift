@@ -1674,6 +1674,16 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             reply(Data(), error.localizedDescription)
             return
         }
+        // A domain level that is not one of this alert's (#831) is refused
+        // before the claim, so a typo answers nothing and the alert can still
+        // be answered. Only an alert that is still waiting is checked; any
+        // other gets its own reason from the claim below.
+        if let refusal = PendingAlertRuleFactory.refusalBeforeAnswer(decoded,
+                                                                    waiting: pendingAlerts.pending(),
+                                                                    suffixes: PublicSuffixList.bundled) {
+            reply(Data(), "\(refusal); the alert was not answered and is still waiting")
+            return
+        }
         let now = Date()
         // Claim first. The claim is what makes the flow resolve exactly once,
         // so it must not wait behind rule storage.
@@ -1735,6 +1745,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             rule = try PendingAlertRuleFactory.rule(for: alert,
                                                     answer: answer,
                                                     profile: try store.readActiveProfileName(),
+                                                    suffixes: PublicSuffixList.bundled,
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,

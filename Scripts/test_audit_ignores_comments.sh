@@ -122,4 +122,20 @@ done
   || fail "reading code without comments changed the number of lines"
 echo "ok - comments removed, strings kept"
 
+# The audit strips every source in one run (#828). Each file must start fresh:
+# a file that ends inside an open comment or string must not hide the next
+# file's code, and each file must come out the same as on its own.
+mkdir -p "$TMP/many/Sources" "$TMP/many-out/Sources"
+printf 'let first = 1\n/* never closed\n' > "$TMP/many/Sources/a.swift"
+printf 'let open = """\n' > "$TMP/many/Sources/b.swift"
+cp "$TMP/sample.swift" "$TMP/many/Sources/c.swift"
+(cd "$TMP/many" && swift_code --into "$TMP/many-out" Sources/a.swift Sources/b.swift Sources/c.swift)
+for one in a b c; do
+  [ "$(swift_code "$TMP/many/Sources/$one.swift")" = "$(cat "$TMP/many-out/Sources/$one.swift")" ] \
+    || fail "stripping several files at once changed $one.swift"
+done
+grep -Fq keptAfterURL "$TMP/many-out/Sources/c.swift" \
+  || fail "a comment or string left open at the end of one file hid the next file's code"
+echo "ok - several files stripped at once, each on its own"
+
 echo "audit comment test passed"
