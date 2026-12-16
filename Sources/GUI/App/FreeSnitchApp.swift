@@ -214,13 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             // "approve the helper" banner does not cover the screen under review.
             state.helperInstallState = .enabled
             state.helperConnected = true
-            // FREESNITCH_DEMO_APPEARANCE=dark|light pins the look for
-            // screenshots, whatever the reviewing Mac's own setting is.
-            switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
-            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-            case "light": NSApp.appearance = NSAppearance(named: .aqua)
-            default: break
-            }
+            // FREESNITCH_DEMO_APPEARANCE pins the look for screenshots.
+            if let pinned = DemoMode.pinnedAppearance { NSApp.appearance = pinned }
             state.monitorSourceFailures = DemoMode.monitorSourceFailures
             state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
             state.dnsProxyLostListeners = DemoMode.dnsListenerLost
@@ -270,11 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         if DemoMode.isOn {
             // Light and dark screenshots without switching the whole Mac.
-            switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_APPEARANCE"] {
-            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-            case "light": NSApp.appearance = NSAppearance(named: .aqua)
-            default: break
-            }
+            if let pinned = DemoMode.pinnedAppearance { NSApp.appearance = pinned }
             seedDemoState()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] {
@@ -337,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 case "alert-queue":
                     self.seedDemoAlert()
                     if var next = self.state.pendingAlerts.first?.connection {
-                        next.remoteHost = "cdn.discordapp.com"
+                        next.remoteHost = "xp.apple.com"
                         self.state.pendingAlerts.append(AppState.PendingAlert(connection: next) { _, _ in })
                     }
                 case "alert-unsaved-next":
@@ -357,11 +348,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // or did not depending on what the Mac happened to be doing.
         let now = Date()
         let connection = Connection(pid: 4242,
-                                    processName: webContent ? "com.apple.WebKit.Networking" : "Discord",
-                                    processPath: webContent ? Self.demoWebKitNetworkingPath : "/Applications/Discord.app",
-                                    processBundleId: webContent ? "com.apple.WebKit.Networking" : "com.hnc.Discord",
-                                    remoteHost: port == 0 ? "" : webContent ? "securepubads.g.doubleclick.net" : "gateway.discord.gg",
-                                    remoteIP: "162.159.128.233",
+                                    processName: webContent ? "com.apple.WebKit.Networking" : "Weather",
+                                    processPath: webContent ? Self.demoWebKitNetworkingPath : "/System/Applications/Weather.app",
+                                    processBundleId: webContent ? "com.apple.WebKit.Networking" : "com.apple.weather",
+                                    remoteHost: port == 0 ? "" : webContent ? "securepubads.g.doubleclick.net" : "weatherkit.apple.com",
+                                    remoteIP: "17.253.57.198",
                                     remotePort: port,
                                     direction: .outgoing,
                                     status: .pending,
@@ -379,16 +370,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func seedDemoUnsavedAnswer() {
-        let rule = Rule(processBundleId: "com.tinyspeck.slackmacgap",
-                        processPath: "/Applications/Slack.app",
-                        processName: "Slack",
-                        remoteHost: "edgeapi.slack.com",
+        let rule = Rule(processBundleId: "com.apple.podcasts",
+                        processPath: "/System/Applications/Podcasts.app",
+                        processName: "Podcasts",
+                        remoteHost: "xp.apple.com",
                         action: .deny,
                         scope: .domain,
                         priority: 100)
         state.unsavedRememberedAnswers.record(UnsavedRememberedAnswer(
-            processName: "Slack",
-            destination: "edgeapi.slack.com",
+            processName: "Podcasts",
+            destination: "xp.apple.com",
             allow: false,
             rule: rule,
             reason: String(localized: "The FreeFirewall helper is not connected.")))
@@ -419,8 +410,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         // Synthetic live connections. The map, the monitor tree and the
         // summary are all built from this one list, so they agree with each
-        // other. Apps are ones whose icons are on most Macs (Apple's own) or on
-        // a typical developer's, and cities are spread across continents so
+        // other. Every app ships with macOS, so its real icon shows on
+        // whichever Mac takes the screenshots (#814), and cities are spread across continents so
         // clustering and the antimeridian arc both have something to do.
         typealias Endpoint = (name: String, path: String, bundle: String?, host: String, ip: String,
                               city: String, code: String, lat: Double, lon: Double,
@@ -429,20 +420,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             ("Safari", "/Applications/Safari.app", "com.apple.Safari", "www.apple.com", "17.253.144.10", "Cupertino", "US", 37.32, -122.03, 412_000_000, 18_400_000, false),
             ("Safari", "/Applications/Safari.app", "com.apple.Safari", "github.com", "140.82.121.4", "Frankfurt", "DE", 50.11, 8.68, 286_000_000, 31_000_000, false),
             ("Safari", "/Applications/Safari.app", "com.apple.Safari", "www.theverge.com", "151.101.1.52", "London", "GB", 51.51, -0.13, 64_000_000, 2_400_000, false),
-            ("Arc", "/Applications/Arc.app", "company.thebrowser.Browser", "www.youtube.com", "142.250.203.110", "Warsaw", "PL", 52.23, 21.01, 2_940_000_000, 48_000_000, false),
-            ("Arc", "/Applications/Arc.app", "company.thebrowser.Browser", "fonts.gstatic.com", "2a00:1450:4001:82f::2003", "Frankfurt", "DE", 50.11, 8.68, 22_800_000, 1_900_000, false),
-            ("Arc", "/Applications/Arc.app", "company.thebrowser.Browser", "stats.g.doubleclick.net", "142.250.27.154", "Brussels", "BE", 50.85, 4.35, 0, 1_200, true),
-            ("Arc", "/Applications/Arc.app", "company.thebrowser.Browser", "", "203.0.113.42", "Singapore", "SG", 1.35, 103.82, 5_400_000, 900_000, false),
-            ("Xcode", "/Applications/Xcode.app", "com.apple.dt.Xcode", "developer.apple.com", "17.253.27.204", "San Jose", "US", 37.34, -121.89, 1_860_000_000, 9_800_000, false),
-            ("Xcode", "/Applications/Xcode.app", "com.apple.dt.Xcode", "devimages-cdn.apple.com", "17.253.85.201", "Tokyo", "JP", 35.68, 139.69, 412_000_000, 3_100_000, false),
-            ("Discord", "/Applications/Discord.app", "com.hnc.Discord", "gateway.discord.gg", "162.159.128.233", "Amsterdam", "NL", 52.37, 4.90, 768_000_000, 95_000_000, false),
-            ("Discord", "/Applications/Discord.app", "com.hnc.Discord", "cdn.discordapp.com", "162.159.130.234", "Paris", "FR", 48.86, 2.35, 96_000_000, 7_300_000, false),
+            ("Safari", "/Applications/Safari.app", "com.apple.Safari", "stats.g.doubleclick.net", "142.250.27.154", "Brussels", "BE", 50.85, 4.35, 0, 1_200, true),
+            ("TV", "/System/Applications/TV.app", "com.apple.TV", "play-edge.itunes.apple.com", "17.253.115.201", "Warsaw", "PL", 52.23, 21.01, 2_940_000_000, 48_000_000, false),
+            ("TV", "/System/Applications/TV.app", "com.apple.TV", "is1-ssl.mzstatic.com", "2a01:b740:a42:200::3", "Frankfurt", "DE", 50.11, 8.68, 22_800_000, 1_900_000, false),
+            ("TV", "/System/Applications/TV.app", "com.apple.TV", "", "203.0.113.42", "Singapore", "SG", 1.35, 103.82, 5_400_000, 900_000, false),
+            ("App Store", "/System/Applications/App Store.app", "com.apple.AppStore", "osxapps.itunes.apple.com", "17.253.27.204", "San Jose", "US", 37.34, -121.89, 1_860_000_000, 9_800_000, false),
+            ("App Store", "/System/Applications/App Store.app", "com.apple.AppStore", "apps.mzstatic.com", "17.253.85.201", "Tokyo", "JP", 35.68, 139.69, 412_000_000, 3_100_000, false),
+            ("Messages", "/System/Applications/Messages.app", "com.apple.MobileSMS", "init.ess.apple.com", "17.188.182.10", "Amsterdam", "NL", 52.37, 4.90, 768_000_000, 95_000_000, false),
+            ("Messages", "/System/Applications/Messages.app", "com.apple.MobileSMS", "content.icloud.com", "17.248.211.66", "Paris", "FR", 48.86, 2.35, 96_000_000, 7_300_000, false),
             ("Music", "/System/Applications/Music.app", "com.apple.Music", "aod.itunes.apple.com", "17.253.53.207", "Stockholm", "SE", 59.33, 18.06, 1_240_000_000, 6_200_000, false),
             ("Mail", "/System/Applications/Mail.app", "com.apple.mail", "imap.mail.me.com", "17.42.251.41", "Ashburn", "US", 39.04, -77.49, 182_000_000, 24_000_000, false),
             ("Mail", "/System/Applications/Mail.app", "com.apple.mail", "outlook.office365.com", "52.97.146.162", "Dublin", "IE", 53.35, -6.26, 96_000_000, 12_000_000, false),
-            ("Claude", "/Applications/Claude.app", "com.anthropic.claudefordesktop", "api.anthropic.com", "160.79.104.10", "San Francisco", "US", 37.77, -122.42, 322_000_000, 58_000_000, false),
-            ("WhatsApp", "/Applications/WhatsApp.app", "net.whatsapp.WhatsApp", "g.whatsapp.net", "157.240.17.52", "São Paulo", "BR", -23.55, -46.63, 80_000_000, 30_000_000, false),
-            ("Zed", "/Applications/Zed.app", "dev.zed.Zed", "api.zed.dev", "104.18.22.183", "Sydney", "AU", -33.87, 151.21, 51_500_000, 6_700_000, false)
+            ("Podcasts", "/System/Applications/Podcasts.app", "com.apple.podcasts", "podcasts.apple.com", "17.253.17.208", "San Francisco", "US", 37.77, -122.42, 322_000_000, 58_000_000, false),
+            ("Maps", "/System/Applications/Maps.app", "com.apple.Maps", "gspe35-ssl.ls.apple.com", "17.253.97.202", "São Paulo", "BR", -23.55, -46.63, 80_000_000, 30_000_000, false),
+            ("Weather", "/System/Applications/Weather.app", "com.apple.weather", "weatherkit.apple.com", "17.253.57.198", "Sydney", "AU", -33.87, 151.21, 51_500_000, 6_700_000, false)
         ]
         state.connections = endpoints.enumerated().map { index, e in
             Connection(pid: Int32(600 + index),
@@ -498,21 +489,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // Synthetic rules so the demo showcases the populated Rules manager
         state.rules = [
             Rule(processBundleId: "com.apple.Music", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Music.app", processName: "Music", remoteHost: "*.itunes.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 100, profile: "default", notes: "Allow audio streaming", lastUsedAt: now.addingTimeInterval(-120), hitCount: 482),
-            Rule(processBundleId: "com.apple.dt.Xcode", processPath: "/Applications/Xcode.app", processName: "Xcode", remoteHost: "*.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 90, profile: "default", lastUsedAt: now.addingTimeInterval(-3600), hitCount: 31),
-            Rule(processBundleId: "company.thebrowser.Browser", processPath: "/Applications/Arc.app", processName: "Arc", remoteHost: "*.youtube.com", direction: .outgoing, action: .allow, scope: .domain, priority: 80, profile: "default", hitCount: 1290),
-            Rule(processBundleId: "com.hnc.Discord", processPath: "/Applications/Discord.app", processName: "Discord", remoteHost: "*.discord.gg", direction: .outgoing, action: .allow, scope: .domain, priority: 70, profile: "default", hitCount: 96),
-            Rule(processBundleId: "com.hnc.Discord", processPath: "/Applications/Discord.app", processName: "Discord", remoteHost: "science.discord.com", direction: .outgoing, action: .deny, scope: .domain, priority: 95, profile: "default", notes: "Block telemetry", hitCount: 211),
+            Rule(processBundleId: "com.apple.AppStore", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/App Store.app", processName: "App Store", remoteHost: "*.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 90, profile: "default", lastUsedAt: now.addingTimeInterval(-3600), hitCount: 31),
+            Rule(processBundleId: "com.apple.Safari", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/Applications/Safari.app", processName: "Safari", remoteHost: "*.youtube.com", direction: .outgoing, action: .allow, scope: .domain, priority: 80, profile: "default", hitCount: 1290),
+            Rule(processBundleId: "com.apple.MobileSMS", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Messages.app", processName: "Messages", remoteHost: "*.ess.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 70, profile: "default", hitCount: 96),
+            Rule(processBundleId: "com.apple.podcasts", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Podcasts.app", processName: "Podcasts", remoteHost: "xp.apple.com", direction: .outgoing, action: .deny, scope: .domain, priority: 95, profile: "default", notes: "Block telemetry", hitCount: 211),
             Rule(remoteHost: "*.doubleclick.net", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Ad/tracker", hitCount: 3771),
             Rule(remoteHost: "*.facebook.com", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Tracker", hitCount: 845),
-            Rule(processBundleId: "com.anthropic.claudefordesktop", processTeamId: "Q6L2SF6YDW", processPath: "/Applications/Claude.app", processName: "Claude", remoteHost: "api.anthropic.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-40), hitCount: 1204),
-            Rule(processBundleId: "dev.zed.Zed", processTeamId: "MQ55VZLNZQ", processPath: "/Applications/Zed.app", processName: "Zed", remoteHost: "*.zed.dev", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", temporary: true, expiresAt: now.addingTimeInterval(3600), hitCount: 12),
+            Rule(processBundleId: "com.apple.podcasts", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Podcasts.app", processName: "Podcasts", remoteHost: "podcasts.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-40), hitCount: 1204),
+            Rule(processBundleId: "com.apple.weather", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Weather.app", processName: "Weather", remoteHost: "*.weather.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", temporary: true, expiresAt: now.addingTimeInterval(3600), hitCount: 12),
             Rule(processBundleId: "com.apple.Safari", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/Applications/Safari.app", processName: "Safari", remoteHost: "github.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", lastUsedAt: now.addingTimeInterval(-300), hitCount: 640),
             Rule(processBundleId: "com.apple.mail", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Mail.app", processName: "Mail", remoteHost: "*.mail.me.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 2210),
             Rule(processBundleId: "com.apple.mail", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Mail.app", processName: "Mail", remoteHost: "outlook.office365.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 388),
-            Rule(processBundleId: "company.thebrowser.Browser", processPath: "/Applications/Arc.app", processName: "Arc", remoteHost: "*.google-analytics.com", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Tracker", hitCount: 1532),
+            Rule(processBundleId: "com.apple.Safari", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/Applications/Safari.app", processName: "Safari", remoteHost: "*.google-analytics.com", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Tracker", hitCount: 1532),
             Rule(remoteHost: "*.scorecardresearch.com", direction: .outgoing, action: .deny, scope: .domain, priority: 60, profile: "default", notes: "Tracker", hitCount: 97),
-            Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "*.whatsapp.net", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 902),
-            Rule(processBundleId: "net.whatsapp.WhatsApp", processPath: "/Applications/WhatsApp.app", processName: "WhatsApp", remoteHost: "157.240.0.0/16", remoteIP: "157.240.0.0/16", direction: .outgoing, action: .ask, scope: .ip, priority: 40, profile: "default", hitCount: 0)
+            Rule(processBundleId: "com.apple.Maps", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Maps.app", processName: "Maps", remoteHost: "*.ls.apple.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "default", hitCount: 902),
+            Rule(processBundleId: "com.apple.Maps", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Maps.app", processName: "Maps", remoteHost: "17.253.0.0/16", remoteIP: "17.253.0.0/16", direction: .outgoing, action: .ask, scope: .ip, priority: 40, profile: "default", hitCount: 0)
         ]
         if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] == "rules-webcontent" {
             state.rules.append(Rule(processPath: Self.demoWebKitNetworkingPath, processName: "com.apple.WebKit.Networking",
@@ -523,8 +514,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // Rules of a profile that isn't active, so the Rules window shows
         // them as not in force and the Profiles counts include them.
         state.adoptDemoRulesInEveryProfile(state.rules + [
-            Rule(processBundleId: "com.microsoft.teams2", processPath: "/Applications/Microsoft Teams.app", processName: "Microsoft Teams", remoteHost: "*.teams.microsoft.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0),
-            Rule(processBundleId: "com.tinyspeck.slackmacgap", processPath: "/Applications/Slack.app", processName: "Slack", remoteHost: "*.slack.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0)
+            Rule(processBundleId: "com.apple.iCal", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Calendar.app", processName: "Calendar", remoteHost: "outlook.office365.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0),
+            Rule(processBundleId: "com.apple.Notes", processTeamId: CodeSigningIdentity.appleTeam, processPath: "/System/Applications/Notes.app", processName: "Notes", remoteHost: "*.icloud.com", direction: .outgoing, action: .allow, scope: .domain, priority: 50, profile: "Work", hitCount: 0)
         ])
 
         // Synthetic blocklists. They are seeded straight into the profile
