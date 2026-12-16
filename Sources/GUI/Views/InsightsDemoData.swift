@@ -47,7 +47,8 @@ enum InsightsDemoData {
         ("com.hnc.Discord", "Discord", "/Applications/Discord.app", [
             Row("gateway.discord.gg", "162.159.128.233", 7_800, 768_000_000, 95_000_000, otherApps: 0, allowed: 7_800),
             Row("cdn.discordapp.com", "162.159.130.234", 1_320, 96_000_000, 7_300_000, otherApps: 0, allowed: 908, blocked: 412),
-            Row("science.discord.com", "162.159.135.232", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412)
+            Row("science.discord.com", "162.159.135.232", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412),
+            Row(nil, "192.0.2.51", 38, 784_000, 196_000, otherApps: 2, allowed: 38)
         ]),
         ("com.apple.Safari", "Safari", "/Applications/Safari.app", [
             Row("www.apple.com", "17.253.144.10", 4_200, 412_000_000, 21_000_000, otherApps: 1, allowed: 4_200),
@@ -67,7 +68,11 @@ enum InsightsDemoData {
         ("net.whatsapp.WhatsApp", "WhatsApp", "/Applications/WhatsApp.app", [
             Row("web.whatsapp.com", "157.240.17.52", 5_420, 22_000_000, 18_000_000, otherApps: 0, allowed: 5_420),
             Row("mmg.whatsapp.net", "157.240.17.60", 636, 57_900_000, 11_900_000, otherApps: 0, allowed: 636),
-            Row("crashlogs.whatsapp.net", "157.240.17.61", 44, 100_000, 100_000, otherApps: 0, allowed: 44)
+            Row("crashlogs.whatsapp.net", "157.240.17.61", 44, 100_000, 100_000, otherApps: 0, allowed: 44),
+            Row(nil, "192.0.2.51", 15, 280_000, 70_000, otherApps: 2, allowed: 15)
+        ]),
+        ("/usr/bin/curl", "curl", "/usr/bin/curl", [
+            Row(nil, "192.0.2.51", 7, 72_000, 18_000, otherApps: 2, allowed: 7)
         ]),
         ("dev.zed.Zed", "Zed", "/Applications/Zed.app", [
             Row("api.zed.dev", "104.21.40.51", 316, 43_200_000, 5_780_000, otherApps: 0, allowed: 316),
@@ -95,12 +100,9 @@ enum InsightsDemoData {
         case "198.51.100.77":
             return [reaching(app(named: "dev.zed.Zed"), 96, 9_220_000)]
         case "192.0.2.51":
-            let curl = InsightsAppSummary(appIdentity: "/usr/bin/curl", displayName: "curl",
-                                          processBundleId: nil, processPath: "/usr/bin/curl",
-                                          destinationCount: 1, connectionCount: 7,
-                                          bytesIn: 90_000, bytesOut: 20_000, lastSeen: now)
             return [reaching(app(named: "com.hnc.Discord"), 38, 980_000),
-                    reaching(app(named: "net.whatsapp.WhatsApp"), 15, 350_000), curl]
+                    reaching(app(named: "net.whatsapp.WhatsApp"), 15, 350_000),
+                    reaching(app(named: "/usr/bin/curl"), 7, 90_000)]
         default:
             // An Apps-tab destination: the app it belongs to, then as many
             // others as its "also contacted by" note says.
@@ -129,7 +131,7 @@ enum InsightsDemoData {
         InsightsUnresolvedDestination(remoteIP: "198.51.100.77", connectionCount: 96, appCount: 1,
                                       appNames: ["Zed"], bytesIn: 8_300_000, bytesOut: 920_000, lastSeen: now),
         InsightsUnresolvedDestination(remoteIP: "192.0.2.51", connectionCount: 60, appCount: 3,
-                                      appNames: [], bytesIn: 1_200_000, bytesOut: 240_000, lastSeen: now)
+                                      appNames: [], bytesIn: 1_136_000, bytesOut: 284_000, lastSeen: now)
     ]
 
     static let proposals: [InsightsProposedRule] = [
