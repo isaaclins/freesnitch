@@ -193,9 +193,16 @@ freefirewall doctor --json | jq '.data.findings'
 - helper reachability and version
 - system extension approval
 - content filter installation and enabled state
-- extension XPC reachability
-- rule snapshot delivery over XPC
 - read-only pf anchor syntax validation
+
+`doctor` cannot directly check whether the network extension's XPC service is
+reachable or whether a rule snapshot reached it. On the shipping build the CLI
+has no way to query that service, so the `extension_running` and
+`filter_snapshot` findings are reported as `unknown`, not as failures. Do not
+read them as a missing extension or snapshot. An `unknown` finding does not set
+the exit code, so `doctor` currently returns `68` only when the extension is not
+approved, and never returns `70`. A monitor-only build reports both findings as
+`ok`, because it expects no extension.
 
 A malformed host specification is reported as a whole-ruleset failure with the
 next action. Doctor does not install, unload, or rewrite pf rules.
