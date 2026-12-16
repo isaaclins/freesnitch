@@ -822,9 +822,13 @@ struct RulesManagerView: View {
             }
             .width(min: 78, max: 130)
 
+            // A switched-on rule of a profile that isn't active reads "Not
+            // active", not "Enabled": nothing enforces it right now (#840).
             TableColumn("Status", value: \.statusSortKey) { rule in
-                Text(rule.statusLabel)
-                    .foregroundStyle(rule.enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                let status = RuleStatus(rule, activeProfile: activeProfileName)
+                Text(status.label)
+                    .foregroundStyle(status.inForce ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .help(statusHelp(status))
             }
             // Wide enough for the longest value it can hold. At 64 it
             // truncated "Temporary" to "Tempora..." (#105).
@@ -906,7 +910,18 @@ struct RulesManagerView: View {
     }
 
     private var sortedRules: [Rule] {
-        filteredRules.sorted(using: sortOrder)
+        let sorted = filteredRules.sorted(using: sortOrder)
+        // The Status column's key path can't see the active profile, so a
+        // sort by Status ranks with `RuleStatus` instead. The sort is stable:
+        // rows with the same status keep the order of the other columns.
+        guard let first = sortOrder.first, first.keyPath == \Rule.statusSortKey else { return sorted }
+        let active = activeProfileName
+        let forward = first.order == .forward
+        return sorted.sorted { a, b in
+            let ra = RuleStatus(a, activeProfile: active).sortRank
+            let rb = RuleStatus(b, activeProfile: active).sortRank
+            return forward ? ra < rb : ra > rb
+        }
     }
 
     private var emptyState: some View {
@@ -1128,7 +1143,7 @@ struct RulesManagerView: View {
                 infoField("Scope", r.scopeLabel)
                 infoField("Priority", "\(r.priority)")
                 infoField("Applies to", appliesToDetail(r))
-                infoField("Status", r.statusLabel)
+                infoField("Status", RuleStatus(r, activeProfile: activeProfileName).label)
                 infoField("Hits", "\(r.hitCount)")
                 // The counts alone never said whether a rule was still live,
                 // and a Temporary rule never said when it ends (#134).
@@ -1257,6 +1272,12 @@ struct RulesManagerView: View {
             return String(localized: "\(Profile.quoted(r.profile)) is the active profile, so this rule applies now.")
         }
         return String(localized: "Dormant until \(Profile.quoted(r.profile)) is the active profile.")
+    }
+
+    /// Only a rule that waits says why; the other statuses say it all.
+    private func statusHelp(_ status: RuleStatus) -> String {
+        guard case .notActive(let profile) = status else { return "" }
+        return String(localized: "Dormant until \(Profile.quoted(profile)) is the active profile.")
     }
 
     private func ruleHost(_ r: Rule) -> String {
@@ -2235,12 +2256,6 @@ extension Rule {
 
     var appliesToLabel: String { profile == Profile.alwaysName ? String(localized: "Always", comment: "The rule layer that applies in every profile") : profile }
 
-    /// Whether this rule's profile is applying. It says nothing about the
-    /// rule's own switch, which the Status column carries.
-    func appliesNow(in activeProfile: String) -> Bool {
-        profile == Profile.alwaysName || profile == activeProfile
-    }
-
     var actionLabel: String { action.rulesPageLabel }
 
     var actionSymbol: String {
@@ -2269,12 +2284,9 @@ extension Rule {
         }
     }
 
-    var statusLabel: String {
-        if !enabled { return String(localized: "Disabled", comment: "Rule status") }
-        if temporary { return String(localized: "rule-status.temporary", defaultValue: "Temporary", comment: "Rule status: this one rule is temporary") }
-        return String(localized: "Enabled", comment: "Rule status")
-    }
-
+    /// The Status column's sort key. It names the column for the table's
+    /// sort order; `sortedRules` ranks by `RuleStatus`, which also knows the
+    /// active profile (#840).
     var statusSortKey: Int {
         if !enabled { return 0 }
         if temporary { return 1 }
