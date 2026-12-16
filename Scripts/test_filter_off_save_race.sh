@@ -24,7 +24,18 @@ kill_tree() {
   for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
   kill -KILL "$1" 2>/dev/null || true
 }
-trap 'for pid in $(jobs -p); do kill_tree "$pid"; done; rm -rf "$TMP"' EXIT
+# What the mutations write to stderr waits in a file and is shown last, so a
+# missed mutation ends the log with its own line (#837).
+: > "$TMP/errors"
+cleanup() {
+  local pid pids
+  pids="$(jobs -p)"
+  disown -a # or bash reports every job stopped here ("Killed: 9 ...")
+  for pid in $pids; do kill_tree "$pid"; done
+  cat "$TMP/errors" >&2
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
 
 compile_harness() {
   local dir="$TMP/harness"
@@ -421,7 +432,7 @@ in_background() {
     wait "${mutation_pids[0]}" || stop_mutations
     mutation_pids=("${mutation_pids[@]:1}")
   fi
-  "$@" &
+  "$@" 2>>"$TMP/errors" &
   mutation_pids+=("$!")
 }
 wait_for_mutations() {
