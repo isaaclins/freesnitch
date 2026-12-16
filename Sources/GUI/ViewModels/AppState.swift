@@ -910,9 +910,10 @@ final class AppState: ObservableObject {
             closeAlert(id: id, because: closing)
         case .answeredFromCommandLine:
             closeAlert(id: id, because: closing)
-        case .answeredHere:
+        case .answeredHere, .decidedByRememberedRule:
             // Never comes from the helper: an answer given in this app closed
-            // the question in resolveAlert already.
+            // the question, and the ones its rule decides, in resolveAlert
+            // already.
             break
         }
     }
@@ -996,6 +997,14 @@ final class AppState: ObservableObject {
             }
             return
         }
+        // The same app often asks again for the host's other addresses or
+        // ports while this question waited. The rule just made decides those
+        // too, so they close with this answer instead of each needing one.
+        for id in pendingAlerts.idsDecided(by: rule, alongside: rules) {
+            if closeAlert(id: id, because: .decidedByRememberedRule(allow: allow)) {
+                withdrawPendingAlertFromHelper(id)
+            }
+        }
         saveRememberedRule(UnsavedRememberedAnswer(processName: alert.connection.processName,
                                                    destination: alert.connection.remoteHost.isEmpty
                                                        ? alert.connection.remoteIP
@@ -1010,7 +1019,11 @@ final class AppState: ObservableObject {
     /// to the alert window with the reason, instead of only a log line in
     /// Settings that nobody answering an alert would see (#246).
     private func saveRememberedRule(_ answer: UnsavedRememberedAnswer) {
-        helper.addRule(answer.rule) { [weak self] ok, message in
+        // The helper decides inside its own transaction whether a stored rule
+        // already says this, and then adds a hit to it instead of storing a
+        // copy. Deciding it here from the app's copy of the rules could write
+        // an old copy over a rule changed since.
+        helper.rememberRule(answer.rule) { [weak self] ok, message in
             guard let self else { return }
             guard ok else {
                 let reason = message.flatMap { $0.isEmpty ? nil : $0 }

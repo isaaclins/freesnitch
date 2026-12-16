@@ -103,6 +103,8 @@ its report in `data` while also setting `ok: false` and including `error`:
 }
 ```
 
+The error object always includes `remediation`, set to `null` when there is no suggested action.
+
 Dates in CLI output are ISO 8601 strings. Helper payloads using the existing
 numeric date representation are accepted on input. `Rule` objects retain the
 shared model fields: `id`, process identity, host and IP selectors, port,
@@ -123,7 +125,7 @@ Command-specific `data` shapes are:
 | `rules export` | a `freesnitch.rules.v1` document, or count and output path when writing a file |
 | monitor views | `requestedLimit`, `returned`, and the relevant array |
 | `monitor summary` | `topProcesses`, `topDomains`, `topCountries`, and country metadata status |
-| `alerts list` | `count`, `appAttached`, `capacity`, `alerts`, and `reason` when the list is empty |
+| `alerts list` | `count`, `appAttached`, `capacity`, `alerts` (each with its `domainLevels`), and `reason` when the list is empty |
 | `alerts answer` | `id`, `state`, `allow`, `decision`, `answeredBy`, `resolvedAt`, `scope`, `remember`, `ruleStored`, `ruleId`, `ruleMessage`, `message` |
 | blocklists | an array of ID, name, URL, enabled state, update time, and entry count |
 | `ip-feeds` and `ip-feed` | `feeds` (each with `id`, `name`, `url`, `enabled`, `lastUpdated`, `entryCount`, `rejectedCount`, `lastError`, `loadedEntryCount`), `status` (`enforcementEnabled`, `loadedEntryCount`, `loadedRangeCount`, `rejectedEntryCount`, `truncated`, `enabledFeedCount`, `failedFeedCount`), and `addressTableRefused` |
@@ -382,11 +384,12 @@ freefirewall alerts list --json | jq '.data.alerts'
 freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny
 freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --remember forever
 freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --deny --scope ip --temporary
+freefirewall alerts answer 01234567-89AB-CDEF-0123-456789ABCDEF --allow --scope domain:example.com --remember forever
 ```
 
 `alerts list` shows every alert waiting for an answer with a stable ID, the
-process, the destination name, the address, the port, and the seconds left
-before the alert expires.
+process, the destination name, the address, the port, the seconds left
+before the alert expires, and the domain levels an answer can cover.
 
 ### The FreeFirewall app must be running
 
@@ -421,7 +424,7 @@ That is not an error, so the exit code stays `0`.
 ### Answering
 
 ```text
-freefirewall alerts answer <ID> --allow|--deny [--scope process|domain|ip|port]
+freefirewall alerts answer <ID> --allow|--deny [--scope process|domain|ip|port|domain:<name>]
                               [--remember <duration>|--temporary] [--json]
 ```
 
@@ -432,11 +435,25 @@ freefirewall alerts answer <ID> --allow|--deny [--scope process|domain|ip|port]
 - `--scope` chooses what a remembered decision applies to and requires
   `--remember` or `--temporary`. Without it, the scope is `domain` when a host
   name is known and `ip` otherwise, which is what the alert panel does.
+- `--scope domain:<name>` covers that name and every name under it, like the
+  alert panel's "cdn.example.com and subdomains", and saves the same
+  `*.<name>` rule. The name has to be one of the alert's domain levels, which
+  `alerts list` shows: the same levels the alert panel offers, the host's
+  parents down to its registrable domain from the Public Suffix List. For
+  `api.cdn.example.com` that is `cdn.example.com` and `example.com`; a shared
+  suffix such as `co.uk` or `github.io` is never one. Any other name is refused
+  before the flow is answered, so the alert can still be answered.
 - Without `--remember` or `--temporary` only this flow is answered and no rule
   is stored, which is the alert panel with "Remember this decision" unchecked.
 
 Rules created this way go through the same helper-owned validation and the same
 policy generation as `rules add`, and appear in `freefirewall rules list`.
+
+A remembered answer that would repeat an enabled rule already stored in the
+active profile (same app, destination, port, verdict, scope, priority and
+group) stores no copy: the stored rule's hit count goes up by one, and its
+expiry is extended if the answer lasts longer. `ruleId` then names that stored
+rule. `rules add` never merges.
 
 ### Timeouts, fail-open, and answering exactly once
 

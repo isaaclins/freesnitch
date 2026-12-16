@@ -68,7 +68,7 @@ struct BlocklistEntriesView: View {
             VStack(spacing: 8) {
                 Spacer()
                 ProgressView()
-                Text("Reading \(blocklist.name)\u{2026}")
+                Text("Reading \u{201C}\(blocklist.name)\u{201D}\u{2026}")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -77,7 +77,7 @@ struct BlocklistEntriesView: View {
         } else if let page, page.entries.isEmpty {
             message(searchText.isEmpty
                     ? String(localized: "Nothing has been downloaded for this list yet.")
-                    : String(localized: "Nothing in \(blocklist.name) matches \u{201C}\(searchText)\u{201D}."),
+                    : String(localized: "Nothing in \u{201C}\(blocklist.name)\u{201D} matches \u{201C}\(searchText)\u{201D}."),
                     symbol: searchText.isEmpty ? "shield.lefthalf.filled" : "magnifyingglass",
                     tint: .secondary) {
                 // The download is the answer to this sentence, so it is offered
@@ -109,7 +109,7 @@ struct BlocklistEntriesView: View {
                 guard let entry = selection else { return [] }
                 return [NSItemProvider(object: entry as NSString)]
             }
-            .confirmationDialog("Remove \(pendingEntryRemoval ?? String(localized: "this name")) from \(blocklist.name)?",
+            .confirmationDialog("Remove \(pendingEntryRemoval ?? String(localized: "this name")) from \u{201C}\(blocklist.name)\u{201D}?",
                                 isPresented: Binding(get: { pendingEntryRemoval != nil },
                                                      set: { if !$0 { pendingEntryRemoval = nil } }),
                                 titleVisibility: .visible) {

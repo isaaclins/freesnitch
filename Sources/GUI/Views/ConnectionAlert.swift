@@ -67,9 +67,23 @@ struct ConnectionAlertView: View {
 
     /// The scopes this connection can really be remembered at. Without a
     /// known address and port, "This address and port" would save a rule for
-    /// the address on every port (#223), so it is not offered.
+    /// the address on every port (#223), so it is not offered. A host name
+    /// adds its domain levels down to the registrable domain; without the
+    /// bundled suffix list there are none, never a guess.
     private var availableScopes: [AppState.RememberScope] {
-        alert.connection.availableRememberScopes
+        guard let suffixes = PublicSuffixList.bundled else { return alert.connection.availableRememberScopes }
+        return alert.connection.rememberScopes(suffixes: suffixes)
+    }
+
+    /// The picker's words for a scope. "This host" names the host when the
+    /// connection has a name, so the levels under it read as one list:
+    /// api.cdn.example.com, cdn.example.com and subdomains, example.com and
+    /// subdomains.
+    private func title(for scope: AppState.RememberScope) -> String {
+        if scope == .thisHost, let host = alert.connection.rememberedHostDestination.host {
+            return host
+        }
+        return scope.title
     }
 
     /// The choice as this alert can have it: "This address and port" is not
@@ -111,6 +125,8 @@ struct ConnectionAlertView: View {
                 return String(localized: "Creates a rule for \(name) reaching this destination, \(howLong).")
             }
             return String(localized: "Creates a rule for \(name) reaching \(host), \(howLong).")
+        case .domain(let level):
+            return String(localized: "Creates a rule for \(name) reaching \(level) and its subdomains, \(howLong).")
         case .thisAddressAndPort:
             let address = alert.connection.remoteIP.isEmpty ? host : alert.connection.remoteIP
             let port = alert.connection.remotePort
@@ -207,7 +223,7 @@ struct ConnectionAlertView: View {
             Form {
                 Toggle("Remember this decision", isOn: choice(\.remember))
                 Picker("Applies to", selection: Binding(get: { effectiveScope }, set: { pick(\.scope, $0) })) {
-                    ForEach(availableScopes) { s in Text(s.title).tag(s) }
+                    ForEach(availableScopes) { s in Text(title(for: s)).tag(s) }
                 }.disabled(!remember)
                 Picker("Expires", selection: choice(\.duration)) {
                     ForEach(AppState.RememberDuration.allCases) { d in Text(d.title).tag(d) }
@@ -487,11 +503,19 @@ struct AlertWindowContent: View {
 }
 
 extension AlertRememberScope: Identifiable {
-    public var id: String { rawValue }
+    public var id: String {
+        switch self {
+        case .anywhere: return "anywhere"
+        case .thisHost: return "thisHost"
+        case .domain(let level): return "domain:" + level
+        case .thisAddressAndPort: return "thisAddressAndPort"
+        }
+    }
     var title: String {
         switch self {
         case .anywhere: return String(localized: "Anywhere")
         case .thisHost: return String(localized: "This host")
+        case .domain(let level): return String(localized: "\(level) and subdomains", comment: "An alert scope: a domain such as example.com and every name under it")
         case .thisAddressAndPort: return String(localized: "This address and port")
         }
     }

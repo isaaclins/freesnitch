@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Blocked %@ from reaching %@ with the rule just remembered for another of its questions." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
     "Could not download %@." : {
       "comment" : "The value is one or more blocklist names.",
       "localizations" : {
@@ -2492,7 +2512,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%#@a@, %#@p@ (профиль «%3$@»)"
+            "value" : "%#@a@, %#@p@ (профиль %3$@)"
           },
           "substitutions" : {
             "a" : {
@@ -3393,16 +3413,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Всегда"
-          }
-        }
-      }
-    },
-    "An app" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приложение"
           }
         }
       }
@@ -9149,17 +9159,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В разделе «%@» пусто"
-          }
-        }
-      }
-    },
-    "Nothing in %@ matches “%@”." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В «%@» нет совпадений с «%@»."
+            "value" : "В разделе %@ пусто"
           }
         }
       }
@@ -10173,16 +10173,6 @@
         }
       }
     },
-    "Reading %@…" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтение «%@»…"
-          }
-        }
-      }
-    },
     "Reading the effective DoH upstream timed out. Restart the helper to finish the update." : {
       "localizations" : {
         "ru" : {
@@ -10399,26 +10389,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить"
-          }
-        }
-      }
-    },
-    "Remove %@ from %@?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить %@ из «%@»?"
-          }
-        }
-      }
-    },
-    "Remove %@?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить «%@»?"
           }
         }
       }
@@ -14226,7 +14196,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать «%@» здесь"
+            "value" : "Использовать %@ здесь"
           }
         }
       }
@@ -14276,7 +14246,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использовать в «%@»"
+            "value" : "Использовать в %@"
           }
         }
       }
@@ -16314,32 +16284,236 @@
         }
       }
     },
-    "Install Command replaces it with `freefirewall`." : {
+    "an app" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Установить команду» заменит её на `freefirewall`."
+            "value" : "Приложение"
           }
         }
       }
     },
-    "Type `freefirewall` instead." : {
+    "%lld lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer them." : {
+      "comment" : "The number counts DNS lookups.",
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lookup went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lookups went to your network's DNS unencrypted in the last 10 minutes, because the DNS over HTTPS server did not answer them."
+                }
+              }
+            }
+          }
+        },
         "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вместо неё вводите `freefirewall`."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запрос за последние 10 минут ушёл на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на него не ответил."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              }
+            }
           }
         }
       }
     },
-    "The `freesnitch` command from before the rename no longer works. %@" : {
+    "Install Command replaces it with “freefirewall”." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Команда `freesnitch`, оставшаяся с прежнего названия, больше не работает. %@"
+            "value" : "«Установить команду» заменит её на «freefirewall»."
+          }
+        }
+      }
+    },
+    "Type “freefirewall” instead." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вместо неё вводите «freefirewall»."
+          }
+        }
+      }
+    },
+    "The “freesnitch” command from before the rename no longer works. %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Команда «freesnitch», оставшаяся с прежнего названия, больше не работает. %@"
+          }
+        }
+      }
+    },
+    "Nothing in “%@” matches “%@”." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В «%@» нет совпадений с «%@»."
+          }
+        }
+      }
+    },
+    "Reading “%@”…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение «%@»…"
+          }
+        }
+      }
+    },
+    "Remove %@ from “%@”?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить %@ из «%@»?"
+          }
+        }
+      }
+    },
+    "Remove “%@”?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить «%@»?"
+          }
+        }
+      }
+    },
+    "Remove this blocklist?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить этот список блокировки?"
+          }
+        }
+      }
+    },
+    "FreeFirewall is turned off, but its firewall rules may still be loaded, so this Mac may still be filtering with them. Try again to clear them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall выключен, но его правила брандмауэра могут оставаться загруженными, поэтому этот Mac может по-прежнему фильтровать трафик по ним. Повторите попытку, чтобы снять их."
+          }
+        }
+      }
+    },
+    "FreeFirewall is turned off and its firewall rules are cleared, so it isn’t protecting this Mac. Try again to remove the rest." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall выключен, а его правила брандмауэра сняты, поэтому он не защищает этот Mac. Повторите попытку, чтобы удалить остальное."
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t empty its firewall rules file" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось очистить файл правил брандмауэра"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t clear its firewall rules" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось снять свои правила брандмауэра"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t remove the freefirewall command" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось удалить команду freefirewall"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t delete its connection history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось удалить историю соединений"
+          }
+        }
+      }
+    },
+    "FreeFirewall couldn’t delete its rules database" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall не удалось удалить базу данных правил"
+          }
+        }
+      }
+    },
+    "%@ and subdomains" : {
+      "comment" : "An alert scope: a domain such as example.com and every name under it",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ и поддомены"
+          }
+        }
+      }
+    },
+    "Creates a rule for %@ reaching %@ and its subdomains, %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создаёт правило для %@ при подключении к %@ и его поддоменам, %@."
           }
         }
       }

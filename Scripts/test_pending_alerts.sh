@@ -912,7 +912,7 @@ struct AlertQueueHarness {
         // A connection with no name or host still leaves a readable line.
         do {
             let line = AlertSilentAllow.unanswered.logLine(for: connection("", host: "", ip: ""))
-            check(line.message == "Allowed An app to reach a destination, because nobody answered the question in time.",
+            check(line.message == "Allowed an app to reach a destination, because nobody answered the question in time.",
                   "a line for a nameless connection still names the app and destination with a fallback")
         }
 
@@ -986,7 +986,7 @@ require_text "$HELPER" "if !XPCPeerValidator.isCLI(newConnection) {" \
 require_text "$HELPER" "XPCPeerValidator.isCLI(connection)" \
   "the helper refuses a pending alert registration from the CLI"
 # A remembered CLI answer is stored in the profile that is enforced (#201).
-require_text "$HELPER" "storedProfile = updated.appendToActiveProfile(rule).profile" \
+require_text "$HELPER" "storedRule = updated.rememberInActiveProfile(rule, at: now)" \
   "the helper stores a remembered CLI answer in the active profile"
 # Fail open is still the extension's answer to an unanswered flow.
 # (PausedFlowResumer settles the ask as `.unanswered` at the deadline;

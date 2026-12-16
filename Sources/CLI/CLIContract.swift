@@ -61,6 +61,20 @@ struct CLIErrorPayload: Encodable {
     let message: String
     let remediation: String?
     let exitCode: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case code, message, remediation, exitCode
+    }
+
+    /// Written by hand so `remediation` is always present as `null` when
+    /// absent; synthesized encoding omits nil optionals.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(code, forKey: .code)
+        try container.encode(message, forKey: .message)
+        if let remediation { try container.encode(remediation, forKey: .remediation) } else { try container.encodeNil(forKey: .remediation) }
+        try container.encode(exitCode, forKey: .exitCode)
+    }
 }
 
 extension CLIErrorPayload {
@@ -238,10 +252,16 @@ enum CLIOutput {
         if let data = try? CLIJSON.encode(CLIEnvelope<EmptyPayload>.failure(command: command, error: error)) {
             return data
         }
+        return encodingFailureFallback(command: command, error: error)
+    }
+
+    static func encodingFailureFallback(command: String, error: CLIError) -> Data {
         let object: [String: Any] = [
             "schema": CLIEnvelope<EmptyPayload>.schema, "command": command, "ok": false,
             "exitCode": error.exitCode.rawValue, "data": NSNull(),
-            "error": ["code": error.code, "message": error.message, "exitCode": error.exitCode.rawValue],
+            "error": ["code": error.code, "message": error.message,
+                      "remediation": error.remediation.map { $0 as Any } ?? NSNull(),
+                      "exitCode": error.exitCode.rawValue],
         ]
         return (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
     }

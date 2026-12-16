@@ -47,7 +47,8 @@ enum InsightsDemoData {
         ("com.apple.MobileSMS", "Messages", "/System/Applications/Messages.app", [
             Row("init.ess.apple.com", "17.188.182.10", 7_800, 768_000_000, 95_000_000, otherApps: 0, allowed: 7_800),
             Row("content.icloud.com", "17.248.211.66", 1_320, 96_000_000, 7_300_000, otherApps: 0, allowed: 908, blocked: 412),
-            Row("metrics.icloud.com", "17.248.211.70", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412)
+            Row("metrics.icloud.com", "17.248.211.70", 412, 1_200_000, 2_100_000, otherApps: 0, allowed: 412),
+            Row(nil, "192.0.2.51", 38, 784_000, 196_000, otherApps: 2, allowed: 38)
         ]),
         ("com.apple.Safari", "Safari", "/Applications/Safari.app", [
             Row("www.apple.com", "17.253.144.10", 4_200, 412_000_000, 21_000_000, otherApps: 1, allowed: 4_200),
@@ -67,7 +68,11 @@ enum InsightsDemoData {
         ("com.apple.Maps", "Maps", "/System/Applications/Maps.app", [
             Row("gspe35-ssl.ls.apple.com", "17.253.97.202", 5_420, 22_000_000, 18_000_000, otherApps: 0, allowed: 5_420),
             Row("cdn3.apple-mapkit.com", "17.253.97.210", 636, 57_900_000, 11_900_000, otherApps: 0, allowed: 636),
-            Row("configuration.ls.apple.com", "17.253.97.211", 44, 100_000, 100_000, otherApps: 0, allowed: 44)
+            Row("configuration.ls.apple.com", "17.253.97.211", 44, 100_000, 100_000, otherApps: 0, allowed: 44),
+            Row(nil, "192.0.2.51", 15, 280_000, 70_000, otherApps: 2, allowed: 15)
+        ]),
+        ("/usr/bin/curl", "curl", "/usr/bin/curl", [
+            Row(nil, "192.0.2.51", 7, 72_000, 18_000, otherApps: 2, allowed: 7)
         ]),
         ("com.apple.weather", "Weather", "/System/Applications/Weather.app", [
             Row("weatherkit.apple.com", "17.253.57.198", 316, 43_200_000, 5_780_000, otherApps: 0, allowed: 316),
@@ -95,12 +100,9 @@ enum InsightsDemoData {
         case "198.51.100.77":
             return [reaching(app(named: "com.apple.weather"), 96, 9_220_000)]
         case "192.0.2.51":
-            let curl = InsightsAppSummary(appIdentity: "/usr/bin/curl", displayName: "curl",
-                                          processBundleId: nil, processPath: "/usr/bin/curl",
-                                          destinationCount: 1, connectionCount: 7,
-                                          bytesIn: 90_000, bytesOut: 20_000, lastSeen: now)
             return [reaching(app(named: "com.apple.MobileSMS"), 38, 980_000),
-                    reaching(app(named: "com.apple.Maps"), 15, 350_000), curl]
+                    reaching(app(named: "com.apple.Maps"), 15, 350_000),
+                    reaching(app(named: "/usr/bin/curl"), 7, 90_000)]
         default:
             // An Apps-tab destination: the app it belongs to, then as many
             // others as its "also contacted by" note says.
@@ -129,7 +131,7 @@ enum InsightsDemoData {
         InsightsUnresolvedDestination(remoteIP: "198.51.100.77", connectionCount: 96, appCount: 1,
                                       appNames: ["Weather"], bytesIn: 8_300_000, bytesOut: 920_000, lastSeen: now),
         InsightsUnresolvedDestination(remoteIP: "192.0.2.51", connectionCount: 60, appCount: 3,
-                                      appNames: [], bytesIn: 1_200_000, bytesOut: 240_000, lastSeen: now)
+                                      appNames: [], bytesIn: 1_136_000, bytesOut: 284_000, lastSeen: now)
     ]
 
     static let proposals: [InsightsProposedRule] = [

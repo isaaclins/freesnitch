@@ -344,7 +344,7 @@ public struct ProfileSwitchNotice: Codable, Hashable, Sendable {
 
     public var message: String {
         guard let pausedProfile, pausedRuleCount > 0 else { return String(localized: "\(activeRuleCount) rules active") }
-        return String(localized: "\(activeRuleCount) rules active, \(pausedRuleCount) \(pausedProfile) rules paused")
+        return String(localized: "\(activeRuleCount) rules active, \(pausedRuleCount) \(Profile.quoted(pausedProfile)) rules paused")
     }
 }
 
@@ -468,12 +468,20 @@ public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// Why the Mac is not pointed at the proxy although the setting is on,
     /// or why its own servers came back.
     public var problem: String?
+    /// Lookups that went to the network's DNS unencrypted in the last
+    /// `unencryptedWindowMinutes` minutes because the DNS over HTTPS server
+    /// could not answer them (#806). Nil from a helper that does not count.
+    public var unencryptedRecently: Int?
+    /// The DNS tab's sentence says "10 minutes": change both together.
+    public static let unencryptedWindowMinutes = 10
 
-    public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil) {
+    public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil,
+                unencryptedRecently: Int? = nil) {
         self.enabled = enabled
         self.pointed = pointed
         self.skipped = skipped
         self.problem = problem
+        self.unencryptedRecently = unencryptedRecently
     }
 }
 
@@ -562,7 +570,11 @@ public struct HelperStatus: Codable, Sendable {
     /// helper without that call drops it unanswered, so the app asks only a
     /// helper that says it has it. Nil from helpers that predate it.
     public var answersRefreshOutcome: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil) {
+    /// True when this helper answers `rememberRule`. Nil from helpers that
+    /// predate it; the app then stores a remembered answer with `addRule`.
+    public var answersRememberRule: Bool?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil) {
+        self.answersRememberRule = answersRememberRule
         self.systemDNS = systemDNS
         self.answersRefreshOutcome = answersRefreshOutcome
         self.dnsQueries = dnsQueries

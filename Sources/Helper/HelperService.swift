@@ -243,8 +243,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     init(listener: NSXPCListener) throws {
         let proxy = DNSProxy()
         self.dns = proxy
+        let networkDNS = SystemNetworkDNSSettings()
+        proxy.handPointed = { SystemDNSSwitch.handPointedFallback(settings: networkDNS) }
         self.systemDNS = SystemDNSSwitch(
-            settings: SystemNetworkDNSSettings(),
+            settings: networkDNS,
             backups: SystemDNSBackupFile(),
             probe: { SystemDNSProbe.answers(name: DNSProxy.probeName, port: proxy.port) },
             onFallbackChange: { servers in proxy.systemFallback = servers })
@@ -902,7 +904,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             pfAnchorAttached: pf.isAnchorAttached,
             answersRefreshOutcome: true,
             dnsQueries: dnsStats.queries,
-            systemDNS: systemDNSStatus
+            systemDNS: systemDNSStatus,
+            answersRememberRule: true
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1066,6 +1069,36 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             }
             // Saved but not enforced is a real difference; say so instead of
             // reporting plain success.
+            do { try applyRulesIfEnforcing() } catch {
+                recordPFError(error)
+                reply(false, "rule saved but the firewall refused it: \(error)")
+                return
+            }
+            reply(true, nil)
+        } catch {
+            reply(false, error.localizedDescription)
+        }
+    }
+
+    func rememberRule(ruleJSON: Data, reply: @escaping (Bool, String?) -> Void) {
+        do {
+            try RuleTransportBoundary.validateSingleRuleBytes(ruleJSON)
+            let rule = try FreeSnitchWireCodec.decode(Rule.self, from: ruleJSON)
+            try RuleTransportBoundary.validate(rule: rule)
+            if let reason = rejectionReason(for: rule) {
+                reply(false, reason)
+                return
+            }
+            let now = Date()
+            _ = try mutatePolicy { draft in
+                // Decided against the stored rules as this commits, the same
+                // way `alerts answer --remember` does: a copy of a stored rule
+                // adds a hit to it, and the profile is the one active now.
+                var updated = draft
+                updated.rememberInActiveProfile(rule, at: now)
+                try RuleTransportBoundary.validateBounds(rules: updated.rules)
+                draft = updated
+            }
             do { try applyRulesIfEnforcing() } catch {
                 recordPFError(error)
                 reply(false, "rule saved but the firewall refused it: \(error)")
@@ -1358,7 +1391,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private var systemDNSStatus: SystemDNSStatus {
         let state = systemDNS.state
         return SystemDNSStatus(enabled: systemDNSWanted, pointed: state.pointed,
-                               skipped: state.skipped, problem: state.problem)
+                               skipped: state.skipped, problem: state.problem,
+                               unencryptedRecently: dns.plainFallbacks.count())
     }
 
     func getDoHUpstream(reply: @escaping (String) -> Void) {
@@ -1640,6 +1674,16 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             reply(Data(), error.localizedDescription)
             return
         }
+        // A domain level that is not one of this alert's (#831) is refused
+        // before the claim, so a typo answers nothing and the alert can still
+        // be answered. Only an alert that is still waiting is checked; any
+        // other gets its own reason from the claim below.
+        if let refusal = PendingAlertRuleFactory.refusalBeforeAnswer(decoded,
+                                                                    waiting: pendingAlerts.pending(),
+                                                                    suffixes: PublicSuffixList.bundled) {
+            reply(Data(), "\(refusal); the alert was not answered and is still waiting")
+            return
+        }
         let now = Date()
         // Claim first. The claim is what makes the flow resolve exactly once,
         // so it must not wait behind rule storage.
@@ -1701,6 +1745,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             rule = try PendingAlertRuleFactory.rule(for: alert,
                                                     answer: answer,
                                                     profile: try store.readActiveProfileName(),
+                                                    suffixes: PublicSuffixList.bundled,
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,
@@ -1731,15 +1776,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                               ruleMessage: reason,
                                               message: "\(base) No rule was stored: \(reason)")
         }
-        var storedProfile = rule.profile
+        var storedRule = rule
         do {
             try RuleTransportBoundary.validate(rule: rule)
             _ = try mutatePolicy { draft in
                 // Stamp the profile that is active as this commits, so a
                 // profile switch between building the rule and storing it
                 // cannot park the rule in a profile that is not enforced.
+                // A rule that is already stored counts one more hit instead
+                // of being stored again.
                 var updated = draft
-                storedProfile = updated.appendToActiveProfile(rule).profile
+                storedRule = updated.rememberInActiveProfile(rule, at: now)
                 // The incoming rules were checked in full above. The stored
                 // ones are only bounded: a row saved before a newer content
                 // check (#57, #488) must not refuse every later change.
@@ -1772,9 +1819,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                           resolvedAt: now,
                                           descriptor: alert,
                                           ruleStored: true,
-                                          ruleID: rule.id,
+                                          ruleID: storedRule.id,
                                           ruleMessage: ruleMessage,
-                                          message: "\(base) Remembered \(remembered) with \(scope) scope in the \(storedProfile) profile.")
+                                          message: "\(base) Remembered \(remembered) with \(scope) scope in the \(storedRule.profile) profile.")
     }
 
     /// Kept for apps from before #267; the app now reads the switch from the

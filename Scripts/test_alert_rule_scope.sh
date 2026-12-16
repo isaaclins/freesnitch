@@ -201,11 +201,13 @@ check(remembered(flow(ip: "0.0.0.0", port: 443), .thisHost) == nil && remembered
       "an unspecified destination remembers nothing")
 
 // The GUI is wired to it: AppState stores what rememberedRule returns and the
-// dialog offers only availableRememberScopes.
+// dialog offers only availableRememberScopes, plus the host's domain levels
+// when the bundled suffix list could be read.
 check(source.contains("alert.connection.rememberedRule(scope: scope"),
       "AppState stores the rule rememberedRule builds")
 let view = try String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8)
 check(view.contains("ForEach(availableScopes)") && view.contains("alert.connection.availableRememberScopes")
+        && view.contains("alert.connection.rememberScopes(suffixes: suffixes)")
         && view.contains("scope: effectiveScope"),
       "the alert only offers and answers with the scopes the connection can have")
 check(remembered(numericFlow, .thisHost).map { $0.remoteHost == nil && $0.remoteIP == "203.0.113.10" && $0.scope == .ip } == true,

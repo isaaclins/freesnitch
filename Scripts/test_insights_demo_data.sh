@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression harness for #450.
+# Regression harness for #450 and #706.
 #
 # In demo mode, Insights → Apps said Discord had 4 destinations while selecting
 # it listed 2, and the other apps' counts were typed in by hand next to a
@@ -9,6 +9,8 @@
 # what selecting it shows (destination count, connections, bytes, and blocked,
 # allowed and unfiltered counts), every app has its own rows, and the list is
 # ordered busiest first like the helper's.
+# For an unnamed address, each app shown in its Apps list also has that
+# destination in its own row list, with the same connection count.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -50,6 +52,27 @@ check(apps.map(\.connectionCount) == apps.map(\.connectionCount).sorted(by: >),
 let firstRows = apps.map { InsightsDemoData.destinations(for: $0.appIdentity).map(\.destinationKey) }
 check(Set(firstRows).count == firstRows.count, "no two apps share the same destination list")
 check(InsightsDemoData.destinations(for: "not.a.demo.app").isEmpty, "an unknown app lists nothing")
+
+for entry in InsightsDemoData.unresolved {
+    // The No Name tab asks with the address alone (InsightsView).
+    let reaching = InsightsDemoData.apps(reaching: entry.remoteIP)
+    check(reaching.count == entry.appCount,
+          "\(entry.remoteIP) shows the same number of apps as its No Name row")
+    check(reaching.reduce(0) { $0 + $1.connectionCount } == entry.connectionCount,
+          "\(entry.remoteIP)'s app connection counts add up to its No Name row")
+    check(reaching.reduce(Int64(0)) { $0 + $1.bytesIn + $1.bytesOut } == entry.bytesIn + entry.bytesOut,
+          "\(entry.remoteIP)'s app bytes add up to its No Name row")
+    for app in reaching {
+        let matchingRow = InsightsDemoData.destinations(for: app.appIdentity)
+            .first { $0.remoteIP == entry.remoteIP }
+        check(matchingRow != nil,
+              "\(app.displayName) lists \(entry.remoteIP) in its own destinations")
+        if let matchingRow {
+            check(matchingRow.connectionCount == app.connectionCount,
+                  "\(app.displayName)'s \(entry.remoteIP) count matches its Apps row")
+        }
+    }
+}
 
 exit(failures == 0 ? 0 : 1)
 SWIFT

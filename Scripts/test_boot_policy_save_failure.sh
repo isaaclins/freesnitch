@@ -13,7 +13,79 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-boot-save.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+# Mutations still running in the background stop with the harness, together
+# with whatever they started (an audit, swiftc), before its folder goes.
+# Each process is paused first, so it can neither report its killed child
+# nor start its next step, then its children go, then it does.
+kill_tree() {
+  local child
+  kill -STOP "$1" 2>/dev/null || return 0
+  for child in $(pgrep -P "$1" || true); do kill_tree "$child"; done
+  kill -KILL "$1" 2>/dev/null || true
+}
+trap 'for pid in $(jobs -p); do kill_tree "$pid"; done; rm -rf "$TMP"' EXIT
+
+# Every cycle mutation changes Sources/Shared/BootPolicySaveCycle.swift and
+# nothing else. Compiling all of Shared again for each one was most of this
+# harness's run time (#828). The other Shared files are built once into a
+# library, compiled with -enable-testing so the harness and the mutated file
+# see its internal names through @testable import; each mutation then compiles
+# only the mutated file and the harness, and links. An incremental build does
+# not help here: the cycle is an extension of SharedRuleBridge, so any change
+# to it makes the compiler rebuild nearly every file that uses the bridge.
+# The real tree is still built as one module, exactly as the app builds it.
+CHANGED_FILE=BootPolicySaveCycle.swift
+LIBRARY="$TMP/shared-without-cycle"
+build_with_changed_file() {
+  local root="$1" main="$2" out="$3" dir="${2%/*}" source
+  if [ ! -f "$LIBRARY/libSharedBase.a" ]; then
+    local others=()
+    for source in "$ROOT"/Sources/Shared/*.swift; do
+      [ "${source##*/}" = "$CHANGED_FILE" ] || others+=("$source")
+    done
+    mkdir -p "$LIBRARY"
+    swiftc -emit-library -static -enable-testing -parse-as-library -module-name SharedBase \
+      -emit-module -emit-module-path "$LIBRARY/SharedBase.swiftmodule" \
+      "${others[@]}" -o "$LIBRARY/libSharedBase.a"
+  fi
+  # The library was built from the real tree, so a mutation may change only
+  # the file that is compiled here.
+  for source in "$root"/Sources/Shared/*.swift; do
+    if [ "${source##*/}" != "$CHANGED_FILE" ] && ! cmp -s "$source" "$ROOT/Sources/Shared/${source##*/}"; then
+      printf 'boot save harness build: %s changed, but only %s is rebuilt for a mutation\n' "${source##*/}" "$CHANGED_FILE" >&2
+      exit 1
+    fi
+  done
+  { printf '@testable import SharedBase\n'; cat "$root/Sources/Shared/$CHANGED_FILE"; } > "$dir/$CHANGED_FILE"
+  { printf '@testable import SharedBase\n'; cat "$main"; } > "$dir/main-with-import.swift"
+  mv "$dir/main-with-import.swift" "$dir/main.swift"
+  swiftc -I "$LIBRARY" -L "$LIBRARY" -lSharedBase -lsqlite3 "$dir/$CHANGED_FILE" "$dir/main.swift" -o "$out"
+}
+
+# The audit mutations each work on their own copy of the tree, so up to
+# MUTATION_JOBS of them run at once (#828). The first one that is not caught
+# stops the harness and the others with it.
+MUTATION_JOBS="${MUTATION_JOBS:-4}"
+mutation_pids=()
+in_background() {
+  if [ "${#mutation_pids[@]}" -ge "$MUTATION_JOBS" ]; then
+    wait "${mutation_pids[0]}" || stop_mutations
+    mutation_pids=("${mutation_pids[@]:1}")
+  fi
+  "$@" &
+  mutation_pids+=("$!")
+}
+wait_for_mutations() {
+  local pid
+  for pid in ${mutation_pids[@]+"${mutation_pids[@]}"}; do
+    wait "$pid" || stop_mutations
+  done
+  mutation_pids=()
+}
+stop_mutations() {
+  # The EXIT trap stops every mutation still running, the cycle job too.
+  exit 1
+}
 
 compile_harness() {
   local root="${1:-$ROOT}" dir="$TMP/harness${2:-}"
@@ -740,9 +812,13 @@ _ = runAppCycle(&removalRefused, &removalPrefs)
 expect(!removalPrefs.enabled && removalPrefs.policy == nil, "the removal was not saved onto the turn-off in System Settings")
 print("boot save harness: cycle: a turn-off in System Settings during a rule save stays off and the rules are saved onto it")
 SWIFT
-  swiftc "$root"/Sources/Shared/*.swift "$dir/main.swift" -lsqlite3 -o "$dir/harness"
-  rm -rf "$TMP/container" && mkdir -p "$TMP/container"
-  "$dir/harness" "$TMP/container"
+  if [ "$root" = "$ROOT" ]; then
+    swiftc "$root"/Sources/Shared/*.swift "$dir/main.swift" -lsqlite3 -o "$dir/harness"
+  else
+    build_with_changed_file "$root" "$dir/main.swift" "$dir/harness"
+  fi
+  rm -rf "$dir/container" && mkdir -p "$dir/container"
+  "$dir/harness" "$dir/container"
 }
 
 # Take one decision out of the save cycle and prove the harness notices.
@@ -797,183 +873,195 @@ PY
   printf 'boot save audit: mutation %s caught\n' "$label"
 }
 
+# The cycle mutations share the library, so they run one after the other, as
+# one job of their own that starts first and builds the library while the real
+# tree is built and audited and the audit mutations run (#828). It does not
+# take one of the MUTATION_JOBS places, so no audit mutation waits for it.
+cycle_mutations() {
+  mutate_cycle_and_expect_harness_failure keep-retry-on-enable \
+    $'cancel()\n            enableRequested = true' 'enableRequested = true'
+  mutate_cycle_and_expect_harness_failure keep-older-on-encode-failure \
+    $'cancel()\n            queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)' 'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)'
+  mutate_cycle_and_expect_harness_failure removal-clears-warning \
+    $'retry.reset()\n                    result.removedSavedPolicy = true' $'retry.reset()\n                    result.removedSavedPolicy = true\n                    result.clearWarning = true'
+  mutate_cycle_and_expect_harness_failure rewrite-nothing-to-remove \
+    'if removes && !hasSavedPolicy && !enable {' 'if false {'
+  mutate_cycle_and_expect_harness_failure extra-cycle-after-requeue \
+    'queue.hasNewerWork(since: attempted)' 'queue.hasNewerWork(since: save.load.generation)'
+  mutate_cycle_and_expect_harness_failure cancelled-load-raises-warning \
+    'if cancellations != load.cancellations {' 'if false {'
+  mutate_cycle_and_expect_harness_failure cancelled-save-raises-warning \
+    'result.reportFailure = cancellations == save.load.cancellations' 'result.reportFailure = true'
+  mutate_cycle_and_expect_harness_failure no-load-retry \
+    'return .loadFailed(failActivation: failActivation, next: nextRetry())' 'return .loadFailed(failActivation: failActivation, next: .none)'
+  mutate_cycle_and_expect_harness_failure save-after-cancel-during-load \
+    'if !enable && pending == nil {' 'if false {'
+  mutate_cycle_and_expect_harness_failure create-missing-configuration \
+    'if !enable && !configurationExists {' 'if false {'
+  mutate_cycle_and_expect_harness_failure enable-with-stale-snapshot \
+    'if enable && !queue.hasPending {' 'if false {'
+  mutate_cycle_and_expect_harness_failure older-save-clears-warning \
+    'if !queue.hasNewerWork(since: pending.generation) {' 'if true {'
+  mutate_cycle_and_expect_harness_failure drop-failed-activation-save \
+    'if let pending = save.pending, queue.requeueFailed(pending) {' 'if !save.enable, let pending = save.pending, queue.requeueFailed(pending) {'
+  mutate_cycle_and_expect_harness_failure drop-failed-activation-load \
+    $'let failActivation = enableRequested\n                enableRequested = false' $'let failActivation = enableRequested\n                if enableRequested { enableRequested = false; queue.discardThrough(generationAtLoad); return .loadFailed(failActivation: true, next: .none) }'
+  mutate_cycle_and_expect_harness_failure failed-activation-load-keeps-request \
+    $'let failActivation = enableRequested\n                enableRequested = false' 'let failActivation = enableRequested'
+  mutate_cycle_and_expect_harness_failure failed-activation-save-unreported \
+    'result.failActivation = save.enable' 'result.failActivation = false'
+  mutate_cycle_and_expect_harness_failure off-keeps-enable \
+    $'public mutating func dropEnableRequest() {\n            enableRequested = false' 'public mutating func dropEnableRequest() {'
+  mutate_cycle_and_expect_harness_failure stale-save-reported \
+    'if saveFailed && changedOutside && !save.enable && !changedOutsideRetried' 'if false && changedOutside && !save.enable && !changedOutsideRetried'
+  mutate_cycle_and_expect_harness_failure stale-save-loops \
+    $'&& cancellations == save.load.cancellations {\n                changedOutsideRetried = true' '&& cancellations == save.load.cancellations {'
+  mutate_cycle_and_expect_harness_failure stale-removal-keeps-used-retry \
+    $'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)\n            changedOutsideRetried = false' 'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)'
+  mutate_cycle_and_expect_harness_failure stale-save-not-requeued \
+    'if let pending = save.pending { queue.requeueFailed(pending) }' ''
+  mutate_cycle_and_expect_harness_failure endless-retries \
+    'guard let delay = retry.nextDelay() else { return .retriesUsedUp }' 'let delay = retry.nextDelay() ?? 120'
+}
+cycle_mutations &
+cycle_pid=$!
+
 compile_harness
 bash "$ROOT/Scripts/audit_firewall_safety.sh" >/dev/null
 printf 'boot save audit: passed on the real tree\n'
 
-mutate_and_expect_failure drop-failed-save \
+in_background mutate_and_expect_failure drop-failed-save \
   Sources/Shared/BootPolicySaveCycle.swift \
   'queue.requeueFailed(pending)' 'false'
-mutate_and_expect_failure load-stale-boot-policy \
+in_background mutate_and_expect_failure load-stale-boot-policy \
   Sources/NetExt/FilterDataProvider.swift \
   'watermark.supersedes(decoded)' 'false'
-mutate_and_expect_failure enable-bypasses-cycle \
+in_background mutate_and_expect_failure enable-bypasses-cycle \
   Sources/GUI/App/SystemExtensionManager.swift \
   'persistenceCycle.requestEnable()' ''
-mutate_and_expect_failure encode-failure-keeps-older \
+in_background mutate_and_expect_failure encode-failure-keeps-older \
   Sources/GUI/App/SystemExtensionManager.swift \
   'persistenceCycle.queueRemoval()' ''
-mutate_and_expect_failure retry-not-scheduled \
+in_background mutate_and_expect_failure retry-not-scheduled \
   Sources/GUI/App/SystemExtensionManager.swift \
   'self.carryOut(result.next, removal: removesBootSnapshot)' ''
-mutate_and_expect_failure extra-cycle-after-requeue \
+in_background mutate_and_expect_failure extra-cycle-after-requeue \
   Sources/Shared/BootPolicySaveCycle.swift \
   'hasNewerWork(since: attempted)' 'hasNewerWork(since: save.load.generation)'
-mutate_and_expect_failure banner-always-says-remove-rules \
+in_background mutate_and_expect_failure banner-always-says-remove-rules \
   Sources/GUI/Views/HelperBanner.swift \
   'sends them again.",' 'sends them again. Remove some rules to keep them across restarts.",'
-mutate_and_expect_failure clock-skew-says-remove-rules \
+in_background mutate_and_expect_failure clock-skew-says-remove-rules \
   Sources/GUI/App/SystemExtensionManager.swift \
   'for example with the next rule change."' 'for example with the next rule change. Remove some rules."'
-mutate_and_expect_failure other-failure-says-remove-rules \
+in_background mutate_and_expect_failure other-failure-says-remove-rules \
   Sources/GUI/App/SystemExtensionManager.swift \
   'could not be saved for the next start: \(error.sentence)"' 'could not be saved for the next start. Remove some rules."'
-mutate_and_expect_failure reason-ignores-cause \
+in_background mutate_and_expect_failure reason-ignores-cause \
   Sources/GUI/App/SystemExtensionManager.swift \
   'Self.unsavableReason(SharedRuleBridge.BootSnapshotProblem(error, ruleCount: snapshot.rules.count),' 'Self.unsavableReason(.other,'
-mutate_and_expect_failure over-limit-keeps-older-saved-policy \
+in_background mutate_and_expect_failure over-limit-keeps-older-saved-policy \
   Sources/Shared/BootPolicySaveCycle.swift \
   'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)' ''
-mutate_and_expect_failure over-limit-stops-activation \
+in_background mutate_and_expect_failure over-limit-stops-activation \
   Sources/GUI/App/SystemExtensionManager.swift \
   'recordPersistenceFailure("encode", error: error, unsavable: reason, writeLog: firstTime)' $'recordPersistenceFailure("encode", error: error, unsavable: reason, writeLog: firstTime)\n            if persistenceCycle.abandonEnableIfIdle() { fail("filter snapshot could not be saved") }'
-mutate_and_expect_failure removal-clears-unsavable-banner \
+in_background mutate_and_expect_failure removal-clears-unsavable-banner \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'// can be kept is saved.\n                                let reason' $'// can be kept is saved.\n                                self.state?.clearFilterPersistenceFailure()\n                                let reason'
-mutate_and_expect_failure cancelled-save-reports \
+in_background mutate_and_expect_failure cancelled-save-reports \
   Sources/GUI/App/SystemExtensionManager.swift \
   'if result.reportFailure {' 'if true {'
-mutate_and_expect_failure over-limit-logs-every-edit \
+in_background mutate_and_expect_failure over-limit-logs-every-edit \
   Sources/GUI/App/SystemExtensionManager.swift \
   'unsavable: reason, writeLog: firstTime)' 'unsavable: reason)'
-mutate_and_expect_failure over-limit-log-keyed-on-count \
+in_background mutate_and_expect_failure over-limit-log-keyed-on-count \
   Sources/GUI/App/SystemExtensionManager.swift \
   'let firstTime = !unsavableLogged' 'let firstTime = state?.filterPersistenceUnsavable != reason'
-mutate_and_expect_failure over-limit-banner-without-filter \
+in_background mutate_and_expect_failure over-limit-banner-without-filter \
   Sources/GUI/App/SystemExtensionManager.swift \
   'if filterConfigurationActive || persistenceCycle.enableRequested {' 'if true {'
-mutate_and_expect_failure failed-load-drops-reason \
+in_background mutate_and_expect_failure failed-load-drops-reason \
   Sources/GUI/App/SystemExtensionManager.swift \
   'unsavable: self.unsavableLogged ? self.state?.filterPersistenceUnsavable : nil' 'unsavable: nil'
-mutate_and_expect_failure failed-removal-drops-reason \
+in_background mutate_and_expect_failure failed-removal-drops-reason \
   Sources/GUI/App/SystemExtensionManager.swift \
   'unsavable: removesBootSnapshot ? self.state?.filterPersistenceUnsavable : nil' 'unsavable: nil'
-mutate_and_expect_failure removal-giveup-generic-message \
+in_background mutate_and_expect_failure removal-giveup-generic-message \
   Sources/GUI/App/SystemExtensionManager.swift \
   'let message: PSLogMessage = removal' 'let message: PSLogMessage = state?.filterPersistenceUnsavable != nil'
-mutate_and_expect_failure removal-giveup-logs-without-filter \
+in_background mutate_and_expect_failure removal-giveup-logs-without-filter \
   Sources/GUI/App/SystemExtensionManager.swift \
   'if removal && state?.filterPersistenceUnsavable == nil {' 'if false {'
-mutate_and_expect_failure removal-retry-not-flagged \
+in_background mutate_and_expect_failure removal-retry-not-flagged \
   Sources/GUI/App/SystemExtensionManager.swift \
   'self.carryOut(result.next, removal: removesBootSnapshot)' 'self.carryOut(result.next, removal: false)'
-mutate_and_expect_failure removal-load-failure-banner \
+in_background mutate_and_expect_failure removal-load-failure-banner \
   Sources/GUI/App/SystemExtensionManager.swift \
   'let removalQueued = self.persistenceCycle.queue.peekNewest == SharedRuleBridge.bootSnapshotRemoval' 'let removalQueued = false'
-mutate_and_expect_failure banner-claims-rules-in-use \
+in_background mutate_and_expect_failure banner-claims-rules-in-use \
   Sources/GUI/Views/HelperBanner.swift \
   'liveRulesReady ? String(localized: "The filter is using them now.") : nil' 'String(localized: "The filter is using them now.")'
-mutate_and_expect_failure removal-keeps-banner \
+in_background mutate_and_expect_failure removal-keeps-banner \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'no longer applies (#311).\n                                self.state?.clearFilterPersistenceFailure()' 'no longer applies (#311).'
-mutate_and_expect_failure no-config-keeps-banner \
+in_background mutate_and_expect_failure no-config-keeps-banner \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'// warning no longer applies (#311).\n                    self.state?.clearFilterPersistenceFailure()' '// removed'
-mutate_and_expect_failure off-save-shows-banner \
+in_background mutate_and_expect_failure off-save-shows-banner \
   Sources/GUI/App/SystemExtensionManager.swift \
   'if !filterOff.saveFailureShowsBanner {' 'if false {'
-mutate_and_expect_failure off-branch-falls-through \
+in_background mutate_and_expect_failure off-branch-falls-through \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'saves the current rules again.")\n            }\n            return' $'saves the current rules again.")\n            }'
-mutate_and_expect_failure off-not-noticed \
+in_background mutate_and_expect_failure off-not-noticed \
   Sources/GUI/App/SystemExtensionManager.swift \
   'self.apply(self.filterOff.observed(configured: true, enabled: mgr.isEnabled,' 'self.apply(self.filterOff.observed(configured: true, enabled: true,'
-mutate_and_expect_failure enable-stays-off \
+in_background mutate_and_expect_failure enable-stays-off \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'persistenceCycle.requestEnable()\n        filterOff.turnedOn()' 'persistenceCycle.requestEnable()'
-mutate_and_expect_failure late-off-overrides-on \
+in_background mutate_and_expect_failure late-off-overrides-on \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'self.filterConfigurationActive = true\n                                self.filterOff.turnedOn()' 'self.filterConfigurationActive = true'
-mutate_and_expect_failure off-ignores-pending-on \
+in_background mutate_and_expect_failure off-ignores-pending-on \
   Sources/GUI/App/SystemExtensionManager.swift \
   'self.filterOff.turnedOff(turnOnPending: self.persistenceCycle.enableRequested)' 'self.filterOff.turnedOff(turnOnPending: false)'
-mutate_and_expect_failure settings-change-ignored \
+in_background mutate_and_expect_failure settings-change-ignored \
   Sources/GUI/App/SystemExtensionManager.swift \
   'forName: .NEFilterConfigurationDidChange' 'forName: .init("unused")'
-mutate_and_expect_failure launch-off-not-read \
+in_background mutate_and_expect_failure launch-off-not-read \
   Sources/GUI/App/SystemExtensionManager.swift \
   'if hasEmbeddedExtension { refreshFilterOffState() }' ''
-mutate_and_expect_failure settings-on-keeps-old-rules \
+in_background mutate_and_expect_failure settings-on-keeps-old-rules \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'            if hasEmbeddedExtension && settingsTurnOnMayRun {\n                enableFilter(fromSettings: true)\n            } else {\n                state?.syncSharedRules()\n            }' ''
-mutate_and_expect_failure settings-off-keeps-banner \
+in_background mutate_and_expect_failure settings-off-keeps-banner \
   Sources/GUI/App/SystemExtensionManager.swift \
   $'while it is off.\n            state?.clearFilterPersistenceFailure()' 'while it is off.'
-mutate_and_expect_failure failed-enable-save-keeps-enable-in-memory \
+in_background mutate_and_expect_failure failed-enable-save-keeps-enable-in-memory \
   Sources/GUI/App/SystemExtensionManager.swift \
   'mgr.isEnabled = loadedEnabled' ''
-mutate_and_expect_failure failed-enable-save-keeps-configuration-in-memory \
+in_background mutate_and_expect_failure failed-enable-save-keeps-configuration-in-memory \
   Sources/GUI/App/SystemExtensionManager.swift \
   'mgr.providerConfiguration = loadedConfiguration' ''
-mutate_and_expect_failure failed-enable-save-keeps-name-in-memory \
+in_background mutate_and_expect_failure failed-enable-save-keeps-name-in-memory \
   Sources/GUI/App/SystemExtensionManager.swift \
   'mgr.localizedDescription = loadedDescription' ''
-mutate_and_expect_failure stop-drops-record \
+in_background mutate_and_expect_failure stop-drops-record \
   Sources/NetExt/FilterDataProvider.swift \
   'watermarkQueue.sync {}' ''
-mutate_and_expect_failure forget-live-policy \
+in_background mutate_and_expect_failure forget-live-policy \
   Sources/NetExt/FilterDataProvider.swift \
   'if decision == .accepted { recordLiveWatermark(accepted) }' ''
 
-mutate_cycle_and_expect_harness_failure keep-retry-on-enable \
-  $'cancel()\n            enableRequested = true' 'enableRequested = true'
-mutate_cycle_and_expect_harness_failure keep-older-on-encode-failure \
-  $'cancel()\n            queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)' 'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)'
-mutate_cycle_and_expect_harness_failure removal-clears-warning \
-  $'retry.reset()\n                    result.removedSavedPolicy = true' $'retry.reset()\n                    result.removedSavedPolicy = true\n                    result.clearWarning = true'
-mutate_cycle_and_expect_harness_failure rewrite-nothing-to-remove \
-  'if removes && !hasSavedPolicy && !enable {' 'if false {'
-mutate_cycle_and_expect_harness_failure extra-cycle-after-requeue \
-  'queue.hasNewerWork(since: attempted)' 'queue.hasNewerWork(since: save.load.generation)'
-mutate_cycle_and_expect_harness_failure cancelled-load-raises-warning \
-  'if cancellations != load.cancellations {' 'if false {'
-mutate_cycle_and_expect_harness_failure cancelled-save-raises-warning \
-  'result.reportFailure = cancellations == save.load.cancellations' 'result.reportFailure = true'
-mutate_cycle_and_expect_harness_failure no-load-retry \
-  'return .loadFailed(failActivation: failActivation, next: nextRetry())' 'return .loadFailed(failActivation: failActivation, next: .none)'
-mutate_cycle_and_expect_harness_failure save-after-cancel-during-load \
-  'if !enable && pending == nil {' 'if false {'
-mutate_cycle_and_expect_harness_failure create-missing-configuration \
-  'if !enable && !configurationExists {' 'if false {'
-mutate_cycle_and_expect_harness_failure enable-with-stale-snapshot \
-  'if enable && !queue.hasPending {' 'if false {'
-mutate_cycle_and_expect_harness_failure older-save-clears-warning \
-  'if !queue.hasNewerWork(since: pending.generation) {' 'if true {'
-mutate_cycle_and_expect_harness_failure drop-failed-activation-save \
-  'if let pending = save.pending, queue.requeueFailed(pending) {' 'if !save.enable, let pending = save.pending, queue.requeueFailed(pending) {'
-mutate_cycle_and_expect_harness_failure drop-failed-activation-load \
-  $'let failActivation = enableRequested\n                enableRequested = false' $'let failActivation = enableRequested\n                if enableRequested { enableRequested = false; queue.discardThrough(generationAtLoad); return .loadFailed(failActivation: true, next: .none) }'
-mutate_cycle_and_expect_harness_failure failed-activation-load-keeps-request \
-  $'let failActivation = enableRequested\n                enableRequested = false' 'let failActivation = enableRequested'
-mutate_cycle_and_expect_harness_failure failed-activation-save-unreported \
-  'result.failActivation = save.enable' 'result.failActivation = false'
-mutate_cycle_and_expect_harness_failure off-keeps-enable \
-  $'public mutating func dropEnableRequest() {\n            enableRequested = false' 'public mutating func dropEnableRequest() {'
-mutate_cycle_and_expect_harness_failure stale-save-reported \
-  'if saveFailed && changedOutside && !save.enable && !changedOutsideRetried' 'if false && changedOutside && !save.enable && !changedOutsideRetried'
-mutate_cycle_and_expect_harness_failure stale-save-loops \
-  $'&& cancellations == save.load.cancellations {\n                changedOutsideRetried = true' '&& cancellations == save.load.cancellations {'
-mutate_cycle_and_expect_harness_failure stale-removal-keeps-used-retry \
-  $'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)\n            changedOutsideRetried = false' 'queue.enqueue(SharedRuleBridge.bootSnapshotRemoval)'
-mutate_cycle_and_expect_harness_failure stale-save-not-requeued \
-  'if let pending = save.pending { queue.requeueFailed(pending) }' ''
-mutate_and_expect_failure settings-off-overwritten \
+in_background mutate_and_expect_failure settings-off-overwritten \
   Sources/GUI/App/SystemExtensionManager.swift \
   'let changedOutside = Self.changedOutside(saveError)' 'let changedOutside = false'
-mutate_and_expect_failure stale-not-recognised \
+in_background mutate_and_expect_failure stale-not-recognised \
   Sources/GUI/App/SystemExtensionManager.swift \
   'error.map { ($0 as NSError).domain == NEFilterErrorDomain && ($0 as NSError).code == NEFilterManagerError.configurationStale.rawValue } ?? false' 'false'
-mutate_cycle_and_expect_harness_failure endless-retries \
-  'guard let delay = retry.nextDelay() else { return .retriesUsedUp }' 'let delay = retry.nextDelay() ?? 120'
 
+wait_for_mutations
+mutation_pids=("$cycle_pid")
+wait_for_mutations
 printf 'boot policy save failure verification: PASS\n'
