@@ -54,9 +54,8 @@ check(Set(firstRows).count == firstRows.count, "no two apps share the same desti
 check(InsightsDemoData.destinations(for: "not.a.demo.app").isEmpty, "an unknown app lists nothing")
 
 for entry in InsightsDemoData.unresolved {
-    let reaching = InsightsDemoData.apps(reaching: entry.remoteIP,
-                                         otherApps: entry.appCount,
-                                         connections: entry.connectionCount)
+    // The No Name tab asks with the address alone (InsightsView).
+    let reaching = InsightsDemoData.apps(reaching: entry.remoteIP)
     check(reaching.count == entry.appCount,
           "\(entry.remoteIP) shows the same number of apps as its No Name row")
     check(reaching.reduce(0) { $0 + $1.connectionCount } == entry.connectionCount,
