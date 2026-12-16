@@ -15098,6 +15098,23 @@
         }
       }
     },
+    "rule-status.not-active" : {
+      "comment" : "Rule status: the rule is on, but its profile is not the active one",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not active"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не активно"
+          }
+        }
+      }
+    },
     "rule-status.temporary" : {
       "comment" : "Rule status: this one rule is temporary",
       "localizations" : {
