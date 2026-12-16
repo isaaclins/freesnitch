@@ -109,6 +109,9 @@ final class HelperClient: NSObject, ObservableObject {
     /// previous one's answer: a reconnect starts without it until the new
     /// helper's status says so.
     private var refreshOutcomeConnection: NSXPCConnection?
+    /// The connection whose own status reply said its helper answers
+    /// `rememberRule`, tied to it the same way.
+    private var rememberRuleConnection: NSXPCConnection?
     private var pollTimer: Timer?
     private var repairGate = HelperRepairGate() {
         didSet {
@@ -543,6 +546,7 @@ final class HelperClient: NSObject, ObservableObject {
                 guard let self, self.connection === conn else { return }
                 self.connection = nil
                 self.refreshOutcomeConnection = nil
+                self.rememberRuleConnection = nil
                 self.setConnected(false)
             }
         }
@@ -739,6 +743,7 @@ final class HelperClient: NSObject, ObservableObject {
                 // helper behind it.
                 if let self, let asked, self.connection === asked {
                     self.refreshOutcomeConnection = status?.answersRefreshOutcome == true ? asked : nil
+                    self.rememberRuleConnection = status?.answersRememberRule == true ? asked : nil
                 }
                 self?.status = status
                 if let status {
@@ -1005,6 +1010,25 @@ final class HelperClient: NSObject, ObservableObject {
         // mid-call left this completion uncalled and a remembered alert answer
         // looked saved (#246). The error is reported instead, exactly once.
         RuleSaveRequest.addRule(data, over: connection, describe: { error in
+            String(localized: "Could not reach the FreeFirewall helper: \(error.sentence)")
+        }, completion: { ok, message in
+            Task { @MainActor in completion(ok, message) }
+        })
+    }
+
+    /// Stores a remembered alert answer. A helper that answers `rememberRule`
+    /// adds a hit to a stored rule that decides the same thing instead of
+    /// storing a copy; an older one gets `addRule` and stores it as it is.
+    func rememberRule(_ rule: Rule, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        guard let current = connection, current === rememberRuleConnection else {
+            addRule(rule, completion: completion)
+            return
+        }
+        guard let data = try? RuleTransportBoundary.encodeSingleRule(rule) else {
+            completion(false, String(localized: "Could not encode the rule within the single-rule transport limits."))
+            return
+        }
+        RuleSaveRequest.rememberRule(data, over: connection, describe: { error in
             String(localized: "Could not reach the FreeFirewall helper: \(error.sentence)")
         }, completion: { ok, message in
             Task { @MainActor in completion(ok, message) }

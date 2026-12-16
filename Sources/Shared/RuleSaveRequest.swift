@@ -52,4 +52,20 @@ enum RuleSaveRequest {
             return true
         }, describe: describe, completion: completion)
     }
+
+    /// Sends one remembered alert answer to the helper over `connection`.
+    /// The caller checks first that the helper answers `rememberRule`.
+    static func rememberRule(_ ruleJSON: Data,
+                             over connection: NSXPCConnection?,
+                             describe: @escaping (Error) -> String,
+                             completion: @escaping (Bool, String?) -> Void) {
+        run(send: { transportFailed, reply in
+            guard let proxy = connection?.remoteObjectProxyWithErrorHandler(transportFailed) as? HelperProtocol,
+                  let remember = proxy.rememberRule else {
+                return false
+            }
+            remember(ruleJSON, reply)
+            return true
+        }, describe: describe, completion: completion)
+    }
 }

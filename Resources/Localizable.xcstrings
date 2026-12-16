@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Blocked %@ from reaching %@ with the rule just remembered for another of its questions." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
     "Could not download %@." : {
       "comment" : "The value is one or more blocklist names.",
       "localizations" : {

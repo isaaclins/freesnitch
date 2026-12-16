@@ -570,7 +570,11 @@ public struct HelperStatus: Codable, Sendable {
     /// helper without that call drops it unanswered, so the app asks only a
     /// helper that says it has it. Nil from helpers that predate it.
     public var answersRefreshOutcome: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil) {
+    /// True when this helper answers `rememberRule`. Nil from helpers that
+    /// predate it; the app then stores a remembered answer with `addRule`.
+    public var answersRememberRule: Bool?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil) {
+        self.answersRememberRule = answersRememberRule
         self.systemDNS = systemDNS
         self.answersRefreshOutcome = answersRefreshOutcome
         self.dnsQueries = dnsQueries

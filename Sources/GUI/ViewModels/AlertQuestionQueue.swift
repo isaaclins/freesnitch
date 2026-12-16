@@ -117,6 +117,10 @@ enum AlertClosing: Equatable {
     case registryOverflow
     /// Nobody answered in time.
     case unanswered
+    /// Another question was answered with "remember", and the rule that
+    /// answer made decides this one too. It gets the same verdict without
+    /// remembering a second rule, so one answer is enough.
+    case decidedByRememberedRule(allow: Bool)
 
     /// The closing the helper's report on a registered alert asks for, or
     /// nil when it changes nothing here (the app withdrew it itself).
@@ -135,7 +139,8 @@ enum AlertClosing: Equatable {
 
     var allow: Bool {
         switch self {
-        case .answeredHere(let allow, _), .answeredFromCommandLine(let allow): return allow
+        case .answeredHere(let allow, _), .answeredFromCommandLine(let allow),
+             .decidedByRememberedRule(let allow): return allow
         case .registryOverflow, .unanswered: return PendingAlertRegistry.defaultDecision
         }
     }
@@ -208,9 +213,35 @@ extension Array where Element == PendingConnectionAlert {
                                       namesHistory: false))
         case .unanswered:
             lines.append(AlertSilentAllow.unanswered.logLine(for: alert.connection))
+        case .decidedByRememberedRule(let allow):
+            let c = alert.connection
+            let name = c.processName.isEmpty ? String(localized: "an app") : c.processName
+            let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
+            let destination = host.isEmpty ? String(localized: "a destination") : host
+            lines.append(AlertLogLine(level: "info",
+                                      message: allow
+                                          ? String(localized: "Allowed \(name) to reach \(destination) with the rule just remembered for another of its questions.")
+                                          : String(localized: "Blocked \(name) from reaching \(destination) with the rule just remembered for another of its questions."),
+                                      namesHistory: true))
         case .answeredHere, .registryOverflow:
             break
         }
         return ClosedAlert(alert: alert, closing: closing, logLines: lines)
+    }
+
+    /// The waiting questions a just-remembered rule decides. Each is decided
+    /// the way the firewall would decide it with the new rule added to the
+    /// stored ones, so a host rule closes the questions for the host's other
+    /// addresses and ports too (#245 counts only exact repeats), while a
+    /// question an earlier rule keeps asking about, such as an Ask rule with a
+    /// higher priority, stays open.
+    func idsDecided(by rule: Rule, alongside stored: [Rule]) -> [UUID] {
+        guard rule.enabled, rule.action != .ask else { return [] }
+        let prepared = PreparedRuleSet(rules: stored + [rule])
+        let matcher = RuleMatcher()
+        return filter { alert in
+            let decided = matcher.explainedDecision(for: alert.connection, prepared: prepared, defaultMode: .alert)
+            return decided.matchedRuleID != nil && decided.action == rule.action
+        }.map(\.id)
     }
 }
