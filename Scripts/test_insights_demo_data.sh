@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression harness for #450 and #706.
+# Regression harness for #450, #706 and #839.
 #
 # In demo mode, Insights → Apps said Discord had 4 destinations while selecting
 # it listed 2, and the other apps' counts were typed in by hand next to a
@@ -10,7 +10,8 @@
 # allowed and unfiltered counts), every app has its own rows, and the list is
 # ordered busiest first like the helper's.
 # For an unnamed address, each app shown in its Apps list also has that
-# destination in its own row list, with the same connection count.
+# destination in its own row list, with the same connection count and
+# byte counts in each direction.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -60,16 +61,22 @@ for entry in InsightsDemoData.unresolved {
           "\(entry.remoteIP) shows the same number of apps as its No Name row")
     check(reaching.reduce(0) { $0 + $1.connectionCount } == entry.connectionCount,
           "\(entry.remoteIP)'s app connection counts add up to its No Name row")
-    check(reaching.reduce(Int64(0)) { $0 + $1.bytesIn + $1.bytesOut } == entry.bytesIn + entry.bytesOut,
-          "\(entry.remoteIP)'s app bytes add up to its No Name row")
+    check(reaching.reduce(Int64(0)) { $0 + $1.bytesIn } == entry.bytesIn,
+          "\(entry.remoteIP)'s incoming bytes add up to its No Name row")
+    check(reaching.reduce(Int64(0)) { $0 + $1.bytesOut } == entry.bytesOut,
+          "\(entry.remoteIP)'s outgoing bytes add up to its No Name row")
     for app in reaching {
         let matchingRow = InsightsDemoData.destinations(for: app.appIdentity)
-            .first { $0.remoteIP == entry.remoteIP }
+            .first { $0.destinationKey == entry.remoteIP }
         check(matchingRow != nil,
               "\(app.displayName) lists \(entry.remoteIP) in its own destinations")
         if let matchingRow {
             check(matchingRow.connectionCount == app.connectionCount,
                   "\(app.displayName)'s \(entry.remoteIP) count matches its Apps row")
+            check(matchingRow.bytesIn == app.bytesIn,
+                  "\(app.displayName) \(entry.remoteIP) bytes in: \(app.bytesIn) (Apps: \(matchingRow.bytesIn))")
+            check(matchingRow.bytesOut == app.bytesOut,
+                  "\(app.displayName) \(entry.remoteIP) bytes out: \(app.bytesOut) (Apps: \(matchingRow.bytesOut))")
         }
     }
 }
