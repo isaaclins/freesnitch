@@ -94,16 +94,14 @@ enum InsightsDemoData {
     /// query returns them: busiest first, each with its own count (#435).
     static func apps(reaching key: String, owner: String? = nil, otherApps: Int = 0,
                      connections: Int = 0) -> [InsightsAppSummary] {
-        switch key {
-        case "203.0.113.42":
-            return [reaching(app(named: "com.apple.TV"), 340, 6_300_000)]
-        case "198.51.100.77":
-            return [reaching(app(named: "com.apple.weather"), 96, 9_220_000)]
-        case "192.0.2.51":
-            return [reaching(app(named: "com.apple.MobileSMS"), 38, 980_000),
-                    reaching(app(named: "com.apple.Maps"), 15, 350_000),
-                    reaching(app(named: "/usr/bin/curl"), 7, 90_000)]
-        default:
+        if unresolved.contains(where: { $0.remoteIP == key }) {
+            // No Name and Apps must agree on bytes in each direction, even
+            // when several apps reached the same address.
+            return catalogue.compactMap { entry -> InsightsAppSummary? in
+                guard let row = entry.rows.first(where: { $0.domain == nil && $0.ip == key }) else { return nil }
+                return app(entry.identity, entry.name, entry.path, [row])
+            }.sorted { $0.connectionCount > $1.connectionCount }
+        } else {
             // An Apps-tab destination: the app it belongs to, then as many
             // others as its "also contacted by" note says.
             let own = apps.first { $0.appIdentity == owner }
@@ -160,10 +158,6 @@ enum InsightsDemoData {
                                  destination: "configuration.ls.apple.com", firstSeen: now,
                                  connectionCount: 44, versionKnown: false)
     ]
-
-    private static func app(named identity: String) -> InsightsAppSummary {
-        apps.first { $0.appIdentity == identity } ?? apps[0]
-    }
 
     /// One demo destination row. A row with no decisions at all stands for one
     /// recorded before decisions were kept (#447).
