@@ -268,7 +268,7 @@ All screenshots are FreeFirewall running on sample data (`Scripts/screenshots.sh
 | **Insights** | **Profiles** |
 | ![Insights: which apps reached which destinations over the last 7 days](docs/screenshot-insights.png) | ![Profiles: strictness and blocklists per network](docs/screenshot-profiles.png) |
 | **Connection alert** | **Menu bar** |
-| ![Connection alert: Discord wants to connect to gateway.discord.gg](docs/screenshot-alert.png) | ![Menu bar: mode, profile, live traffic and recent activity](docs/screenshot-menubar.png) |
+| ![Connection alert: Weather wants to connect to weatherkit.apple.com](docs/screenshot-alert.png) | ![Menu bar: mode, profile, live traffic and recent activity](docs/screenshot-menubar.png) |
 
 ## Comparison
 
