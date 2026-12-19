@@ -218,6 +218,13 @@ do {
     check(switched.rules.count == 2 && afterSwitch.id == answer.id && afterSwitch.profile == "home",
           "a retry after switching profile is stored in the active profile")
 
+    var expired = RuleStore.PolicyDraft(mode: .alert,
+                                        rules: [rule(profile: "work", expiresAt: now.addingTimeInterval(-1))],
+                                        activeProfileName: "work")
+    let afterExpiry = expired.rememberInActiveProfile(answer, at: now, mergedBefore: expired.rules[0].id)
+    check(expired.rules.count == 2 && afterExpiry.id == answer.id,
+          "a retry whose merged rule has expired is stored as a new rule")
+
     // The record is bounded.
     var bounded = RememberedAnswerMerges()
     let oldest = UUID()
@@ -362,7 +369,7 @@ grep -q 'addRule(rule, completion: completion)' "$CLIENT" \
   || { echo "rule dedupe: FAIL: an older helper gets addRule" >&2; fail=1; }
 grep -q 'answersRememberRule: true' "$HELPER" \
   || { echo "rule dedupe: FAIL: the helper says it answers rememberRule" >&2; fail=1; }
-grep -q 'updated.rememberInActiveProfile(rule, at: now)' "$HELPER" \
+grep -q 'storedID = updated.rememberInActiveProfile(' "$HELPER" \
   || { echo "rule dedupe: FAIL: the helper merges remembered answers inside mutatePolicy" >&2; fail=1; }
 grep -q 'mergedBefore: rememberedAnswerMerges.rule(mergedFrom: rule.id)' "$HELPER" \
   || { echo "rule dedupe: FAIL: the helper passes a retried answer's earlier merge to the draft (#834)" >&2; fail=1; }

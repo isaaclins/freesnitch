@@ -89,11 +89,12 @@ public final class RuleStore: @unchecked Sendable {
                 return stamped
             }
             // Only while that rule still says what the answer says: switched
-            // to another profile, turned off or changed since, the retry is
-            // remembered like a new answer instead of changing nothing.
+            // to another profile, turned off, expired or changed since, the
+            // retry is remembered like a new answer instead of changing nothing.
             if let mergedBefore,
                let kept = rules.first(where: { $0.id == mergedBefore }),
-               kept.enabled, RuleDuplicates.isCopy(stamped, of: kept) {
+               kept.enabled, !RuleDuplicates.isExpired(kept, at: now),
+               RuleDuplicates.isCopy(stamped, of: kept) {
                 return kept
             }
             if let absorbed = RuleDuplicates.absorbing(stamped, into: rules, at: now),
