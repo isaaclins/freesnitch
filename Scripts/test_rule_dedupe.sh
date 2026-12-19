@@ -159,6 +159,80 @@ do {
           "a retried remembered answer replaces its own row and counts no extra hit")
 }
 
+// MARK: - Retrying an answer that was merged into a stored rule (#834)
+
+do {
+    // The helper's rememberRule: the first save is merged into a stored rule
+    // and written, then the firewall refuses it, so the app shows the answer
+    // as unsaved and its retry sends the same rule, same id, again.
+    let stored = rule(profile: "work", hits: 2)
+    let answer = rule(profile: "work")
+    var draft = RuleStore.PolicyDraft(mode: .alert, rules: [stored], activeProfileName: "work")
+    var merges = RememberedAnswerMerges()
+    func remember(_ incoming: Rule) -> Rule {
+        let kept = draft.rememberInActiveProfile(incoming, at: now,
+                                                 mergedBefore: merges.rule(mergedFrom: incoming.id))
+        merges.record(answer: incoming.id, storedAs: kept.id)
+        return kept
+    }
+    let first = remember(answer)
+    check(first.id == stored.id && first.hitCount == 3, "the first save of a merged answer counts one hit")
+    let retry = remember(answer)
+    let retryAgain = remember(answer)
+    check(draft.rules.count == 1, "retrying a merged answer stores no rule")
+    check(retry.id == stored.id && retryAgain.id == stored.id,
+          "a retried merged answer reports the stored rule it was merged into")
+    check(draft.rules.first?.hitCount == 3, "retrying a merged answer adds no hit beyond the first")
+
+    // Another answer with a new id that repeats the same rule is a new use.
+    _ = remember(rule(profile: "work"))
+    check(draft.rules.first?.hitCount == 4, "a different answer that repeats the rule still counts its hit")
+
+    // An answer stored as its own row needs no record; its retry still finds it.
+    var fresh = RuleStore.PolicyDraft(mode: .alert, rules: [], activeProfileName: "work")
+    var freshMerges = RememberedAnswerMerges()
+    let own = fresh.rememberInActiveProfile(answer, at: now, mergedBefore: freshMerges.rule(mergedFrom: answer.id))
+    freshMerges.record(answer: answer.id, storedAs: own.id)
+    check(freshMerges.rule(mergedFrom: answer.id) == nil, "an answer stored as its own rule is not recorded as merged")
+    let ownRetry = fresh.rememberInActiveProfile(answer, at: now, mergedBefore: freshMerges.rule(mergedFrom: answer.id))
+    check(fresh.rules.count == 1 && ownRetry.id == own.id && ownRetry.hitCount == own.hitCount,
+          "retrying an answer stored as its own rule adds no hit")
+
+    // The rule it was merged into is gone (deleted meanwhile): the retry is
+    // remembered afresh instead of being lost.
+    var gone = RuleStore.PolicyDraft(mode: .alert, rules: [], activeProfileName: "work")
+    let afresh = gone.rememberInActiveProfile(answer, at: now, mergedBefore: stored.id)
+    check(gone.rules.count == 1 && afresh.id == answer.id,
+          "a retry whose merged rule was deleted is stored as a new rule")
+
+    // The rule it was merged into no longer says the same (turned off, or
+    // the user is in another profile now): the retry is remembered afresh.
+    var disabled = RuleStore.PolicyDraft(mode: .alert, rules: [rule(profile: "work", enabled: false)],
+                                         activeProfileName: "work")
+    let offID = disabled.rules[0].id
+    let afterOff = disabled.rememberInActiveProfile(answer, at: now, mergedBefore: offID)
+    check(disabled.rules.count == 2 && afterOff.id == answer.id,
+          "a retry whose merged rule was turned off is stored as a new rule")
+    var switched = RuleStore.PolicyDraft(mode: .alert, rules: [stored], activeProfileName: "home")
+    let afterSwitch = switched.rememberInActiveProfile(answer, at: now, mergedBefore: stored.id)
+    check(switched.rules.count == 2 && afterSwitch.id == answer.id && afterSwitch.profile == "home",
+          "a retry after switching profile is stored in the active profile")
+
+    var expired = RuleStore.PolicyDraft(mode: .alert,
+                                        rules: [rule(profile: "work", expiresAt: now.addingTimeInterval(-1))],
+                                        activeProfileName: "work")
+    let afterExpiry = expired.rememberInActiveProfile(answer, at: now, mergedBefore: expired.rules[0].id)
+    check(expired.rules.count == 2 && afterExpiry.id == answer.id,
+          "a retry whose merged rule has expired is stored as a new rule")
+
+    // The record is bounded.
+    var bounded = RememberedAnswerMerges()
+    let oldest = UUID()
+    bounded.record(answer: oldest, storedAs: stored.id)
+    for _ in 0..<RememberedAnswerMerges.capacity { bounded.record(answer: UUID(), storedAs: stored.id) }
+    check(bounded.rule(mergedFrom: oldest) == nil, "the record forgets its oldest answers past its capacity")
+}
+
 // MARK: - One answer closes the waiting questions its rule decides
 
 final class Replies {
@@ -295,7 +369,11 @@ grep -q 'addRule(rule, completion: completion)' "$CLIENT" \
   || { echo "rule dedupe: FAIL: an older helper gets addRule" >&2; fail=1; }
 grep -q 'answersRememberRule: true' "$HELPER" \
   || { echo "rule dedupe: FAIL: the helper says it answers rememberRule" >&2; fail=1; }
-grep -q 'updated.rememberInActiveProfile(rule, at: now)' "$HELPER" \
+grep -q 'storedID = updated.rememberInActiveProfile(' "$HELPER" \
   || { echo "rule dedupe: FAIL: the helper merges remembered answers inside mutatePolicy" >&2; fail=1; }
+grep -q 'mergedBefore: rememberedAnswerMerges.rule(mergedFrom: rule.id)' "$HELPER" \
+  || { echo "rule dedupe: FAIL: the helper passes a retried answer's earlier merge to the draft (#834)" >&2; fail=1; }
+grep -q 'rememberedAnswerMerges.record(answer: rule.id, storedAs: storedID)' "$HELPER" \
+  || { echo "rule dedupe: FAIL: the helper records which rule an answer was merged into (#834)" >&2; fail=1; }
 [ "$fail" -eq 0 ] && echo "rule dedupe: PASS: the window's remembered answers are merged in the helper"
 exit "$fail"

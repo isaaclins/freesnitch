@@ -59,7 +59,7 @@ public enum RuleDuplicates {
         return a == nil || a == b
     }
 
-    private static func isExpired(_ rule: Rule, at now: Date) -> Bool {
+    static func isExpired(_ rule: Rule, at now: Date) -> Bool {
         guard let expiresAt = rule.expiresAt else { return false }
         return expiresAt <= now
     }

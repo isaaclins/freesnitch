@@ -73,15 +73,29 @@ public final class RuleStore: @unchecked Sendable {
         /// more hit instead of a copy being stored (RuleDuplicates). Returns
         /// the rule as stored, the kept one or the new one. A rule whose id is
         /// already stored (the retry of a save the firewall refused after it
-        /// was written) replaces that row, so a retry never leaves two.
+        /// was written) replaces that row, so a retry never leaves two. A
+        /// retry of an answer the first save merged into a stored rule names
+        /// that rule in `mergedBefore` (RememberedAnswerMerges): it is
+        /// returned as it is, so one answer counts one hit however often it is
+        /// sent (#834).
         @discardableResult
-        public mutating func rememberInActiveProfile(_ rule: Rule, at now: Date) -> Rule {
+        public mutating func rememberInActiveProfile(_ rule: Rule, at now: Date,
+                                                     mergedBefore: UUID? = nil) -> Rule {
             var stamped = rule
             stamped.profile = activeProfileName
             if let index = rules.firstIndex(where: { $0.id == stamped.id }) {
                 stamped = RuleSigningTeam.keepingLearnedTeam(stamped, over: rules[index])
                 rules[index] = stamped
                 return stamped
+            }
+            // Only while that rule still says what the answer says: switched
+            // to another profile, turned off, expired or changed since, the
+            // retry is remembered like a new answer instead of changing nothing.
+            if let mergedBefore,
+               let kept = rules.first(where: { $0.id == mergedBefore }),
+               kept.enabled, !RuleDuplicates.isExpired(kept, at: now),
+               RuleDuplicates.isCopy(stamped, of: kept) {
+                return kept
             }
             if let absorbed = RuleDuplicates.absorbing(stamped, into: rules, at: now),
                let kept = absorbed.rules.first(where: { $0.id == absorbed.keptID }) {
