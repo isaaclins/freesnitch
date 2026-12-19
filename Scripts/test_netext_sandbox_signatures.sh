@@ -13,7 +13,7 @@
 # provisioning profile left out), and asks it about real running processes,
 # started suspended so nothing of theirs runs:
 #   - with the sandbox alone, Safari in /Applications resolves but copies of
-#     Calculator under the home folder and in the temp folder do not, and the
+#     Xcode's FileMerge under the home folder and in the temp folder do not, and the
 #     failure is logged: the failure this fixes, replayed
 #   - with the extension's entitlements, all three resolve to their signed
 #     ids, and the kernel's code hash is readable for each
@@ -150,11 +150,23 @@ others="$(grep -oE 'com\.apple\.security\.(temporary-exception|files|network|dev
 make_tool plain "$TMP/plain.plist"
 make_tool extension "$TMP/extension.plist"
 
-SYSTEM=/System/Applications/Calculator.app
+# The copies are of Xcode's FileMerge, an Apple-signed app whose copy still
+# passes Gatekeeper. A copy of an app from /System/Applications (Calculator
+# before #845) does not ("resource envelope is obsolete"): starting it made
+# Gatekeeper put a "damaged" dialog on the desktop that nobody answered.
+SOURCE="$(xcode-select -p 2>/dev/null)/../Applications/FileMerge.app"
+if [[ ! -x "$SOURCE/Contents/MacOS/FileMerge" ]]; then
+  if [[ -n "${CI:-}" ]]; then fail "Xcode's FileMerge.app is missing ($SOURCE)"; fi
+  printf 'SKIP: needs Xcode (its FileMerge.app is the app copied for the test)\n'
+  exit 0
+fi
 mkdir -p "$TMP/apps"
-cp -R "$SYSTEM" "$HOMECOPY/Calculator.app"
-cp -R "$SYSTEM" "$TMP/apps/Calculator.app"
-TARGETS=(/Applications/Safari.app/Contents/MacOS/Safari "$HOMECOPY/Calculator.app/Contents/MacOS/Calculator" "$TMP/apps/Calculator.app/Contents/MacOS/Calculator")
+cp -R "$SOURCE" "$HOMECOPY/FileMerge.app"
+cp -R "$SOURCE" "$TMP/apps/FileMerge.app"
+for copy in "$HOMECOPY/FileMerge.app" "$TMP/apps/FileMerge.app"; do
+  spctl -a -t exec "$copy" 2>/dev/null || fail "Gatekeeper rejects the copy $copy; starting it would leave a dialog on the desktop"
+done
+TARGETS=(/Applications/Safari.app/Contents/MacOS/Safari "$HOMECOPY/FileMerge.app/Contents/MacOS/FileMerge" "$TMP/apps/FileMerge.app/Contents/MacOS/FileMerge")
 
 run() {  # run <tool name> [command prefix...]: prints the tool's report, its log in $TMP/<name>.err
   local name="$1"; shift
@@ -171,7 +183,7 @@ fi
 expect() {  # expect <report> <path> <field=value>
   grep -F "$2"$'\t' <<<"$1" | grep -Fq "$3" || fail "$WHO: $2: expected $3"
 }
-calc=com.apple.calculator/apple
+filemerge=com.apple.FileMerge/apple
 check() {  # check <plain report> <extension report>: both runs as expected
   local plain="$1" extension="$2"
   printf '%s, sandbox alone:\n%s\n%s, with the extension entitlements:\n%s\n' "$WHO" "$plain" "$WHO" "$extension"
@@ -184,7 +196,7 @@ check() {  # check <plain report> <extension report>: both runs as expected
   # With the extension's entitlements every copy resolves.
   grep -qx 'sandboxed true' <<<"$extension" || fail "$WHO: the tool with the extension entitlements did not run sandboxed"
   expect "$extension" "${TARGETS[0]}" "id=com.apple.Safari/apple"
-  for t in "${TARGETS[@]:1}"; do expect "$extension" "$t" "id=$calc"; done
+  for t in "${TARGETS[@]:1}"; do expect "$extension" "$t" "id=$filemerge"; done
   for t in "${TARGETS[@]}"; do expect "$extension" "$t" "hash=ok"; done
   if grep -q 'could not read a code signature' "$TMP/extension.err"; then
     cat "$TMP/extension.err"; fail "$WHO: the extension still logs a refused signature check"
