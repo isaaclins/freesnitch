@@ -218,7 +218,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private let pendingAlerts = PendingAlertRegistry()
     /// Which stored rule each recently remembered answer was merged into, so
     /// the retry of a save the firewall refused adds no second hit (#834).
-    /// Guarded by `policyQueue`: read and written only inside `mutatePolicy`.
+    /// Guarded by `policyQueue`: read inside `mutatePolicy`, recorded in its
+    /// own `policyQueue.sync` once the change committed.
     private var rememberedAnswerMerges = RememberedAnswerMerges()
     /// The helper is the sole owner of policy mutation and snapshot
     /// construction. This queue is never held across XPC replies, PF work, or

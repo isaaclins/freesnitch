@@ -205,6 +205,19 @@ do {
     check(gone.rules.count == 1 && afresh.id == answer.id,
           "a retry whose merged rule was deleted is stored as a new rule")
 
+    // The rule it was merged into no longer says the same (turned off, or
+    // the user is in another profile now): the retry is remembered afresh.
+    var disabled = RuleStore.PolicyDraft(mode: .alert, rules: [rule(profile: "work", enabled: false)],
+                                         activeProfileName: "work")
+    let offID = disabled.rules[0].id
+    let afterOff = disabled.rememberInActiveProfile(answer, at: now, mergedBefore: offID)
+    check(disabled.rules.count == 2 && afterOff.id == answer.id,
+          "a retry whose merged rule was turned off is stored as a new rule")
+    var switched = RuleStore.PolicyDraft(mode: .alert, rules: [stored], activeProfileName: "home")
+    let afterSwitch = switched.rememberInActiveProfile(answer, at: now, mergedBefore: stored.id)
+    check(switched.rules.count == 2 && afterSwitch.id == answer.id && afterSwitch.profile == "home",
+          "a retry after switching profile is stored in the active profile")
+
     // The record is bounded.
     var bounded = RememberedAnswerMerges()
     let oldest = UUID()
