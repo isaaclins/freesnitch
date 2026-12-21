@@ -39,12 +39,27 @@ xcodebuild -project FreeFirewall.xcodeproj -scheme FreeFirewall -configuration D
   PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=NO build >/dev/null
 BIN="build/screenshot-build/Build/Products/Debug/FreeFirewall.app/Contents/MacOS/FreeFirewall"
 
+# The installed app can be running under the same name as the demo.
+demo_pid=""
+stop_demo() {
+  if [ -n "$demo_pid" ]; then
+    kill "$demo_pid" 2>/dev/null || true
+    wait "$demo_pid" 2>/dev/null || true
+    demo_pid=""
+  fi
+}
+trap stop_demo EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Window ids of the running demo app: "<id> <layer> <width>" per window.
 window_ids() {
-  swift - <<'SWIFT'
+  swift - "$demo_pid" <<'SWIFT'
 import CoreGraphics
+let pid = Int(CommandLine.arguments[1])!
 let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-for w in all where (w[kCGWindowOwnerName as String] as? String) == "FreeFirewall" {
+for w in all where (w[kCGWindowOwnerPID as String] as? Int) == pid {
     let b = w[kCGWindowBounds as String] as! [String: Any]
     print(w[kCGWindowNumber as String]!, w[kCGWindowLayer as String]!, b["Width"]!)
 }
@@ -65,11 +80,10 @@ FRAME="$((SX + (SW - WIDTH) / 2)) $((SY + (SH - HEIGHT) / 2)) $WIDTH $HEIGHT $SX
 shoot() { # <window> <appearance>
   local window=$1 appearance=$2 extra=()
   [ "$appearance" = light ] && extra=(-NSRequiresAquaSystemAppearance YES)
-  pkill -x FreeFirewall 2>/dev/null || true
-  sleep 1
   FREESNITCH_DEMO=1 FREESNITCH_DEMO_WINDOW="$window" "$BIN" \
     -"NSWindow Frame FreeSnitch.MainWindow" "$FRAME" ${extra[@]+"${extra[@]}"} \
     ${LANGUAGE_ARGS[@]+"${LANGUAGE_ARGS[@]}"} >/dev/null 2>&1 &
+  demo_pid=$!
   sleep 6
   # The largest window is the screen under review: the main window, the alert
   # panel or the popover. The status item itself is a few points tall.
@@ -77,6 +91,7 @@ shoot() { # <window> <appearance>
   id=$(window_ids | sort -k3 -n -r | awk '$3 > 60 { print $1; exit }')
   if [ -z "$id" ]; then echo "no window for $window" >&2; return 1; fi
   screencapture -x -o -l "$id" "$OUT/$window-$appearance.png"
+  stop_demo
   echo "$OUT/$window-$appearance.png"
 }
 
@@ -85,4 +100,3 @@ for appearance in dark light; do
     shoot "$window" "$appearance"
   done
 done
-pkill -x FreeFirewall 2>/dev/null || true
