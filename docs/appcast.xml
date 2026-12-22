@@ -1,7 +1,7 @@
 <?xml version="1.0" standalone="yes"?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
-        <title>FreeSnitch</title>
+        <title>FreeFirewall</title>
         <item>
             <title>1.5.0</title>
             <pubDate>Sat, 21 Nov 2026 10:02:50 +0100</pubDate>
