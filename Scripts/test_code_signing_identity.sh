@@ -104,7 +104,8 @@ fi
 FINDER_PID="$(pgrep -x Finder | head -1 || true)"
 # Any running Developer ID app's main process: its path, pid and the
 # identifier codesign reports for it.
-DEVID_PATH="" DEVID_PID="0" DEVID_ID=""
+DEVID_PATH="" DEVID_PID="0" DEVID_ID="" CHANGED_PATH="" CHANGED_PID="0"
+cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p' || true; }
 for app in /Applications/*.app; do
   info="$(codesign -dvv "$app" 2>&1 || true)"
   [[ "$info" == *"Authority=Developer ID Application"* ]] || continue
@@ -112,10 +113,10 @@ for app in /Applications/*.app; do
   [[ -n "$exe" ]] || continue
   pid="$(pgrep -f "^$app/Contents/MacOS/$exe( |\$)" | head -1 || true)"
   [[ -n "$pid" ]] || continue
-  # An app that updated itself on disk and still runs its old code no longer
-  # matches its file, so macOS itself can't vouch for the process.
-  if ! codesign -v "+$pid" 2>/dev/null; then
-    echo "code signing harness: skip: $exe (pid $pid) changed on disk since it started"
+  # An app that updated itself on disk and still runs its old code: macOS
+  # can't check that process against its file any more (errSecCSStaticCodeChanged).
+  if [[ "$(cdhash "+$pid")" != "$(cdhash "$app")" ]]; then
+    CHANGED_PATH="$app/Contents/MacOS/$exe" CHANGED_PID="$pid"
     continue
   fi
   DEVID_PATH="$app/Contents/MacOS/$exe" DEVID_PID="$pid"
@@ -183,6 +184,12 @@ if finderPID > 0 {
            "the running Finder, checked as a running process, gets com.apple.finder")
 } else {
     print("code signing harness: skip: Finder is not running")
+}
+let changedPath = args[11], changedPID = Int32(args[12]) ?? 0
+if changedPID > 0 {
+    let answer = runningID(changedPath, changedPID)
+    expect(kill(changedPID, 0) != 0 || answer == .unavailable,
+           "a running app that was updated on disk (\((changedPath as NSString).lastPathComponent)) gets no answer, so it is checked again")
 }
 let devIDAnswer = devIDPID > 0 ? runningID(devIDPath, devIDPID) : .unavailable
 if devIDPID > 0, kill(devIDPID, 0) == 0 {
@@ -708,4 +715,4 @@ while IFS= read -r file; do SHARED+=("$file"); done < <(find "$ROOT/Sources/Shar
 xcrun swiftc -swift-version 5 -O -o "$TMP/harness" "${SHARED[@]}" "$TMP/cache.swift" "$TMP/main.swift" -lsqlite3
 OWN_CDHASH="$(codesign -dvvv "$TMP/harness" 2>&1 | sed -n 's/^CDHash=//p' | sed -n 1p)"
 "$TMP/harness" "$FAKES" "$SWAPPED" "${DROPPED:-$TMP/none}" "$FAKE_PID" "${CURL_IN_SAFARI:-$TMP/none}" "$OWN_CDHASH" \
-  "${FINDER_PID:-0}" "$DEVID_PID" "$DEVID_PATH" "$DEVID_ID"
+  "${FINDER_PID:-0}" "$DEVID_PID" "$DEVID_PATH" "$DEVID_ID" "$CHANGED_PATH" "$CHANGED_PID"
