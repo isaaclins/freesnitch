@@ -112,6 +112,12 @@ for app in /Applications/*.app; do
   [[ -n "$exe" ]] || continue
   pid="$(pgrep -f "^$app/Contents/MacOS/$exe( |\$)" | head -1 || true)"
   [[ -n "$pid" ]] || continue
+  # An app that updated itself on disk and still runs its old code no longer
+  # matches its file, so macOS itself can't vouch for the process.
+  if ! codesign -v "+$pid" 2>/dev/null; then
+    echo "code signing harness: skip: $exe (pid $pid) changed on disk since it started"
+    continue
+  fi
   DEVID_PATH="$app/Contents/MacOS/$exe" DEVID_PID="$pid"
   DEVID_ID="$(printf '%s\n' "$info" | sed -n 's/^Identifier=//p')"
   break
