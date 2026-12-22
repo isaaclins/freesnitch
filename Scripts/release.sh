@@ -448,13 +448,15 @@ update_homebrew_tap() {
 }
 
 # Copies docs/appcast.xml to the address installed copies read (FEED_URL).
-# The copy is only replaced by a feed that still lists every release the
-# published one lists, so a stale or half-written appcast cannot take
-# updates away from anyone. Returns non-zero without touching the website
-# repository when anything does not add up.
+# The copy is only replaced by a feed that still lists the newest release the
+# published one lists, so a stale or half-written appcast cannot take that
+# update away from anyone. Older releases may be gone: generate_appcast keeps
+# only the newest few, so every release drops one. Returns non-zero without
+# touching the website repository when anything does not add up.
 update_feed_copy() {
   local source="$ROOT/docs/appcast.xml" work copy status=0 version
   [[ -f "$source" ]] || { printf 'There is no %s to copy.\n' "$source" >&2; return 1; }
+  xmllint --noout "$source" || { printf '%s is not valid XML; not copying it.\n' "$source" >&2; return 1; }
   work="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-feed.XXXXXX")"
   copy="$work/site/$FEED_COPY_PATH"
   if ! gh repo clone "$FEED_COPY_REPOSITORY" "$work/site" -- --quiet --depth 1; then
@@ -463,11 +465,13 @@ update_feed_copy() {
   else
     mkdir -p "$(dirname "$copy")"
     if [[ -f "$copy" ]]; then
-      while IFS= read -r version; do
-        grep -Fq "<sparkle:shortVersionString>${version}</sparkle:shortVersionString>" "$source" && continue
-        printf 'docs/appcast.xml no longer lists %s, which %s does; not copying it.\n' "$version" "$FEED_COPY_PATH" >&2
+      version="$(sed -n 's#.*<sparkle:shortVersionString>\([^<]*\)</sparkle:shortVersionString>.*#\1#p' "$copy" | \
+        sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+      if [[ -n "$version" ]] && \
+         ! grep -Fq "<sparkle:shortVersionString>${version}</sparkle:shortVersionString>" "$source"; then
+        printf 'docs/appcast.xml does not list %s, the newest release in %s; not copying it.\n' "$version" "$FEED_COPY_PATH" >&2
         status=1
-      done < <(sed -n 's#.*<sparkle:shortVersionString>\([^<]*\)</sparkle:shortVersionString>.*#\1#p' "$copy")
+      fi
     fi
     if (( status == 0 )); then
       cp "$source" "$copy"
