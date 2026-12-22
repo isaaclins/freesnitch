@@ -69,8 +69,8 @@ targets:
       properties:
         CFBundleName: FreeFirewall
         CFBundleDisplayName: FreeFirewall
-        CFBundleShortVersionString: "1.5.0"
-        CFBundleVersion: "38"
+        CFBundleShortVersionString: "1.6.0"
+        CFBundleVersion: "39"
         LSMinimumSystemVersion: "13.0"
         LSUIElement: true
         NSHumanReadableCopyright: "© 2026 FreeFirewall contributors. MIT License."
@@ -193,8 +193,8 @@ targets:
       properties:
         CFBundleName: FreeSnitchNetExt
         CFBundleDisplayName: FreeFirewall Network Extension
-        CFBundleShortVersionString: "1.5.0"
-        CFBundleVersion: "38"
+        CFBundleShortVersionString: "1.6.0"
+        CFBundleVersion: "39"
         CFBundlePackageType: SYSX
         LSMinimumSystemVersion: "13.0"
         NSSystemExtensionUsageDescription: "FreeFirewall filters per-app network connections."
