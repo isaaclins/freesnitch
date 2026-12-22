@@ -26,14 +26,15 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME
 
 feed() {
   local version
-  printf '<rss>\n'
+  printf '<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">\n'
   for version in "$@"; do
     printf '  <item>\n    <sparkle:shortVersionString>%s</sparkle:shortVersionString>\n  </item>\n' "$version"
   done
   printf '</rss>\n'
 }
 
-# run_case NAME "published versions" "new versions": sets STATUS and PUBLISHED.
+# run_case NAME "published versions" "new versions" [cut]: sets STATUS and
+# PUBLISHED. "cut" drops the last line of the new feed.
 run_case() {
   local dir="$WORK/$1"
   mkdir -p "$dir/bin" "$dir/repo/docs"
@@ -47,6 +48,7 @@ run_case() {
   git -C "$dir/seed" push -q origin HEAD:main
   # shellcheck disable=SC2086
   feed $3 >"$dir/repo/docs/appcast.xml"
+  [[ "${4:-}" != cut ]] || sed -i.bak '$d' "$dir/repo/docs/appcast.xml"
   # Called as: gh repo clone REPOSITORY DIRECTORY -- --quiet --depth 1
   printf '#!/usr/bin/env bash\nexec git clone --quiet "%s" "$4"\n' "$dir/site.git" >"$dir/bin/gh"
   chmod +x "$dir/bin/gh"
@@ -68,6 +70,10 @@ run_case stale "1.10.0 1.9.0" "1.9.0 1.8.0"
 run_case empty "1.5.0" ""
 [[ "$STATUS" != 0 ]] || fail "an empty feed was accepted"
 [[ "$PUBLISHED" == "$(feed 1.5.0)" ]] || fail "an empty feed replaced the published one"
+
+run_case half "1.5.0 1.4.0" "1.6.0 1.5.0" cut
+[[ "$STATUS" != 0 ]] || fail "a half-written feed was accepted"
+[[ "$PUBLISHED" == "$(feed 1.5.0 1.4.0)" ]] || fail "a half-written feed replaced the published one"
 
 run_case same "1.6.0 1.5.0" "1.6.0 1.5.0"
 [[ "$STATUS" == 0 ]] || fail "an unchanged feed was refused"

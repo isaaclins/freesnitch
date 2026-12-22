@@ -456,6 +456,7 @@ update_homebrew_tap() {
 update_feed_copy() {
   local source="$ROOT/docs/appcast.xml" work copy status=0 version
   [[ -f "$source" ]] || { printf 'There is no %s to copy.\n' "$source" >&2; return 1; }
+  xmllint --noout "$source" || { printf '%s is not valid XML; not copying it.\n' "$source" >&2; return 1; }
   work="$(mktemp -d "${TMPDIR:-/tmp}/freefirewall-feed.XXXXXX")"
   copy="$work/site/$FEED_COPY_PATH"
   if ! gh repo clone "$FEED_COPY_REPOSITORY" "$work/site" -- --quiet --depth 1; then
