@@ -36,6 +36,15 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+# Each job gets a process group of its own (set -m). When a group loses its
+# last tie to a parent while one of its processes is paused, the system sends
+# SIGHUP to the whole group. In this script's group that also hits whoever
+# started it: on GitHub it killed the runner, and the job hung without a log.
+start_job() {
+  set -m
+  "$@" 2>>"$TMP/errors" &
+  set +m
+}
 
 compile_harness() {
   local dir="$TMP/harness"
@@ -432,7 +441,7 @@ in_background() {
     wait "${mutation_pids[0]}" || stop_mutations
     mutation_pids=("${mutation_pids[@]:1}")
   fi
-  "$@" 2>>"$TMP/errors" &
+  start_job "$@"
   mutation_pids+=("$!")
 }
 wait_for_mutations() {

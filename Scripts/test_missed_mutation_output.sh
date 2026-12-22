@@ -36,9 +36,12 @@ done
 touch "$TMP/tree/Sources/Shared/Other.swift" "$TMP/tree/project.yml" "$TMP/tree/project-netext.yml"
 
 # An audit or a swiftc that is still busy. It ends by itself after a minute, so
-# a harness that does not stop it can't block this test.
+# a harness that does not stop it can't block this test. In the harness's own
+# process group it only leaves a note: pausing it there can send SIGHUP to this
+# test and to whoever started it (see start_job in the harnesses).
 cat > "$TMP/bin/hang" <<'SH'
 #!/usr/bin/env bash
+if [ "$(ps -o pgid= -p $$)" = "$TEST_GROUP" ]; then touch "$SHARED_GROUP"; exit 0; fi
 for _ in {1..60}; do sleep 1; done
 SH
 
@@ -82,9 +85,11 @@ SH
 expect_last_line() {
   local harness="$1" last="$2" log="$TMP/log" status=0
   shift 2
-  rm -f "$TMP/missed-pid"
-  env PATH="$TMP/bin:$PATH" TMPDIR="$TMP/tmp" MISSED_PID="$TMP/missed-pid" MUTATION_JOBS=4 "$@" \
+  rm -f "$TMP/missed-pid" "$TMP/shared-group"
+  env PATH="$TMP/bin:$PATH" TMPDIR="$TMP/tmp" MISSED_PID="$TMP/missed-pid" MUTATION_JOBS=4 \
+    TEST_GROUP="$(ps -o pgid= -p $$)" SHARED_GROUP="$TMP/shared-group" "$@" \
     bash "$TMP/tree/Scripts/$harness" > "$log" 2>&1 || status=$?
+  [ ! -e "$TMP/shared-group" ] || fail "$harness runs its jobs in its own process group"
   [ "$status" -eq 1 ] || fail "$harness exited $status instead of 1: $(tail -n 5 "$log")"
   [ "$(tail -n 1 "$log")" = "$last" ] || fail "$harness does not end with '$last' but with:
 $(tail -n 6 "$log")"

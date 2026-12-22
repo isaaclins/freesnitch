@@ -35,6 +35,15 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+# Each job gets a process group of its own (set -m). When a group loses its
+# last tie to a parent while one of its processes is paused, the system sends
+# SIGHUP to the whole group. In this script's group that also hits whoever
+# started it: on GitHub it killed the runner, and the job hung without a log.
+start_job() {
+  set -m
+  "$@" 2>>"$TMP/errors" &
+  set +m
+}
 
 # Every cycle mutation changes Sources/Shared/BootPolicySaveCycle.swift and
 # nothing else. Compiling all of Shared again for each one was most of this
@@ -83,7 +92,7 @@ in_background() {
     wait "${mutation_pids[0]}" || stop_mutations
     mutation_pids=("${mutation_pids[@]:1}")
   fi
-  "$@" 2>>"$TMP/errors" &
+  start_job "$@"
   mutation_pids+=("$!")
 }
 wait_for_mutations() {
@@ -934,7 +943,7 @@ cycle_mutations() {
   mutate_cycle_and_expect_harness_failure endless-retries \
     'guard let delay = retry.nextDelay() else { return .retriesUsedUp }' 'let delay = retry.nextDelay() ?? 120'
 }
-cycle_mutations 2>>"$TMP/errors" &
+start_job cycle_mutations
 cycle_pid=$!
 
 compile_harness
