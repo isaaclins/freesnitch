@@ -248,6 +248,9 @@ struct Verify {
             s.clock.advance(60)
             checks.expect(s.ask("refused2.example") == viaPlain, "a server that answered nothing for a minute: plain DNS keeps the Mac online")
             checks.expect(s.doh.asked("refused2.example") == 2, "after one more try: \(s.doh.asked("refused2.example"))")
+            _ = s.ask("warm2.example")
+            s.clock.advance(-3600)
+            checks.expect(s.ask("refused3.example") == viaPlain, "a clock set back doesn't hold lookups off plain DNS")
         }
 
         print("3. a server that refuses everything")

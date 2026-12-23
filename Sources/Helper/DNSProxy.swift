@@ -376,8 +376,8 @@ final class DNSProxy: @unchecked Sendable {
     /// share one deadline, so a hanging read delays the proxy by this much
     /// once, and later lookups use the last known value until it returns.
     static let handPointedReadWait: TimeInterval = 0.25
-    /// The clock the refresh interval is measured on. Only the harness
-    /// changes it.
+    /// The clock the refresh interval and the DoH server's last answer are
+    /// measured on. Only the harness changes it.
     var now: () -> Date = Date.init
     private let handPointedQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.pointed", qos: .userInitiated)
     private var handPointedValue: [String]?
@@ -840,9 +840,11 @@ final class DNSProxy: @unchecked Sendable {
     }
 
     /// Whether the DoH server at `dohURL` answered any lookup since `date`.
+    /// An answer from the future means the Mac's clock was set back, so it
+    /// says nothing about the server now and doesn't count.
     private func upstreamAnswered(_ dohURL: String, since date: Date) -> Bool {
         answeredLock.lock(); defer { answeredLock.unlock() }
-        return lastAnswered.map { $0.dohURL == dohURL && $0.at >= date } ?? false
+        return lastAnswered.map { $0.dohURL == dohURL && $0.at >= date && $0.at <= now() } ?? false
     }
 
     /// Asks the DoH server. `onUnreachable` is the way out to plain DNS and
