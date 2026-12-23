@@ -262,7 +262,7 @@ final class AppState: ObservableObject {
     /// enforcement stays on while lookups are only partly filtered (#500).
     /// The switch keeps showing on: pf is loaded and the listener that
     /// survived still answers, and the user never turned it off. Settings and
-    /// the Rules sidebar say so and how to restart the proxy. Cleared by the
+    /// the switch on Profiles say so and how to restart the proxy. Cleared by the
     /// next status once pf is unloaded or the proxy runs again.
     @Published var dnsProxyLostListeners: [DNSListenerFailure] = []
 
@@ -277,8 +277,8 @@ final class AppState: ObservableObject {
 
     /// Demo only: shows enforcement as on without asking a helper and
     /// without saving the preference, so a demo run leaves nothing behind.
-    func showDemoEnforcement() {
-        enforcementToggle.showDemo()
+    func showDemoEnforcement(on: Bool = true) {
+        enforcementToggle.showDemo(on: on)
         applyEnforcementToggle()
     }
 

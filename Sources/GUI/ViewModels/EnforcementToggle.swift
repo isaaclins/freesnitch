@@ -27,9 +27,9 @@ struct EnforcementToggle: Equatable {
         saved = value
     }
 
-    /// Demo only: shows enforcement as on without saving anything.
-    mutating func showDemo() {
-        shown = true
+    /// Demo only: shows enforcement as on, or off, without saving anything.
+    mutating func showDemo(on: Bool = true) {
+        shown = on
     }
 
     /// A helper status arrived. The toggle follows what can still block, so a

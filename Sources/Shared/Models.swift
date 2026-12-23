@@ -357,6 +357,10 @@ public struct ProfilePolicy: Hashable, Sendable {
     public let profileRules: [Rule]
     public let rules: [Rule]
     public let selectedBlocklistIDs: Set<UUID>
+    /// Set on the policy a switch, edit or delete returns: whether that change
+    /// turned any blocklist on or off. The lists are downloaded again only
+    /// then, never for a mode change (#859).
+    public var appliedBlocklistsChanged = false
 
     public init(
         profile: Profile,

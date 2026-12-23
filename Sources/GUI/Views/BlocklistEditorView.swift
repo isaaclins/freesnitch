@@ -28,8 +28,8 @@ struct BlocklistEditorView: View {
     @State private var showingResetConfirmation = false
     /// True from the moment the helper is asked until it answers. The sheet
     /// used to close on the way out, so a refusal landed in a published error
-    /// only the Profiles page renders and adding a list from the Rules sidebar
-    /// failed with nothing on screen at all (#135).
+    /// that only the Profiles page renders, behind whatever is open on top of
+    /// it (#135).
     @State private var isSaving = false
 
     enum SourceKind: String, CaseIterable, Identifiable {

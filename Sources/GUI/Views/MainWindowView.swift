@@ -124,10 +124,6 @@ final class MainWindowModel: ObservableObject {
     /// when the sidebar is dragged (#123).
     @Published var sidebarWidth: CGFloat = MainWindowMetrics.sidebarWidth
     @Published var searchText = ""
-    /// Set by a page that carries a search field of its own, so the window
-    /// does not show a second one in the toolbar searching the same thing
-    /// (#96). The blocklist entries pane is the only such page today.
-    @Published var contentOwnsSearch = false
     /// Bumped by Find. Whichever search field is on screen takes the caret.
     @Published var searchFocusToken = 0
     /// The Settings page's pane, here so a menu command can choose it.
@@ -141,7 +137,7 @@ final class MainWindowModel: ObservableObject {
     }
 
     /// Whether the window's toolbar is the one carrying search right now.
-    var toolbarOwnsSearch: Bool { page.supportsSearch && !contentOwnsSearch }
+    var toolbarOwnsSearch: Bool { page.supportsSearch }
 }
 
 /// The single window: a sidebar of destinations plus the selected page.
@@ -263,7 +259,7 @@ struct MainWindowView: View {
         case .insights:
             InsightsView(systemExtension: systemExtension)
         case .profiles:
-            ProfilesSettingsView(profileClient: profileClient)
+            ProfilesSettingsView(profileClient: profileClient, searchFocusToken: model.searchFocusToken)
                 .padding(16)
         case .settings:
             SettingsView(systemExtension: systemExtension, uninstall: uninstall, pane: $model.settingsPane)

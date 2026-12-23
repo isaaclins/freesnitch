@@ -143,7 +143,7 @@ What FreeFirewall is **honest** about: released builds ship the per-process fire
 A live world map of connections reported by the helper, with a per-process bandwidth sidebar and a summary pane that ranks the top processes, domains, and countries by traffic volume. Search the process list and inspect the connections currently reported by the monitor.
 
 ### Rules Manager
-The rules UI includes All Rules, Active, Deny, Temporary, Unapproved categories, Rule Groups, and Blocklists in the sidebar. Each rule shows process, allow or deny action, priority, and hit count. Search by process or remote host. Match glob hostnames, CIDR ranges, and port-specific rules, with time-bounded rules supported by expiry dates in the rule model and matcher.
+The rules UI includes All Rules, Active, Deny, Temporary, Unapproved categories, profiles, and Rule Groups in the sidebar. Each rule shows process, allow or deny action, priority, and hit count. Search by process or remote host. Match glob hostnames, CIDR ranges, and port-specific rules, with time-bounded rules supported by expiry dates in the rule model and matcher.
 
 ### Connection Alerts
 Alert mode can show a decision window for a new connection, with Allow or Deny, a remember choice, and controls for scope and duration. A remembered answer becomes a rule for the app at the scope picked: anywhere, the host, the address and port, or, for a host name, a domain and its subdomains, at any level from the host down to the name its owner registered: for `api.cdn.example.com` that is `cdn.example.com` or `example.com`. The levels stop at the [Public Suffix List](https://publicsuffix.org/), so a name many owners share, such as `co.uk`, `github.io` or `cloudfront.net`, is never offered. Duration decides when that rule expires: after 1 hour, after 24 hours, or never, which keeps it until you remove it. With remember off, the answer applies to that connection only and no rule is saved. A remembered answer also answers the app's other waiting questions that its rule covers, such as the same host on another address or port, and it never stores a copy of a rule that is already there: the stored rule counts one more hit instead. The app has three modes: Alert, Silent Allow, and Silent Deny. Switch modes from the menubar. Whatever the mode, the Mac's own DNS resolver (`mDNSResponder`, which looks up names for every app) is allowed unless a rule for it, or for the app a lookup is made for, says otherwise, so name lookups never stop while a question waits for an answer.
@@ -154,7 +154,7 @@ Built-in DoH client with example upstreams for Cloudflare, Quad9, and Google, pl
 DNS rebind protection, in **Settings > DNS** and off by default, refuses a public name that resolves to a private address such as `192.168.1.1`, so a web page cannot reach your router through its own name. Local names and names with an allow rule still resolve. Like blocklists, it covers only lookups that go through this proxy.
 
 ### Blocklist Library
-Ships with 1Hosts Lite, OISD Small, StevenBlack, HaGeZi Multi Light, URLhaus, Anti-PopAds, Peter Lowe, and AdGuard DNS sources. When Enforcement is enabled, the helper's local DNS proxy filters DNS names against enabled lists. To let one listed name through, choose Allow Anyway on its entry: that adds an allow rule for that exact name, and an enabled allow rule that names a host and no app lets the names it covers past every list. Blocklists do not stop connections to hardcoded IP addresses or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH.
+Ships with 1Hosts Lite, OISD Small, StevenBlack, HaGeZi Multi Light, URLhaus, Anti-PopAds, Peter Lowe, and AdGuard DNS sources. When Enforcement is enabled, the helper's local DNS proxy filters DNS names against enabled lists. Turn lists on per profile under Profiles, and double-click one to search its names. To let one listed name through, choose Allow Anyway on its entry: that adds an allow rule for that exact name, and an enabled allow rule that names a host and no app lets the names it covers past every list. Blocklists do not stop connections to hardcoded IP addresses or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH.
 
 ### Packet-Level Blocking
 When Enforcement is enabled, a `puresnitch` anchor in `pfctl` provides IP, CIDR, and port blocking at the kernel. These rules apply regardless of which process initiated the connection.
@@ -266,7 +266,7 @@ All screenshots are FreeFirewall running on sample data (`Scripts/screenshots.sh
 
 | Network Monitor | Rules |
 |---|---|
-| ![Network Monitor: apps, their destinations (Arc expanded) and a live world map](docs/screenshot-monitor.png) | ![Rules: per-app allow, deny and ask rules, with blocklists](docs/screenshot-rules.png) |
+| ![Network Monitor: apps, their destinations (Arc expanded) and a live world map](docs/screenshot-monitor.png) | ![Rules: per-app allow, deny and ask rules, filtered by action, profile or group](docs/screenshot-rules.png) |
 | **Insights** | **Profiles** |
 | ![Insights: which apps reached which destinations over the last 7 days](docs/screenshot-insights.png) | ![Profiles: strictness and blocklists per network](docs/screenshot-profiles.png) |
 | **Connection alert** | **Menu bar** |
