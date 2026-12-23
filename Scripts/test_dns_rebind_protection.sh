@@ -193,7 +193,7 @@ struct Verify {
         let block = lastBlock()
         check(block?.0 == home, "the refusal is reported for the name")
         let line = HelperService.blockLogMessage(domain: block?.0 ?? "", reason: block?.1)
-        check(line == "blocked: \(home) (DNS rebind protection: it points to the private address 192.168.1.1)", "the log says why: \(line)")
+        check(line == "blocked: \(home) (DNS rebind protection: it points to 192.168.1.1)", "the log says why: \(line)")
         let stats = proxy.statistics
         lock.lock(); let blocked = blocks.count; lock.unlock()
         check(stats.blocked == blocked && stats.queries == stats.blocked + stats.allowed, "each lookup is counted once (\(stats))")

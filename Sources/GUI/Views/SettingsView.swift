@@ -441,7 +441,7 @@ struct SettingsView: View {
                 get: { enabled },
                 set: { state.setRebindProtection($0) }))
                 .disabled(!state.helperConnected || state.rebindProtectionChangePending)
-            Text("Stops a web page from reaching devices on your network, such as your router, through its own name. Local names, such as those ending in .local, .lan, .home.arpa or .internal, keep working. Some services need private addresses under a public name, for example Plex or a work network. If one stops working, add an allow rule for its name.")
+            Text("Stops a web page from reaching devices on your network, such as your router, through its own name. Local names, such as those ending in .local, .lan, .home.arpa or .internal, keep working. Some services need private addresses under a public name, for example Plex, a work network or the sign-in page of a hotel or café Wi-Fi. If one stops working, add an allow rule for its name or turn this off.")
                 .font(.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let failure = state.rebindProtectionFailure {

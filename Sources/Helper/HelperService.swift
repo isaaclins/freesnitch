@@ -701,7 +701,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     static func blockLogMessage(domain: String, reason: String?) -> String {
         guard let reason else { return "blocked: \(domain)" }
         if reason.hasPrefix(DNSRebind.blockReason) {
-            return "blocked: \(domain) (DNS rebind protection: it points to the \(reason))"
+            return "blocked: \(domain) (DNS rebind protection: it points to \(reason.dropFirst(DNSRebind.blockReason.count)))"
         }
         guard reason.hasPrefix("via ") else { return "blocked: \(domain)" }
         return "blocked: \(domain) (\(reason))"
