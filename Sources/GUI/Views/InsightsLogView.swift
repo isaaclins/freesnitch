@@ -285,13 +285,15 @@ struct InsightsLogView: View {
                 .help("Add a rule that lets every app reach \(entry.blockedName) anyway.")
         } else if let rule = Self.blockRule(entry, profile: state.activeProfile) {
             Button { onAdd(rule) } label: {
-                if rule.processName != nil, let app = Self.isWebContent(entry) ? WebContentProcess.inlineName : Self.appTitle(entry) {
+                // Named after the process the rule is for: a rule made from a
+                // helper's row doesn't cover the rest of its app.
+                if let app = rule.isWebContent ? WebContentProcess.inlineName : rule.processName {
                     Text("Block for \(app)")
                 } else {
                     Text("Block for every app")
                 }
             }
-            .help(Self.isWebContent(entry) ? WebContentProcess.explanation : "")
+            .help(rule.isWebContent ? WebContentProcess.explanation : "")
             .disabled(!state.helperConnected || Self.hasSameRule(rule, in: state.rules))
         }
     }

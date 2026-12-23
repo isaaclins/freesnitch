@@ -208,7 +208,7 @@ struct Verify {
         check(try log(.init(search: " MAIL ")).log.count == 2, "an app is found in any case")
         check(try log(.init(search: "named")).log.count == 1, "an address is found by the name it was looked up under")
 
-        // Apps are found by the name the row shows, not only the process's.
+        // A process is also found by the app it belongs to.
         func helper(_ name: String, _ path: String, _ host: String, _ direction: RuleDirection = .outgoing) -> FlowObservation {
             FlowObservation(connection: Connection(pid: 1, processName: name, processPath: path, remoteHost: host, remoteIP: "192.0.2.80",
                                                    remotePort: 443, direction: direction, protocolName: "tcp"),

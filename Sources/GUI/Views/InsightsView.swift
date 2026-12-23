@@ -1778,7 +1778,7 @@ final class InsightsViewModel: ObservableObject {
             self.errorMessage = nil
             let destination = rule.displayDestination
             // Whole sentences, so a translation can reorder the verb and the app.
-            if let who = rule.processName ?? rule.processBundleId {
+            if let who = rule.isWebContent ? WebContentProcess.inlineName : rule.processName ?? rule.processBundleId {
                 switch rule.action {
                 case .allow: self.ruleAddedMessage = String(localized: "Added a rule to allow \(destination) for \(who).")
                 case .deny: self.ruleAddedMessage = String(localized: "Added a rule to block \(destination) for \(who).")

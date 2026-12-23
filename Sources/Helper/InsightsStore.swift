@@ -2044,8 +2044,8 @@ extension InsightsStore {
         }
         if filter.search != nil {
             // An address is also found by the names it was looked up under,
-            // and an app's helper process by the app, which is what the row
-            // shows: the outermost .app of its path, without its folder.
+            // and a process inside an app by that app's name: the outermost
+            // .app of its path, without its folder.
             let bundle = "substr(process_path, 1, instr(process_path, '.app/') - 1)"
             let app = "replace(\(bundle), rtrim(\(bundle), replace(\(bundle), '/', '')), '')"
             let webContent = filter.searchFindsWebContent ? "OR process_path LIKE '%/com.apple.WebKit.Networking.xpc/%'" : ""
