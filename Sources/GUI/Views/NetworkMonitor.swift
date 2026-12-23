@@ -16,24 +16,21 @@ struct NetworkMonitorView: View {
     /// What the map says about itself, shown in its header (#103).
     @State private var mapSummary = String(localized: "Locations are estimates")
 
+    /// Dragged by the user and remembered across launches, like the window's
+    /// sidebar and the Rules inspector (#861).
+    @AppStorage("FreeSnitch.MonitorListWidth") private var listWidth: Double = Double(MainWindowMetrics.listPaneWidth)
+    @AppStorage("FreeSnitch.MonitorSummaryWidth") private var summaryWidth: Double = Double(MainWindowMetrics.detailPaneWidth)
+    /// The width the current drag started from.
+    @State private var paneDragStart: CGFloat?
+
     var body: some View {
         VStack(spacing: 0) {
             HelperBanner(systemExtension: systemExtension)
-            HStack(spacing: 0) {
-                // One list in both layouts, so hiding the map keeps its scroll
-                // position and focus. Without the map it takes its room (#473).
-                sidebar
-                    .frame(minWidth: MainWindowMetrics.listPaneWidth,
-                           maxWidth: model.isMonitorMapVisible ? MainWindowMetrics.listPaneWidth : .infinity,
-                           maxHeight: .infinity)
-                if model.isMonitorMapVisible {
-                    Divider()
-                    mapPane
-                        .frame(minWidth: MainWindowMetrics.paneMinWidth, maxWidth: .infinity, maxHeight: .infinity)
-                }
-                Divider()
-                summaryPane
-                    .frame(width: MainWindowMetrics.detailPaneWidth)
+            GeometryReader { geometry in
+                panes(MonitorPaneLayout(storedList: listWidth,
+                                        storedSummary: summaryWidth,
+                                        available: geometry.size.width,
+                                        isMapVisible: model.isMonitorMapVisible))
             }
         }
         // Grouping happens on a background task inside the controller. The
@@ -57,6 +54,56 @@ struct NetworkMonitorView: View {
         }
     }
 
+    private func panes(_ layout: MonitorPaneLayout) -> some View {
+        HStack(spacing: 0) {
+            // One list in both layouts, so hiding the map keeps its scroll
+            // position and focus. Without the map it takes its room (#473).
+            sidebar
+                .frame(width: layout.list)
+                .frame(maxHeight: .infinity)
+            if model.isMonitorMapVisible {
+                paneHandle("Resize the app list") { dx in
+                    let start = beginPaneDrag(layout, from: layout.list)
+                    listWidth = Double(layout.draggedList(to: start + dx))
+                }
+                mapPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            paneHandle("Resize the summary") { dx in
+                // On the trailing edge, so dragging left makes it wider.
+                let start = beginPaneDrag(layout, from: layout.summary)
+                summaryWidth = Double(layout.draggedSummary(to: start - dx))
+            }
+            summaryPane
+                .frame(width: layout.summary)
+        }
+    }
+
+    /// Where the drag started. The first movement also stores the widths on
+    /// screen: in a window too small for the stored ones, the other pane would
+    /// otherwise grow back into the room this drag frees for the map.
+    private func beginPaneDrag(_ layout: MonitorPaneLayout, from width: CGFloat) -> CGFloat {
+        if let paneDragStart { return paneDragStart }
+        paneDragStart = width
+        if model.isMonitorMapVisible {
+            listWidth = Double(layout.list)
+            summaryWidth = Double(layout.summary)
+        }
+        return width
+    }
+
+    /// The same handle as the window's sidebar.
+    private func paneHandle(_ label: LocalizedStringKey, onDrag: @escaping (CGFloat) -> Void) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+            PaneResizeHandle(onDrag: onDrag) { paneDragStart = nil }
+        }
+        .frame(width: MonitorPaneLayout.handleWidth)
+        .accessibilityLabel(label)
+    }
+
     /// Every pane on every other page has a header band. This one started
     /// with content, so the divider under the toolbar met nothing (#103).
     private var sidebar: some View {
@@ -75,7 +122,7 @@ struct NetworkMonitorView: View {
                 .fixedSize()
                 .help("Show every app, or only the ones with denied connections.")
                 // Longer languages don't fit the words next to the title and
-                // the filter in this fixed-width pane, so the button falls
+                // the filter in a narrow pane, so the button falls
                 // back to its icon there rather than cutting the title short.
                 ViewThatFits(in: .horizontal) {
                     Button("Collapse all") { tree.collapseAll() }

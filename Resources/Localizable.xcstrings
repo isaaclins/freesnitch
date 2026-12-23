@@ -10513,12 +10513,32 @@
         }
       }
     },
+    "Resize the app list" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер списка приложений"
+          }
+        }
+      }
+    },
     "Resize the sidebar" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Изменить размер боковой панели"
+          }
+        }
+      }
+    },
+    "Resize the summary" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер сводки"
           }
         }
       }
