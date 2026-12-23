@@ -330,6 +330,28 @@ struct IPBlocklistHarness {
             checks.expect(notedPolicy.verdict(forName: name) == .allow,
                           "a wildcard line has no effect; if it does now, change the sheet's note (\(name))")
         }
+        // Adblock rules that cover less than the whole name block nothing;
+        // options that change nothing for DNS keep the name (#872).
+        let narrowing = ["denyallow=cdn.example", "third-party", "3p", "~third-party", "script,image", "popup",
+                         "domain=a.example|b.example", "dnstype=AAAA", "dnstype=~A", "client=10.0.0.1",
+                         "important,third-party", "all,domain=a.example", "badfilter,third-party", "unknown"]
+        for option in narrowing {
+            checks.expect(BlocklistManager.parse("||narrow.example^$\(option)\nkept.example\n", maxEntries: 10) == ["kept.example"],
+                          "an Adblock rule with $\(option) must not block the whole name")
+        }
+        for path in ["^*/ads.js", "^path", "^*", "/ads.js", "^*/ads.js$important"] {
+            checks.expect(BlocklistManager.parse("||narrow.example\(path)\n", maxEntries: 10) == [],
+                          "an Adblock rule for \(path) must not block the whole name")
+        }
+        for tail in ["", "^", "|", "^|", "$all", "^$important", "^$IMPORTANT", "^|$important", "^$all", "^$doc", "^$document,important"] {
+            checks.expect(BlocklistManager.parse("||Whole.example\(tail)\n", maxEntries: 10) == ["whole.example"],
+                          "an Adblock rule ending in '\(tail)' must block the name")
+        }
+        // `$badfilter` switches off its own rule, wherever it stands.
+        let switchedOff = "||early.example^$badfilter\n||early.example^\n||late.example^$important\n"
+                        + "||late.example.^$important,badfilter\n||sub.late.example^\n||alone.example^$badfilter\n"
+        checks.expect(BlocklistManager.parse(switchedOff, maxEntries: 10) == ["sub.late.example"],
+                      "$badfilter must switch its rule off and block nothing itself")
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
                       "dotted and dotless plain-domain spellings must count as one entry")
 

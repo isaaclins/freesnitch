@@ -465,6 +465,8 @@ final class BlocklistManager: @unchecked Sendable {
     /// part of what it says, so it is refused whole.
     static func parse(_ text: String, maxEntries: Int) -> Set<String>? {
         var out: Set<String> = []
+        // Names whose Adblock rule the list itself switches off again.
+        var cancelled: Set<String> = []
         out.reserveCapacity(min(50_000, maxEntries))
         // One line at a time: `split` would first build an array of every
         // line, which for a body of tiny lines costs many times the body.
@@ -506,9 +508,10 @@ final class BlocklistManager: @unchecked Sendable {
             }
             for name in names {
                 var host = String(name)
+                var cancels = false
                 if host.hasPrefix("||") {
-                    let idx = host.firstIndex(of: "^") ?? host.endIndex
-                    host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+                    guard let rule = adblockRule(host.dropFirst(2)) else { continue }
+                    (host, cancels) = rule
                 }
                 // DNSWire.readName omits the root dot from absolute names.
                 if host.last == "." { host.removeLast() }
@@ -516,12 +519,39 @@ final class BlocklistManager: @unchecked Sendable {
                 if host.contains("/") { continue }
                 if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
                 if host.isEmpty { continue }
-                out.insert(host)
-                if out.count > maxEntries { overLimit = true; return false }
+                if cancels { cancelled.insert(host) } else { out.insert(host) }
+                if max(out.count, cancelled.count) > maxEntries { overLimit = true; return false }
             }
             return true
         }
-        return overLimit ? nil : out
+        return overLimit ? nil : out.subtracting(cancelled)
+    }
+
+    /// Adblock options that still mean "block this site". `$important` only
+    /// ranks a rule. `$all` and `$document` are how malware lists say that a
+    /// site must not open at all.
+    private static let wholeSiteOptions: Set<Substring> = ["important", "all", "document", "doc"]
+
+    /// The name an Adblock rule (without its `||`) blocks, or `nil` when the
+    /// rule covers less than the whole name. DNS can only block a name whole,
+    /// so a rule for one path (`||site^*/ad.js`) or with a narrowing option
+    /// (`$denyallow=`, `$third-party`, `$script`) is left out, like any option
+    /// not known here (#872). `cancels` marks a `$badfilter` rule, which
+    /// switches the same rule off elsewhere in the list.
+    private static func adblockRule(_ rule: Substring) -> (host: String, cancels: Bool)? {
+        let optionsStart = rule.firstIndex(of: "$") ?? rule.endIndex
+        let pattern = rule[..<optionsStart]
+        let hostEnd = pattern.firstIndex { $0 == "^" || $0 == "|" } ?? pattern.endIndex
+        guard ["", "^", "|", "^|"].contains(pattern[hostEnd...]) else { return nil }
+        var cancels = false
+        for option in rule[optionsStart...].dropFirst().lowercased().split(separator: ",") {
+            if option == "badfilter" {
+                cancels = true
+            } else if !wholeSiteOptions.contains(option) {
+                return nil
+            }
+        }
+        return (String(pattern[..<hostEnd]), cancels)
     }
 
     // MARK: - IP and CIDR feeds
