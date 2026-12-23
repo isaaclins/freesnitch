@@ -35,7 +35,7 @@ struct ProfilesSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             notices
-            EnforcementRow(blocklistsInUse: !(profileClient.snapshot?.selectedBlocklistIDs.isEmpty ?? true))
+            EnforcementRow()
             Divider()
             HStack(spacing: 0) {
                 profileList
@@ -705,9 +705,9 @@ struct RuleAppliesToPicker: View {
 
 /// What the shared "refresh every list" is doing, wherever one can be started.
 ///
-/// Every control drives the same call and reads the same state, so the Rules
-/// page and the Profiles page cannot report different things about one download
-/// (#135).
+/// Every control drives the same call and reads the same state, so the
+/// Profiles page and an open list cannot report different things about one
+/// download (#135).
 struct BlocklistRefreshStatus: View {
     let state: ProfileClient.BlocklistRefresh
 

@@ -93,6 +93,18 @@ struct InsightsView: View {
             .fixedSize()
             .onChange(of: model.range) { _ in model.reload() }
 
+            // Every app is one more helper query, so a long range can take a
+            // moment: say it is working. Its room is always kept, so the bar
+            // does not move mid-export (#443), and the menu stays usable.
+            ZStack {
+                if model.isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .help("Collecting the domains for the export")
+                }
+            }
+            .frame(width: 16, height: 16)
+
             moreMenu
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -130,18 +142,6 @@ struct InsightsView: View {
         .fixedSize()
         .help("Recording, export and history")
         .accessibilityLabel("Recording, export and history")
-        // Every app is one more helper query, so a long range can take a
-        // moment: say it is working. Over the menu, not in its label, which
-        // macOS draws as a static image, and not beside it, where it would
-        // move the bar mid-export (#443).
-        .opacity(model.isExporting ? 0 : 1)
-        .overlay {
-            if model.isExporting {
-                ProgressView()
-                    .controlSize(.small)
-                    .help("Collecting the domains for the export")
-            }
-        }
         .popover(isPresented: $showingSourceNote, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.sourceNote)
@@ -207,7 +207,7 @@ struct InsightsView: View {
 
     private var notBlockingMessage: String? {
         if !state.enforcementEnabled {
-            return String(localized: "FreeFirewall is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force.")
+            return String(localized: "Enforcement is off: blocklists do nothing, and rules only apply to new connections. Insights still records.")
         }
         switch state.mode {
         case .silentAllow:

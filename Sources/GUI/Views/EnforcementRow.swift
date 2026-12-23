@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// What the enforcement switch says about itself, decided in one place so the
-/// switch on Profiles and the notice on Rules cannot disagree (#874).
+/// What the enforcement switch on Profiles says about itself (#874). The
+/// notice on Rules uses the same sentences.
 @MainActor
 struct EnforcementCaption {
     let text: String
     /// True when something is wrong or waiting, not merely on or off.
     var needsAttention = false
 
-    init(_ state: AppState, blocklistsInUse: Bool) {
+    init(_ state: AppState) {
         if let failure = state.enforcementFailure {
             self.init(text: failure, needsAttention: true)
         } else if state.enforcementChangePending {
@@ -25,10 +25,8 @@ struct EnforcementCaption {
             self.init(text: EnforcementControl.restartCaption, needsAttention: true)
         } else if state.enforcementEnabled {
             self.init(text: String(localized: "On: rules and blocklists are in force."))
-        } else if blocklistsInUse {
-            self.init(text: String(localized: "Enforcement is off, so enabled blocklists are currently blocking nothing."))
         } else {
-            self.init(text: String(localized: "Off: FreeFirewall is only watching."))
+            self.init(text: EnforcementControl.offExplanation)
         }
     }
 
@@ -47,15 +45,12 @@ struct EnforcementCaption {
 /// right here. Writes go through `AppState`, the same path Settings uses.
 struct EnforcementRow: View {
     @EnvironmentObject var state: AppState
-    /// Whether the active profile uses any blocklist, so "off" can say that
-    /// they are blocking nothing.
-    let blocklistsInUse: Bool
     @State private var showingHelp = false
 
     static let blocklistExplanation = String(localized: "Blocklists filter DNS names only. They do not stop connections made to hardcoded IP addresses or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH.")
 
     var body: some View {
-        let caption = EnforcementCaption(state, blocklistsInUse: blocklistsInUse)
+        let caption = EnforcementCaption(state)
         HStack(spacing: 10) {
             Image(systemName: state.enforcementEnabled ? "shield.lefthalf.filled" : "shield.slash")
                 .font(.title3)
@@ -126,7 +121,7 @@ struct EnforcementNotice: View {
                  action: String(localized: "Open Profiles"), run: openSwitch)
         } else if state.helperConnected, !state.enforcementEnabled, !state.enforcementChangePending {
             card(title: String(localized: "Enforcement is off"),
-                 detail: String(localized: "Blocklists do nothing while it is off, and rules only apply to new connections."),
+                 detail: EnforcementControl.offExplanation,
                  action: String(localized: "Turn On")) { state.enforcementEnabled = true }
         }
     }

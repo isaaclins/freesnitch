@@ -5833,16 +5833,6 @@
         }
       }
     },
-    "Enforcement is off, so enabled blocklists are currently blocking nothing." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Применение правил выключено, поэтому включённые списки блокировки сейчас ничего не блокируют."
-          }
-        }
-      }
-    },
     "Enforcement is off, so these %lld address entries are blocking nothing." : {
       "localizations" : {
         "ru" : {
@@ -6525,16 +6515,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall в режиме «Тихое разрешение»: любое соединение, не охваченное правилом, разрешено, а ваши правила запрета и запроса по-прежнему действуют. Аналитика продолжает запись, но ничто на этом экране не применяется."
-          }
-        }
-      }
-    },
-    "FreeFirewall is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "FreeFirewall ничего не блокирует: применение правил выключено. Аналитика продолжает запись, но ничто на этом экране не применяется."
           }
         }
       }
@@ -9160,16 +9140,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выключено, так как применение правил выключено"
-          }
-        }
-      }
-    },
-    "Off: FreeFirewall is only watching." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выключено: FreeFirewall только наблюдает."
           }
         }
       }
@@ -16551,6 +16521,56 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Enforcement is off: blocklists do nothing, and rules only apply to new connections. Insights still records." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применение правил выключено: списки блокировки не действуют, а правила применяются только к новым соединениям. Аналитика продолжает запись."
+          }
+        }
+      }
+    },
+    "Allow Anyway" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё равно разрешить"
+          }
+        }
+      }
+    },
+    "Select a name first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите имя."
+          }
+        }
+      }
+    },
+    "Add a rule that allows this name although it is on the list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить правило, разрешающее это имя, хотя оно есть в списке."
+          }
+        }
+      }
+    },
+    "Take this name off the list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать это имя из списка."
           }
         }
       }
