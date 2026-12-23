@@ -4060,16 +4060,6 @@
         }
       }
     },
-    "Approve the FreeFirewall helper to add a blocklist." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Одобрите службу FreeFirewall, чтобы добавить список блокировки."
-          }
-        }
-      }
-    },
     "Approve the FreeFirewall helper to add rules." : {
       "localizations" : {
         "ru" : {
@@ -4997,16 +4987,6 @@
         }
       }
     },
-    "Could not change %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось изменить %@"
-          }
-        }
-      }
-    },
     "Could not change the rule" : {
       "localizations" : {
         "ru" : {
@@ -5682,16 +5662,6 @@
         }
       }
     },
-    "Domain rule" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правило для домена"
-          }
-        }
-      }
-    },
     "Done" : {
       "localizations" : {
         "ru" : {
@@ -5722,16 +5692,6 @@
         }
       }
     },
-    "Download every list again from its source." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заново загрузить все списки из их источников."
-          }
-        }
-      }
-    },
     "Download from a URL" : {
       "localizations" : {
         "ru" : {
@@ -5758,26 +5718,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Скачивание…"
-          }
-        }
-      }
-    },
-    "Draft a rule for the selected app and this address. Nothing is enforced until you accept it." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подготовить правило для выбранного приложения и этого адреса. Ничего не применяется, пока вы его не примете."
-          }
-        }
-      }
-    },
-    "Draft a rule for the selected destination. Nothing is enforced until you accept it." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подготовить правило для выбранного адреса назначения. Ничего не применяется, пока вы его не примете."
           }
         }
       }
@@ -5995,16 +5935,6 @@
         }
       }
     },
-    "Every app that went online in this range. Select one to see where it connected." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Все приложения, выходившие в сеть за этот период. Выберите одно, чтобы увидеть, куда оно подключалось."
-          }
-        }
-      }
-    },
     "Every command and option" : {
       "localizations" : {
         "ru" : {
@@ -6065,16 +5995,6 @@
         }
       }
     },
-    "Export domains" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспорт доменов"
-          }
-        }
-      }
-    },
     "Export Domains as CSV…" : {
       "localizations" : {
         "ru" : {
@@ -6111,16 +6031,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Экспортировать правила в документ %@, который может импортировать CLI."
-          }
-        }
-      }
-    },
-    "Export the domains each app reached in this range" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспортировать домены, к которым обращалось каждое приложение за этот период"
           }
         }
       }
@@ -9537,16 +9447,6 @@
         }
       }
     },
-    "Pinned to an address" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Привязано к адресу"
-          }
-        }
-      }
-    },
     "Place" : {
       "comment" : "Profile symbol name",
       "localizations" : {
@@ -10239,16 +10139,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Недавно запрещённые"
-          }
-        }
-      }
-    },
-    "Record connection history. Rules and blocking are unaffected." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Записывать историю соединений. На правила и блокировку это не влияет."
           }
         }
       }
@@ -11280,16 +11170,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Статус"
-          }
-        }
-      }
-    },
-    "Stop Using in %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не использовать в %@"
           }
         }
       }
@@ -13387,58 +13267,6 @@
         }
       }
     },
-    "This blocklist contains %lld domain entries." : {
-      "localizations" : {
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld домен."
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld домена."
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld доменов."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld доменов."
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "This blocklist contains %lld domain entry."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "This blocklist contains %lld domain entries."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "This connection has no address and port to remember, so the answer applied to this connection only." : {
       "localizations" : {
         "ru" : {
@@ -14237,16 +14065,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Укажите URL HTTPS с хостом, например https://cloudflare-dns.com/dns-query."
-          }
-        }
-      }
-    },
-    "Use in %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Использовать в %@"
           }
         }
       }
@@ -16167,16 +15985,6 @@
         }
       }
     },
-    "Use “%@” while “%@” is the active profile." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Использовать «%1$@», пока активен профиль «%2$@»."
-          }
-        }
-      }
-    },
     "“%@”" : {
       "comment" : "A profile name in quotes",
       "localizations" : {
@@ -16561,6 +16369,188 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не даёт веб-странице обращаться к устройствам в вашей сети, например к роутеру, через собственное имя. Локальные имена, например с окончанием .local, .lan, .home.arpa или .internal, продолжают работать. Некоторым сервисам нужны частные адреса под публичным именем, например Plex, рабочей сети или странице входа Wi-Fi в отеле или кафе. Если такой сервис перестал работать, добавьте разрешающее правило для его имени или выключите этот параметр."
+          }
+        }
+      }
+    },
+    "Enforcement is off" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применение правил выключено"
+          }
+        }
+      }
+    },
+    "Enforcement needs attention" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применение правил требует внимания"
+          }
+        }
+      }
+    },
+    "Blocklists do nothing while it is off, and rules only apply to new connections." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока оно выключено, списки блокировки не действуют, а правила применяются только к новым соединениям."
+          }
+        }
+      }
+    },
+    "Turn On" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включить"
+          }
+        }
+      }
+    },
+    "Open Profiles" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть профили"
+          }
+        }
+      }
+    },
+    "Show Names…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать имена…"
+          }
+        }
+      }
+    },
+    "See and search the names on the selected list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Просмотр и поиск имён в выбранном списке."
+          }
+        }
+      }
+    },
+    "Select a blocklist first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите список блокировки."
+          }
+        }
+      }
+    },
+    "Added a rule that allows %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено правило, разрешающее %@."
+          }
+        }
+      }
+    },
+    "History is not being recorded" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История не записывается"
+          }
+        }
+      }
+    },
+    "Record History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записывать историю"
+          }
+        }
+      }
+    },
+    "Recording, export and history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись, экспорт и история"
+          }
+        }
+      }
+    },
+    "Select a destination to see its address or make a rule for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите адрес, чтобы увидеть подробности или создать для него правило."
+          }
+        }
+      }
+    },
+    "%lld destinations" : {
+      "localizations" : {
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адрес"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адреса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адресов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адресов"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld destination"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld destinations"
+                }
+              }
+            }
           }
         }
       }

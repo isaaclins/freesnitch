@@ -22,7 +22,7 @@ enum DNSProxyLostMessage {
             : String(localized: "The DNS proxy is not fully running, so some lookups aren't filtered. Turn this off and on again to restart it.")
     }
 
-    /// The caption under the switch in the Rules sidebar.
+    /// The caption under the switch on Profiles.
     static func caption(_ failures: [DNSListenerFailure]) -> String {
         isComplete(failures)
             ? String(localized: "On, but the DNS proxy is not running. Turn this off and on again to restart it.")
