@@ -18,11 +18,11 @@
 #      list's source drops the old source's names the same way.
 #   5. A list that never downloaded and fails adds nothing to the set.
 #   6. A download is stored only under the address it came from (#529): the
-#      address check, the count and time, and the names are one transaction,
+#      address is checked in every transaction that saves part of it,
 #      so an address change racing a finished download can never leave the
 #      old source's names saved under the new address. A download that
 #      cannot be stored counts as failed and keeps the saved copy blocking.
-#   7. The hand edits are applied inside that same transaction (#535): a name
+#   7. The hand edits are applied inside those same transactions (#535): a name
 #      added by hand after the download's names were fetched, while the
 #      download finishes, is in the saved copy, so Settings lists it and a
 #      later failed download keeps blocking it.
