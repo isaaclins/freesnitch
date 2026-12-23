@@ -91,6 +91,14 @@ final class AppState: ObservableObject {
     @Published var rebindProtection: Bool?
     @Published var rebindProtectionChangePending = false
     @Published var rebindProtectionFailure: String?
+    /// How often the helper updates the blocklists, as it reports it (#869).
+    /// Nil until a helper that has the choice has answered. It stays from the
+    /// last answer when the helper goes away, so views also check
+    /// `helperConnected`.
+    @Published var blocklistSchedule: BlocklistSchedule?
+    @Published var blocklistScheduleChangePending = false
+    /// Why the last change of the interval did not take.
+    @Published var blocklistScheduleFailure: String?
     /// When lookups last reached the DNS proxy, from the helper's count (#437).
     @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
@@ -327,6 +335,30 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Changes how often the blocklists are updated (#869). The picker shows
+    /// the new value only once the helper saved it.
+    func setBlocklistInterval(hours: Int) {
+        guard var current = blocklistSchedule, current.everyHours != hours, !blocklistScheduleChangePending else { return }
+        blocklistScheduleFailure = nil
+        if DemoMode.isOn {
+            blocklistSchedule = BlocklistSchedule(everyHours: hours, next: Date().addingTimeInterval(Double(hours) * 3600))
+            return
+        }
+        blocklistScheduleChangePending = true
+        helper.setBlocklistRefreshInterval(hours: hours) { [weak self] ok, message in
+            guard let self else { return }
+            self.blocklistScheduleChangePending = false
+            if ok {
+                // When the next one is due comes with the status below.
+                current.everyHours = hours
+                self.blocklistSchedule = current
+            } else {
+                self.blocklistScheduleFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
     /// The helper carried the change out.
     func enforcementChangeSucceeded() {
         enforcementToggle.changeSucceeded()
@@ -362,6 +394,9 @@ final class AppState: ObservableObject {
         dnsProxyPort = status.dnsProxyPort
         if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
         if !rebindProtectionChangePending, status.rebindProtection != rebindProtection { rebindProtection = status.rebindProtection }
+        if !blocklistScheduleChangePending, status.blocklistSchedule != blocklistSchedule {
+            blocklistSchedule = status.blocklistSchedule
+        }
         var arrivals = dnsLookupArrivals
         arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
         if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }

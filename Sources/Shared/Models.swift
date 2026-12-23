@@ -457,6 +457,24 @@ public struct MonitorSourceFailure: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// How often the helper downloads the blocklists by itself, and when it does
+/// so next (#869).
+public struct BlocklistSchedule: Codable, Sendable, Equatable {
+    /// The choices the app offers. The helper refuses anything else, so a
+    /// caller can't make it download in a loop.
+    public static let choices = [1, 2, 4, 6, 12, 24, 48, 72, 168]
+    public static let defaultHours = 24
+
+    public var everyHours: Int
+    /// Nil while a download is running.
+    public var next: Date?
+
+    public init(everyHours: Int = defaultHours, next: Date? = nil) {
+        self.everyHours = everyHours
+        self.next = next
+    }
+}
+
 /// Where the switch "Use FreeFirewall for this Mac's DNS" stands (#160).
 public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// The user's setting.
@@ -576,7 +594,10 @@ public struct HelperStatus: Codable, Sendable {
     /// Whether DNS rebind protection is on (#852). Nil from a helper that
     /// predates it, so the app can hide the switch there.
     public var rebindProtection: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil, rebindProtection: Bool? = nil) {
+    /// Nil from a helper that predates the choice, so the app can hide it.
+    public var blocklistSchedule: BlocklistSchedule?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil, rebindProtection: Bool? = nil, blocklistSchedule: BlocklistSchedule? = nil) {
+        self.blocklistSchedule = blocklistSchedule
         self.rebindProtection = rebindProtection
         self.answersRememberRule = answersRememberRule
         self.systemDNS = systemDNS
