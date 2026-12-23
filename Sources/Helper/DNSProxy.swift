@@ -827,11 +827,10 @@ final class DNSProxy: @unchecked Sendable {
 
     /// How long after each refusal a lookup is sent to the DoH server again.
     /// Free resolvers limit bursts and answer the lookups over the limit with
-    /// HTTP 429 or 403; the limit clears within a fraction of a second. Only
-    /// the harness changes it.
-    var refusalRetryDelays: [TimeInterval] = [0.3, 0.6, 1.2]
-    /// How long after its last answer a DoH server that refuses a lookup
-    /// still counts as working.
+    /// HTTP 429 or 403; the limit clears within a fraction of a second.
+    static let refusalRetryDelays: [TimeInterval] = [0.3, 0.6, 1.2]
+    /// How long after its last answer a DoH server that refuses a lookup, or
+    /// lets one time out, still counts as working.
     static let upstreamWorkingWindow: TimeInterval = 10
     private let answeredLock = NSLock()
     private var lastAnswered: (dohURL: String, at: Date)?
@@ -858,8 +857,11 @@ final class DNSProxy: @unchecked Sendable {
     ///   server that refuses everything doesn't take the Mac's DNS away.
     /// - A dropped connection is tried once more at once. An idle HTTP/2
     ///   connection the server closed shows up as this on the next lookup.
-    /// - Any other failure, a timeout included, goes to plain DNS at once
-    ///   unless the server answered another lookup in the meantime.
+    /// - A lookup that times out gets SERVFAIL when the server answered
+    ///   anything lately, and plain DNS otherwise.
+    /// - Any other failure (no connection, a reply that isn't DNS) goes to
+    ///   plain DNS at once unless the server answered another lookup in the
+    ///   meantime, so a sign-in page on a new network loads right away.
     private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, attempt: Int = 0,
                             reconnected: Bool = false, reply: @escaping (Data?) -> Void,
                             onUnreachable: (() -> Void)? = nil) {
@@ -884,6 +886,7 @@ final class DNSProxy: @unchecked Sendable {
         req.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         req.httpBody = payload
         let sent = now()
+        let lately = { self.now().addingTimeInterval(-Self.upstreamWorkingWindow) }
         // The body is collected with a ceiling of one DNS message (#249), so a
         // resolver that sends more is cut off while it streams instead of
         // being buffered in full.
@@ -893,12 +896,11 @@ final class DNSProxy: @unchecked Sendable {
                 self.noteAnswered(policy.dohURL)
                 self.deliver(answer, payload: payload, domain: domain, policy: policy, reply: reply)
             case .refused(let status):
-                let works = self.upstreamAnswered(policy.dohURL,
-                                                  since: self.now().addingTimeInterval(-Self.upstreamWorkingWindow))
-                guard attempt < self.refusalRetryDelays.count, works || attempt == 0 else {
+                let works = self.upstreamAnswered(policy.dohURL, since: lately())
+                guard attempt < Self.refusalRetryDelays.count, works || attempt == 0 else {
                     fail("HTTP \(status)", works); return
                 }
-                self.upstreamQueue.asyncAfter(deadline: .now() + self.refusalRetryDelays[attempt]) {
+                self.upstreamQueue.asyncAfter(deadline: .now() + Self.refusalRetryDelays[attempt]) {
                     self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt + 1,
                                     reconnected: reconnected, reply: reply, onUnreachable: onUnreachable)
                 }
@@ -908,7 +910,8 @@ final class DNSProxy: @unchecked Sendable {
                                     reconnected: true, reply: reply, onUnreachable: onUnreachable)
                     return
                 }
-                fail(reason, self.upstreamAnswered(policy.dohURL, since: sent))
+                let timedOut = (error as? URLError)?.code == .timedOut
+                fail(reason, self.upstreamAnswered(policy.dohURL, since: timedOut ? lately() : sent))
             }
         }
     }

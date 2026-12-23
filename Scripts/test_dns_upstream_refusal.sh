@@ -13,8 +13,9 @@
 #      not plain DNS, and plain DNS again once the server has answered nothing
 #      for a while,
 #   3. a server that refuses everything still falls back to plain DNS soon,
-#   4. a lookup that times out while the server answers others is SERVFAIL, and
-#      goes to plain DNS when the server answers nothing,
+#   4. a lookup that times out while the server answers others, or shortly after
+#      it did, is SERVFAIL, and goes to plain DNS when the server answers
+#      nothing,
 #   5. a dropped connection is tried again over DoH,
 #   6. a blocklist naming the DoH server doesn't cut the proxy off from it,
 #      while other listed names and a deny rule for the server still apply.
@@ -258,10 +259,14 @@ struct Verify {
 
         print("4. timeouts")
         do {
-            let busy = try Setup(), dead = try Setup()
-            var slowBusy = "", slowDead = ""
+            let busy = try Setup(), dead = try Setup(), lone = try Setup(), stale = try Setup()
+            var slowBusy = "", slowDead = "", slowLone = "", slowStale = ""
+            _ = lone.ask("warm.example")
+            _ = stale.ask("warm.example")
+            stale.clock.advance(60)
             let group = DispatchGroup()
-            for work in [{ slowBusy = busy.ask("slow.example") }, { slowDead = dead.ask("slow.example") }] {
+            for work in [{ slowBusy = busy.ask("slow.example") }, { slowDead = dead.ask("slow.example") },
+                         { slowLone = lone.ask("slow.example") }, { slowStale = stale.ask("slow.example") }] {
                 group.enter()
                 Thread.detachNewThread { work(); group.leave() }
             }
@@ -272,6 +277,9 @@ struct Verify {
             group.wait()
             checks.expect(slowBusy == "servfail" && busy.plain.asked.isEmpty,
                           "a timeout while the server answers others is SERVFAIL, not plain DNS: \(slowBusy)")
+            checks.expect(slowLone == "servfail" && lone.plain.asked.isEmpty,
+                          "so is a lone timeout right after an answer: \(slowLone)")
+            checks.expect(slowStale == viaPlain, "a timeout a minute after the last answer goes to plain DNS: \(slowStale)")
             checks.expect(slowDead == viaPlain, "a timeout with no other answer goes to plain DNS: \(slowDead)")
         }
 
