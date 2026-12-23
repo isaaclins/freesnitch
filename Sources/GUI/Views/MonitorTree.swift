@@ -125,6 +125,13 @@ extension MonitorAppNode {
     /// The process a rule made on this row covers, inside a sentence. For web
     /// content that is every app's pages, also on a row titled after one app.
     var ruleSubject: String { isWebContent ? WebContentProcess.inlineName : name }
+
+    /// What a rule on one of this row's destinations covers. Under a web
+    /// content row the parent's title may be one app, so it says every app.
+    func ruleSubject(for destination: MonitorDestinationNode) -> String {
+        guard isWebContent else { return destination.decisionSubject }
+        return String(localized: "\(ruleSubject) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\"")
+    }
 }
 
 struct MonitorTreeSnapshot: Sendable {
@@ -252,6 +259,8 @@ enum WebContentProcess {
     static let inlineName = String(localized: "web content from Safari and other apps",
                                    comment: "Names Apple's shared web process inside a sentence, as in: Creates a rule for <this> reaching example.com")
     static let explanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process, so FreeFirewall cannot tell which app this is for. A rule for it applies to web pages in all of them.")
+    /// In Rules, where no single connection is meant: only what a rule covers.
+    static let ruleExplanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process. A rule for it applies to web pages in all of them.")
 
     /// The same for a connection whose app is known. The rule is no narrower
     /// for that, which the app's name alone would suggest.

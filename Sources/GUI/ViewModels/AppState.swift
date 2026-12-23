@@ -1153,7 +1153,11 @@ final class AppState: ObservableObject {
         for usage in usages {
             let connection = usage.pid.flatMap { pid in
                 conns.first { $0.pid == pid }
-            } ?? conns.first { $0.processName == usage.processName }
+            } ?? conns.first {
+                // Every app's web process has the same name, so only a pid
+                // says whose traffic this is.
+                $0.processName == usage.processName && (usage.pid == nil || $0.webContentApp == nil)
+            }
             guard let connection else { continue }
             let who = identity(connection)
             let pkey = who.key

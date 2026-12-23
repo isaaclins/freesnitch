@@ -309,9 +309,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 case "alert": self.seedDemoAlert()
                 // An address macOS reported without a port, as for ping (#223).
                 case "alert-noport": self.seedDemoAlert(port: 0)
-                // A page loaded through Apple's shared web process, which
-                // tied to Safari (#881), and one that cannot be tied to an
-                // app (#159).
+                // A page loaded through Apple's shared web process: for Safari
+                // (#881), and for an app that could not be found (#159).
                 case "alert-webcontent-app":
                     self.seedDemoAlert(webContent: true, webContentApp: Self.demoSafariPath)
                 case "alert-webcontent": self.seedDemoAlert(webContent: true)

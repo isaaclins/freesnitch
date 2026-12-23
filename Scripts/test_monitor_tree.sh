@@ -727,6 +727,9 @@ equal(safariRow.connectionCount, 2, "one app's web content stays in one row")
 equal(safariRow.iconPath, safariBundle, "the row takes that app's icon")
 equal(safariRow.name, "com.apple.WebKit.Networking", "the row still knows the process it is for")
 equal(safariRow.ruleSubject, WebContentProcess.inlineName, "a rule from the row is described as covering every app's pages")
+equal(safariRow.ruleSubject(for: safariRow.destinations[0]), "\(WebContentProcess.inlineName) to example.com",
+      "a rule on one of its destinations is described the same way")
+equal(helperApp.ruleSubject(for: helperApp.destinations[0]), "example.com", "other destination rows name only the destination")
 equal(Set(webRows.map { MonitorRuleTarget.app($0) }).count, 1, "all of them share the process's one rule")
 equal(helperApp.ruleSubject, "Helium Helper", "any other row's rule is described by its process")
 check(MonitorAppPresentation.of(processName: "curl", path: "/usr/bin/curl", webContentApp: safariBundle) == nil,

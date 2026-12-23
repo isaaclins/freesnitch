@@ -48,6 +48,7 @@ struct MonitorTreeList: View {
                         // to know, or its blue bar vanishes the same way the
                         // app row's did (#76).
                         MonitorDestinationRow(destination: destination,
+                                              ruleSubject: app.ruleSubject(for: destination),
                                               selected: selectedAppID == app.id || selectedAppID == destination.id,
                                               peakTraffic: app.peakDestinationTraffic,
                                               decision: controller.decision(for: MonitorRuleTarget.destination(destination, in: app)),
@@ -308,6 +309,10 @@ struct MonitorAppRow: View {
     private var appSubtitle: String {
         let summary = String(localized: "\(app.destinationCount) destinations · \(PSFormat.bytes(app.traffic.total))")
         guard app.displayName != nil else { return summary }
+        if app.isWebContent && app.iconPath != nil {
+            // Titled after one app, but its rule covers every app's pages.
+            return String(localized: "Shared web content") + " · " + summary
+        }
         return "\(app.name) · \(summary)"
     }
 }
@@ -316,6 +321,8 @@ struct MonitorAppRow: View {
 
 struct MonitorDestinationRow: View {
     let destination: MonitorDestinationNode
+    /// What a rule made on this row covers, for its buttons.
+    let ruleSubject: String
     /// True while the parent app row is selected, because the selection fill
     /// extends over the children too.
     var selected: Bool = false
@@ -346,7 +353,7 @@ struct MonitorDestinationRow: View {
             MonitorDecisionControls(decision: decision,
                                     pending: pending,
                                     addressable: isAddressable,
-                                    subject: destination.decisionSubject,
+                                    subject: ruleSubject,
                                     onSelection: selected,
                                     onDecide: onDecide,
                                     onClear: onClear)
