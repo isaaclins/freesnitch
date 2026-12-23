@@ -76,19 +76,34 @@ func retyped(_ answer: Data, to type: UInt16) -> Data {
 /// query's own id so the client accepts it.
 final class FakeUpstream {
     let listener: NWListener
+    /// The port the system gave the listener (it binds port 0).
     let port: UInt16
     let queue = DispatchQueue(label: "upstream")
+    struct NotListening: Error { let reason: String }
     init() throws {
-        port = freePort()
-        listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: port)!)
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        listener = try NWListener(using: params)
         listener.newConnectionHandler = { [queue] conn in
             conn.start(queue: queue)
             FakeUpstream.read(conn, Data())
         }
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        let settled = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var failure: String? = "not listening after 10 seconds"
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready: lock.lock(); failure = nil; lock.unlock(); settled.signal()
+            case .failed(let error): lock.lock(); failure = "\(error)"; lock.unlock(); settled.signal()
+            default: break
+            }
+        }
         listener.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 5)
+        _ = settled.wait(timeout: .now() + 10)
+        lock.lock(); let reason = failure; lock.unlock()
+        if let reason { throw NotListening(reason: reason) }
+        guard let bound = listener.port?.rawValue, bound != 0 else { throw NotListening(reason: "it has no port") }
+        port = bound
     }
     static func read(_ conn: NWConnection, _ buf: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, err in
@@ -137,10 +152,29 @@ func ask(_ port: UInt16, _ payload: Data) -> Data? {
     return answer
 }
 
+/// True when a plain bind, without address reuse, gets `port` on 127.0.0.1.
+/// It fails for a port that is in use or still in TIME_WAIT.
+func canBind(_ port: UInt16, _ type: Int32) -> Bool {
+    let fd = socket(AF_INET, type, 0)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
+    return withUnsafePointer(to: &a) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
+    }
+}
+
+/// A port for the proxy, which can't bind port 0 because its four listeners
+/// share one number. Each candidate is checked for udp and tcp on 127.0.0.1.
+/// The range stays below 49152, where the ports start that macOS hands out
+/// for outgoing connections, so none of those can take it after the check.
+/// ::1 is left out: no lookup here uses it, and a Mac may not have it.
 func freePort() -> UInt16 {
-    // A random high port; a collision only makes a bind fail, which the
-    // harness reports.
-    UInt16.random(in: 40000...60000)
+    for port in (UInt16(40000)...49151).shuffled().prefix(50)
+    where canBind(port, SOCK_DGRAM) && canBind(port, SOCK_STREAM) { return port }
+    print("cname: FAIL: none of 50 ports in 40000-49151 was free on 127.0.0.1")
+    exit(1)
 }
 
 @main
@@ -153,10 +187,13 @@ struct Verify {
 
     static func main() {
         setvbuf(stdout, nil, _IONBF, 0)
-        let upstream = try! FakeUpstream()
+        let upstream: FakeUpstream
+        do { upstream = try FakeUpstream() } catch {
+            let reason = (error as? FakeUpstream.NotListening)?.reason ?? "\(error)"
+            print("cname: FAIL: the stand-in DoH server did not start: \(reason)"); exit(1)
+        }
         let proxy = DNSProxy()
-        var port = freePort()
-        while port == upstream.port { port = freePort() }
+        let port = freePort()
         let blockLock = NSLock(); var blocks: [(String, String?)] = []
         proxy.onBlock = { d, r in blockLock.lock(); blocks.append((d, r)); blockLock.unlock() }
         proxy.dohURL = "http://127.0.0.1:\(upstream.port)/dns-query"
