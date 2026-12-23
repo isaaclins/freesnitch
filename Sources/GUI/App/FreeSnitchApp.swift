@@ -301,6 +301,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                         Rule(processBundleId: "com.apple.Music", processPath: "/System/Applications/Music.app", processName: "Music", action: .deny, scope: .process, priority: 100, profile: "default"),
                         Rule(processBundleId: "com.apple.AppStore", processPath: "/System/Applications/App Store.app", processName: "App Store", remoteHost: "apps.mzstatic.com", action: .deny, scope: .domain, priority: 110, profile: "default")
                     ]
+                    // Known only by its address: the row shows the name it was
+                    // seen under and the address the rule would cover.
+                    var seen = Connection(pid: 607, processName: "App Store", processPath: "/System/Applications/App Store.app",
+                                          processBundleId: "com.apple.AppStore", remoteHost: "", remoteIP: "17.253.97.204", remotePort: 443,
+                                          direction: .outgoing, status: .allowed, bytesIn: 8_300_000, bytesOut: 400_000)
+                    seen.resolvedName = "init.itunes.apple.com"
+                    self.state.connections.append(seen)
                     self.menubar.showPopover()
                 // The banner a copy outside Applications shows, for review.
                 case "move-banner":

@@ -101,6 +101,8 @@ grep -Fq "tree.apply(action, to: target" "$MENUBAR" && grep -Fq "MonitorDecision
 if grep -Eq "helper\.(addRule|removeRule)" "$MENUBAR"; then
   fail "the menu bar panel stores rules on a path of its own"
 fi
+grep -Fq "subtitle: destination.labelIsSeenName ? destination.remoteIP : nil" "$MENUBAR" \
+  || fail "the menu bar panel does not show the address of a row named after a seen name"
 pass "the menu bar panel decides the way the monitor does"
 
 cat > "$TMP/main.swift" <<'SWIFT'
@@ -772,6 +774,17 @@ equal(many.hiddenCount, 2, "an opened app says how many destinations it does not
 many.refresh(from: beeperNode(["d.example"]))
 equal(many.destinations.map(\.label), ["a.example", "b.example", "c.example"], "destinations that went quiet keep their rows")
 equal(many.hiddenCount, 2, "the line that counts the rest stays while the app is open")
+var addressOnly = connection(app: "Beeper", bundle: "com.beeper.app", host: "", ip: "203.0.113.9", bytesIn: 10)
+var unnamed = MenubarActivityPicks.Opened(MonitorTreeBuilder.build(connections: [addressOnly], order: MonitorRowOrder()).snapshot.apps[0])
+addressOnly.resolvedName = "github.com"
+addressOnly.bytesIn = 20
+let nowNamed = MonitorTreeBuilder.build(connections: [addressOnly], order: MonitorRowOrder()).snapshot.apps[0]
+unnamed.refresh(from: nowNamed)
+equal(unnamed.destinations.first?.label, "203.0.113.9", "a name learned while the app is open does not relabel its row")
+equal(unnamed.destinations.first?.labelIsSeenName, false, "a name learned while the app is open does not add a line to its row")
+equal(unnamed.destinations.first?.traffic.bytesIn, 20, "a row that keeps its label still gets newer numbers")
+let reopened = MenubarActivityPicks.Opened(nowNamed).destinations.first
+check(reopened?.labelIsSeenName == true && reopened?.remoteIP == "203.0.113.9", "the next opening shows the name with the address its rule covers")
 
 if failures > 0 {
     FileHandle.standardError.write(Data("monitor tree harness: \(failures) failure(s)\n".utf8))

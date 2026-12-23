@@ -118,6 +118,8 @@ struct MenubarActivityList: View {
         let target = MonitorRuleTarget.destination(destination, in: app)
         return MenubarActivityRow(
             title: destination.label,
+            subtitle: destination.labelIsSeenName ? destination.remoteIP : nil,
+            help: destination.decisionSubject,
             traffic: destination.traffic.total,
             isDestination: true,
             decision: tree.decision(for: target),
@@ -186,6 +188,9 @@ private struct MenubarActivityRow<Icon: View>: View {
     }
 
     let title: String
+    /// The address a rule made here covers, when the title is only a name
+    /// that address was seen under (#168).
+    var subtitle: String?
     /// What the row stands for when its title is not the whole answer.
     var help: String?
     let traffic: Int64
@@ -208,10 +213,18 @@ private struct MenubarActivityRow<Icon: View>: View {
             Button(action: onOpen) {
                 HStack(spacing: 8) {
                     icon()
-                    Text(title)
-                        .font(isDestination ? .callout : .body)
-                        .lineLimit(1)
-                        .truncationMode(isDestination ? .middle : .tail)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title)
+                            .font(isDestination ? .callout : .body)
+                            .truncationMode(isDestination ? .middle : .tail)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .lineLimit(1)
                     Spacer(minLength: 4)
                     // A decided row says so in the place of its traffic; both
                     // do not fit beside a name.

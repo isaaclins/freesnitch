@@ -33,10 +33,15 @@ enum MenubarActivityPicks {
             hiddenCount = max(0, app.destinationCount - destinations.count)
         }
 
-        /// Newer numbers for the same rows.
+        /// Newer numbers for the same rows. A name learned for an address
+        /// after the app was opened waits for the next opening: it would add
+        /// the address as a second line and push the rows below down.
         mutating func refresh(from app: MonitorAppNode) {
             destinations = destinations.map { held in
-                app.destinations.first { $0.id == held.id } ?? held
+                guard var newer = app.destinations.first(where: { $0.id == held.id }) else { return held }
+                newer.label = held.label
+                newer.labelIsSeenName = held.labelIsSeenName
+                return newer
             }
         }
     }
