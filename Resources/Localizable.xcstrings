@@ -10153,6 +10153,16 @@
         }
       }
     },
+    "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. Wildcards like *.example.org have no effect." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подходят списки с одним именем на строку, файлы hosts и строки ||example.org^ (AdBlock). Поддомены тоже блокируются. Подстановочные знаки вида *.example.org не действуют."
+          }
+        }
+      }
+    },
     "Refreshing re-downloads this source. Your own additions and removals are kept." : {
       "localizations" : {
         "ru" : {
