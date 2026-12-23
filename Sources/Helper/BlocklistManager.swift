@@ -508,14 +508,23 @@ final class BlocklistManager: @unchecked Sendable {
                 var host = String(name)
                 if host.hasPrefix("||") {
                     let idx = host.firstIndex(of: "^") ?? host.endIndex
+                    // Options such as `$denyallow=good.top` narrow a rule. A
+                    // wildcard read without them would block more than its
+                    // line says, so it is skipped (#866).
+                    if host.hasPrefix("||*."), !["", "^", "^|", "^$important"].contains(host[idx...]) { continue }
                     host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
                 }
                 // DNSWire.readName omits the root dot from absolute names.
                 if host.last == "." { host.removeLast() }
                 host = host.lowercased()
                 if host.contains("/") { continue }
-                if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
-                if host.isEmpty { continue }
+                // "*.example.org" keeps its "*.", which `DNSPolicy` reads as
+                // the names below example.org (#866). A "*" anywhere else
+                // could never match a lookup, so it is not an entry.
+                let base = host.hasPrefix("*.") ? String(host.dropFirst(2)) : host
+                if base.contains("*") { continue }
+                if base == "localhost" || base == "0.0.0.0" || base == "broadcasthost" { continue }
+                if base.isEmpty { continue }
                 out.insert(host)
                 if out.count > maxEntries { overLimit = true; return false }
             }

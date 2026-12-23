@@ -39,8 +39,8 @@ public struct BlocklistEdits: Codable, Sendable, Equatable {
 /// One place that decides what a blocklist entry is.
 ///
 /// The helper's parser accepts whole hosts files; this accepts one name typed
-/// by a person, and rejects anything that would silently never match: a URL, a
-/// path, a port, a wildcard, an address.
+/// by a person, or `*.` and a name for its subdomains only, and rejects
+/// anything that would silently never match, like a `*` anywhere else.
 public enum BlocklistDomain {
     public static let maximumLength = 253
 
@@ -53,14 +53,19 @@ public enum BlocklistDomain {
         if let range = host.range(of: "://") { host = String(host[range.upperBound...]) }
         if let slash = host.firstIndex(of: "/") { host = String(host[..<slash]) }
         if let colon = host.firstIndex(of: ":") { host = String(host[..<colon]) }
+        // Downloaded lists carry `*.example.org` entries, and removing one has
+        // to name exactly that entry, not example.org (#866).
+        let wildcard = host.hasPrefix("*.") ? "*." : ""
+        host.removeFirst(wildcard.count)
         while host.hasPrefix(".") { host.removeFirst() }
         while host.hasSuffix(".") { host.removeLast() }
         guard !host.isEmpty, host.utf8.count <= maximumLength else { return nil }
-        guard host.contains(".") else { return nil }
+        // A bare label is no entry, but "*.zip" names everything below zip.
+        guard host.contains(".") || !wildcard.isEmpty else { return nil }
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-_")
         guard host.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
         guard host != "localhost", host != "broadcasthost" else { return nil }
-        return host
+        return wildcard + host
     }
 
     /// Normalises a block of typed or pasted text into distinct names, keeping
@@ -87,7 +92,8 @@ extension BlocklistDomain {
     /// where it came from. The DNS proxy lets a name through its blocklist
     /// whenever an enabled rule like this covers the lookup, even if a broader
     /// allow decided it first (#217). It names the exact host, so subdomains
-    /// of a listed name stay blocked.
+    /// of a listed name stay blocked. For a `*.example.org` entry it covers
+    /// example.org and every name below it, as in any rule (#199).
     public static func allowAnywayRule(for domain: String, listName: String) -> Rule {
         Rule(processName: nil,
              remoteHost: domain,

@@ -10203,12 +10203,12 @@
         }
       }
     },
-    "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. Wildcards like *.example.org have no effect." : {
+    "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. *.example.org blocks only the subdomains." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подходят списки с одним именем на строку, файлы hosts и строки ||example.org^ (AdBlock). Поддомены тоже блокируются. Подстановочные знаки вида *.example.org не действуют."
+            "value" : "Подходят списки с одним именем на строку, файлы hosts и строки ||example.org^ (AdBlock). Поддомены тоже блокируются. Запись *.example.org блокирует только поддомены."
           }
         }
       }

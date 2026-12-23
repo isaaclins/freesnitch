@@ -38,6 +38,26 @@ func check(_ ok: Bool, _ what: String) {
         check(P.offsetToRetry(page(size), offset: size, pageSize: size) == 0, "the pane moves back to the page that is now last")
         check(P.offsetToRetry(BlocklistEntryPage(entries: [], total: 0, offset: size), offset: size, pageSize: size) == nil,
               "an empty list is shown as empty")
+
+        // A downloaded "*.example.org" blocks, so it has to come off too, and
+        // only it: "example.org" is another entry (#866).
+        let source: Set<String> = ["*.example.org", "example.org", "*.zip"]
+        let wild = try store.addLocalBlocklist(name: "Wild", domains: ["seed.example"])
+        try store.replaceBlocklistEntries(blocklistID: wild.id, domains: Array(source))
+        func names() -> Set<String> {
+            Set(store.blocklistEntries(blocklistID: wild.id, search: "", offset: 0, limit: size).entries)
+        }
+        _ = try store.removeBlocklistEntries(id: wild.id, domains: ["*.example.org"])
+        check(names() == ["example.org", "*.zip"], "removing a wildcard takes off that entry only")
+        let edits = try store.blocklistEdits(id: wild.id)
+        check(edits.applied(to: source).isDisjoint(with: ["*.example.org"]), "a refresh doesn't bring the wildcard back")
+        _ = try store.removeBlocklistEntries(id: wild.id, domains: ["*.zip"])
+        check(names() == ["example.org"], "a wildcard on a whole top-level domain comes off too")
+        _ = try store.addBlocklistEntries(id: wild.id, domains: [" *.Example.org. "])
+        check(names() == ["example.org", "*.example.org"], "a typed wildcard is kept as one")
+        for bad in ["*", "*.", "*.*.example", "ads*.example", "*ads.example", "*.localhost", "zip"] {
+            check(BlocklistDomain.normalise(bad) == nil, "\(bad) is refused")
+        }
         if failures > 0 { exit(1) }
     }
 }

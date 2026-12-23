@@ -198,7 +198,9 @@ struct DNSPolicy: Sendable {
         PreparedRuleSet(rules: rules.filter(namesHostForEveryone))
     }
 
-    /// True when `domain`, or a parent domain of it, is on the blocklist.
+    /// True when `domain`, or a parent domain of it, is on the blocklist. A
+    /// `*.example.org` entry covers the names below example.org, never
+    /// example.org itself (#866).
     static func isBlocklisted(_ domain: String, in blocklist: Set<String>) -> Bool {
         if blocklist.contains(domain) { return true }
         var parts = domain.split(separator: ".")
@@ -206,6 +208,7 @@ struct DNSPolicy: Sendable {
             let candidate = parts.joined(separator: ".")
             if blocklist.contains(candidate) { return true }
             parts.removeFirst()
+            if blocklist.contains("*." + parts.joined(separator: ".")) { return true }
         }
         return false
     }
