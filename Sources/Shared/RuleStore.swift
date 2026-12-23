@@ -186,6 +186,19 @@ public final class RuleStore: @unchecked Sendable {
     /// the first recorded connection also clears a backlog left by a version
     /// that never trimmed the table. Guarded by `queue`.
     private var connectionInsertsSincePrune: Int
+    /// Counts, per list, the changes that threw away saved names other than
+    /// by a download or a hand edit of single names (a new address, a reset).
+    /// A download being saved in turns starts over when this moved, because
+    /// what it saw in the table is gone. Guarded by `queue`.
+    private var blocklistRewrites: [UUID: Int] = [:]
+    /// How many names one turn of a blocklist save reads or writes. Small
+    /// enough that anything else waiting on `queue` gets it within
+    /// milliseconds.
+    private static let blocklistReadTurn = 5_000
+    private static let blocklistWriteTurn = 1_000
+    /// Runs between two turns of a blocklist save, off `queue`. Only a
+    /// harness sets it, to replay a change arriving at exactly that moment.
+    var blocklistSaveTurnHookForTesting: (() -> Void)?
     /// A prune is queued or running. Guarded by `queue`.
     private var connectionPruneScheduled = false
 
@@ -1249,9 +1262,10 @@ public final class RuleStore: @unchecked Sendable {
                     sqlite3_bind_text(stmt, 4, profile.id.uuidString, -1, SQLITE_TRANSIENT)
                 }
                 try replaceProfileBlocklistsLocked(profileName: normalizedName, blocklistIDs: profile.blocklistIDs)
-                try syncGlobalBlocklistEnabledLocked()
+                let listsChanged = try syncGlobalBlocklistEnabledLocked()
                 try advancePolicyGenerationLocked()
-                let activePolicy = try activeProfilePolicyLocked()
+                var activePolicy = try activeProfilePolicyLocked()
+                activePolicy?.appliedBlocklistsChanged = listsChanged
                 try execLocked("COMMIT;")
                 return (Profile(id: profile.id, name: normalizedName, mode: profile.mode, icon: profile.icon,
                                 isActive: current.isActive, blocklistIDs: profile.blocklistIDs),
@@ -1308,9 +1322,10 @@ public final class RuleStore: @unchecked Sendable {
                         sqlite3_bind_text(stmt, 1, replacement.id.uuidString, -1, SQLITE_TRANSIENT)
                     }
                 }
-                try syncGlobalBlocklistEnabledLocked()
+                let listsChanged = try syncGlobalBlocklistEnabledLocked()
                 try advancePolicyGenerationLocked()
-                let activePolicy = try activeProfilePolicyLocked()
+                var activePolicy = try activeProfilePolicyLocked()
+                activePolicy?.appliedBlocklistsChanged = listsChanged
                 try execLocked("COMMIT;")
                 return (replacement, activePolicy)
             } catch {
@@ -1341,11 +1356,12 @@ public final class RuleStore: @unchecked Sendable {
                 try executeLocked("UPDATE profiles SET is_active=1 WHERE id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, profile.id.uuidString, -1, SQLITE_TRANSIENT)
                 }
-                try syncGlobalBlocklistEnabledLocked()
+                let listsChanged = try syncGlobalBlocklistEnabledLocked()
                 try advancePolicyGenerationLocked()
                 let active = Profile(id: profile.id, name: profile.name, mode: profile.mode, icon: profile.icon,
                                      isActive: true, blocklistIDs: profile.blocklistIDs)
-                let policy = try profilePolicyLocked(active)
+                var policy = try profilePolicyLocked(active)
+                policy.appliedBlocklistsChanged = listsChanged
                 try execLocked("COMMIT;")
                 return policy
             } catch {
@@ -1396,6 +1412,7 @@ public final class RuleStore: @unchecked Sendable {
 
     /// Caller holds `queue` and has opened a transaction.
     private func replaceBlocklistEntriesLocked(blocklistID: UUID, domains: [String]) throws {
+        blocklistRewrites[blocklistID, default: 0] += 1
         try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
             sqlite3_bind_text(stmt, 1, blocklistID.uuidString, -1, SQLITE_TRANSIENT)
         }
@@ -1757,6 +1774,7 @@ public final class RuleStore: @unchecked Sendable {
     public func clearBlocklistEdits(id: UUID) throws {
         try inTransaction {
             guard let list = blocklistLocked(id: id) else { throw StoreError.blocklistNotFound(id) }
+            blocklistRewrites[id, default: 0] += 1
             guard let added = try decodedBlocklistEditsLocked(id: id)?.added else {
                 if list.url.trimmingCharacters(in: .whitespaces).isEmpty {
                     let saved = try blocklistEntryNamesLocked(id: id)
@@ -1990,41 +2008,144 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    /// Stores a finished download without touching whether the list is on.
-    /// A download takes seconds; the user may switch the list in that time,
-    /// and only they decide that (#491). The address check, the hand edits,
-    /// the count and time, and the names are one transaction: an address
-    /// changed between a separate check and write would get the old source's
-    /// names (#529), and a name added by hand between a separate read of the
-    /// edits and the write would be missing from the saved copy (#535).
+    /// Saves what a good download carried: the names, their count and the
+    /// time. `enabled` is never written: a download takes seconds; the user
+    /// may switch the list in that time, and only they decide that (#491).
+    ///
+    /// A big list holds a million names. Written in one go they kept every
+    /// other user of the store waiting for many seconds, the mode and the
+    /// rules among them, and the app reported that nothing was filtered
+    /// (#859). So only the names that differ from the saved copy are written,
+    /// in short turns with everything else let in between:
+    ///
+    /// - Every turn checks again, in its own transaction, that the list still
+    ///   exists with the downloaded address (#529), and decides each name by
+    ///   the hand edits as they are then (#535). An add or remove between two
+    ///   turns changes its own names itself, so it is never undone here.
+    /// - New names are written before gone ones are removed. A save that stops
+    ///   half way leaves every name both versions carry, and nothing neither
+    ///   of them carried; the count and time change only in the last turn.
+    /// - A change that emptied the saved copy meanwhile starts the save over.
+    ///
     /// `sourceDomains` is what the source carried; the list's hand edits are
     /// applied here. Throws when the edits cannot be read, so the download is
     /// not saved without them (#647).
-    /// Returns false, and stores nothing, for a list that no longer exists or
-    /// whose address is no longer the one downloaded.
+    /// Returns false, and stores nothing more, for a list that no longer
+    /// exists or whose address is no longer the one downloaded.
     @discardableResult
     public func storeBlocklistDownload(id: UUID, fromURL url: String, sourceDomains: Set<String>, at date: Date) throws -> Bool {
-        try queue.sync {
-            try execLocked("BEGIN IMMEDIATE;")
-            do {
-                guard let current = blocklistLocked(id: id), current.url == url else {
-                    try execLocked("ROLLBACK;")
-                    return false
-                }
-                let domains = try blocklistEditsLocked(id: id).applied(to: sourceDomains)
-                // A good download ends whatever failure was shown for the list.
-                try executeLocked("UPDATE blocklists SET last_updated=?, entry_count=?, last_error=NULL WHERE id=?;") { stmt in
-                    sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
-                    sqlite3_bind_int(stmt, 2, Int32(domains.count))
-                    sqlite3_bind_text(stmt, 3, id.uuidString, -1, SQLITE_TRANSIENT)
-                }
-                try replaceBlocklistEntriesLocked(blocklistID: id, domains: Array(domains))
-                try execLocked("COMMIT;")
-                return true
-            } catch {
-                try? execLocked("ROLLBACK;")
-                throw error
+        while true {
+            guard let start = try inBlocklistSaveTurn(id: id, url: url, { edits in
+                (rewrites: blocklistRewrites[id, default: 0], edits: edits)
+            }) else { return false }
+
+            // What the saved copy has too much, and what it lacks.
+            var missing = start.edits.applied(to: sourceDomains)
+            var gone: [String] = []
+            try forEachBlocklistEntryPage(id: id) { page in
+                for name in page where missing.remove(name) == nil { gone.append(name) }
+                blocklistSaveTurnHookForTesting?()
             }
+
+            // Sorted, so neighbouring names land on the same database pages.
+            let changes = [(names: missing.sorted(), insert: true), (names: gone, insert: false)]
+            missing = []
+            for change in changes {
+                var index = 0
+                while index < change.names.count {
+                    let end = min(index + Self.blocklistWriteTurn, change.names.count)
+                    let turn = change.names[index..<end]
+                    guard try inBlocklistSaveTurn(id: id, url: url, { edits -> Bool in
+                        let added = Set(edits.added), removed = Set(edits.removed)
+                        let names = turn.filter { name in
+                            let wanted = !removed.contains(name)
+                                && (sourceDomains.contains(name) || added.contains(name))
+                            return wanted == change.insert
+                        }
+                        try writeBlocklistEntriesLocked(id: id, names: names, insert: change.insert)
+                        return true
+                    }) != nil else { return false }
+                    index = end
+                    blocklistSaveTurnHookForTesting?()
+                }
+            }
+
+            guard let finished = try inBlocklistSaveTurn(id: id, url: url, { _ -> Bool in
+                guard blocklistRewrites[id, default: 0] == start.rewrites else { return false }
+                _ = try recountBlocklistLocked(id: id, markUpdated: false)
+                // A good download ends whatever failure was shown for the list.
+                try executeLocked("UPDATE blocklists SET last_updated=?, last_error=NULL WHERE id=?;") { stmt in
+                    sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
+                    sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+                }
+                return true
+            }) else { return false }
+            if finished { return true }
+        }
+    }
+
+    /// One turn of a blocklist save: `body` gets the hand edits as they are
+    /// now. Nil when the list is gone or has another address.
+    private func inBlocklistSaveTurn<T>(id: UUID, url: String, _ body: (BlocklistEdits) throws -> T) throws -> T? {
+        try inTransaction {
+            guard let current = blocklistLocked(id: id), current.url == url else { return nil }
+            return try body(try blocklistEditsLocked(id: id))
+        }
+    }
+
+    /// Adds or removes many names with one prepared statement. Caller holds
+    /// `queue` and has opened a transaction.
+    private func writeBlocklistEntriesLocked(id: UUID, names: [String], insert: Bool) throws {
+        var stmt: OpaquePointer?
+        defer { if stmt != nil { sqlite3_finalize(stmt) } }
+        let sql = insert
+            ? "INSERT OR IGNORE INTO blocklist_entries(blocklist_id, domain) VALUES(?,?);"
+            : "DELETE FROM blocklist_entries WHERE blocklist_id=? AND domain=?;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw sqliteErrorLocked(code: 3)
+        }
+        let list = id.uuidString
+        for name in names {
+            sqlite3_reset(stmt)
+            sqlite3_bind_text(stmt, 1, list, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT)
+            let rc = sqlite3_step(stmt)
+            if rc != SQLITE_DONE && rc != SQLITE_ROW { throw sqliteErrorLocked(code: 4) }
+        }
+    }
+
+    /// Every saved name of a list, a page per turn on `queue`. Each page
+    /// starts after the last name of the one before, so no turn walks or
+    /// counts the whole list. Throws when a page cannot be read.
+    public func forEachBlocklistEntryPage(id: UUID, _ body: ([String]) throws -> Void) throws {
+        // Kept as SQLite's own bytes, so the next page starts exactly there.
+        var last: [CChar] = []
+        while true {
+            var page: [String] = []
+            try queue.sync {
+                var stmt: OpaquePointer?
+                defer { if stmt != nil { sqlite3_finalize(stmt) } }
+                let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=? AND domain>? ORDER BY domain LIMIT ?;"
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                    throw sqliteErrorLocked(code: 3)
+                }
+                sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+                // The closing zero keeps the pointer non-null for the first page.
+                sqlite3_bind_text(stmt, 2, last + [0], Int32(last.count), SQLITE_TRANSIENT)
+                sqlite3_bind_int(stmt, 3, Int32(Self.blocklistReadTurn))
+                var rc = sqlite3_step(stmt)
+                while rc == SQLITE_ROW {
+                    if let c = sqlite3_column_text(stmt, 0) {
+                        let bytes = UnsafeBufferPointer(start: c, count: Int(sqlite3_column_bytes(stmt, 0)))
+                        page.append(String(decoding: bytes, as: UTF8.self))
+                        last = bytes.map { CChar(bitPattern: $0) }
+                    }
+                    rc = sqlite3_step(stmt)
+                }
+                guard rc == SQLITE_DONE else { throw sqliteErrorLocked(code: 4) }
+            }
+            if !page.isEmpty { try body(page) }
+            if page.count < Self.blocklistReadTurn { return }
         }
     }
 
@@ -2558,17 +2679,21 @@ public final class RuleStore: @unchecked Sendable {
     /// profile's selection, so the existing DNS blocklist loader keeps working
     /// unchanged while selection becomes per profile. Deny sets compose, so
     /// any number of them may be selected at once.
-    private func syncGlobalBlocklistEnabledLocked() throws {
+    /// Returns whether any list was turned on or off by it.
+    @discardableResult
+    private func syncGlobalBlocklistEnabledLocked() throws -> Bool {
         // Both reads throw before anything is written, and every caller runs
         // this inside its transaction, so a failed read changes nothing (#522).
-        guard let active = try readActiveProfileLocked() else { return }
+        guard let active = try readActiveProfileLocked() else { return false }
         let selected = try profileBlocklistIDsLocked(profileName: active.name)
+        let before = Set(allBlocklistsLocked(selectedIDs: nil).filter(\.enabled).map(\.id))
         try execLocked("UPDATE blocklists SET enabled=0;")
         for id in selected {
             try executeLocked("UPDATE blocklists SET enabled=1 WHERE id=?;") { stmt in
                 sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
             }
         }
+        return before != selected
     }
 
     private func validateBlocklistIDsLocked(_ ids: Set<UUID>) throws {
