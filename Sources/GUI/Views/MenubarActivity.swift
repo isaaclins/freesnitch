@@ -7,10 +7,9 @@ import SwiftUI
 /// as the Network Monitor, so a rule made here is the rule that row shows there.
 struct MenubarActivityList: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var presence: MenubarPanelPresence
     let openMonitor: () -> Void
     @StateObject private var tree = MonitorTreeController()
-    /// Grouping connections is only worth doing while someone is looking.
-    @State private var isOpen = false
     @State private var apps: [AppRow] = []
     @State private var expandedAppID: String?
     @State private var destinations: [MonitorDestinationNode] = []
@@ -47,7 +46,7 @@ struct MenubarActivityList: View {
                             Text("\(hidden) more destinations.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .padding(.leading, 36)
+                                .padding(.leading, 40)
                         }
                     }
                 }
@@ -58,11 +57,11 @@ struct MenubarActivityList: View {
                     .padding(.vertical, 4)
             }
         }
-        .onAppear(perform: open)
-        .onDisappear { isOpen = false }
-        .onReceive(state.$connections) { if isOpen { tree.ingest(connections: $0) } }
-        .onReceive(state.$topProcesses) { if isOpen { refreshApps(from: $0, nodes: tree.snapshot.apps) } }
-        .onReceive(tree.$snapshot) { if isOpen { refreshApps(from: state.topProcesses, nodes: $0.apps) } }
+        // Every opening starts over with the apps that are busiest then.
+        .onReceive(presence.$isShown.removeDuplicates()) { if $0 { open() } }
+        .onReceive(state.$connections) { if presence.isShown { tree.ingest(connections: $0) } }
+        .onReceive(state.$topProcesses) { if presence.isShown { refreshApps(from: $0, nodes: tree.snapshot.apps) } }
+        .onReceive(tree.$snapshot) { if presence.isShown { refreshApps(from: state.topProcesses, nodes: $0.apps) } }
         .onReceive(state.$rules) { tree.updateDecisions(rules: $0, profile: state.activeProfile) }
         .onReceive(state.$activeProfile) { tree.updateDecisions(rules: state.rules, profile: $0) }
         .confirmationDialog("Remove the rule for \(pendingClear?.subject ?? String(localized: "this row", comment: "Object of \"Remove the rule for …?\""))?",
@@ -71,6 +70,7 @@ struct MenubarActivityList: View {
                             titleVisibility: .visible) {
             Button("Remove Rule", role: .destructive) {
                 if let target = pendingClear?.target {
+                    tree.errorMessage = nil
                     tree.clearDecision(for: target, state: state)
                 }
                 pendingClear = nil
@@ -127,7 +127,7 @@ struct MenubarActivityList: View {
             Image(systemName: destination.remoteHost == nil ? "number" : "globe")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 14)
+                .frame(width: 18)
         }
     }
 
@@ -140,10 +140,10 @@ struct MenubarActivityList: View {
     // MARK: What is shown
 
     private func open() {
-        isOpen = true
         apps = []
         expandedAppID = DemoMode.expandedMenubarApp
         destinations = []
+        pendingClear = nil
         tree.errorMessage = nil
         tree.ingest(connections: state.connections)
         refreshApps(from: state.topProcesses, nodes: tree.snapshot.apps)
@@ -202,7 +202,7 @@ private struct MenubarActivityRow<Icon: View>: View {
     var body: some View {
         HStack(spacing: 4) {
             disclosureButton
-                .frame(width: isDestination ? 30 : 14)
+                .frame(width: isDestination ? 18 : 14)
             Button(action: onOpen) {
                 HStack(spacing: 8) {
                     icon()
@@ -229,6 +229,7 @@ private struct MenubarActivityRow<Icon: View>: View {
                                     pending: pending,
                                     addressable: addressable,
                                     subject: subject,
+                                    compactBadge: true,
                                     onDecide: onDecide,
                                     onClear: onClear)
         }
