@@ -17,6 +17,8 @@ import http.server, sys
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/moved":
+            self.send_response(302); self.send_header("Location", "/titled"); self.end_headers(); return
         if self.path == "/missing":
             self.send_response(404); self.end_headers()
             self.wfile.write(b"# Title: Error page\n"); return
@@ -74,6 +76,11 @@ struct Check {
         let base = CommandLine.arguments[1]
         func fetch(_ path: String) async -> String? { await BlocklistTitle.fetch(from: URL(string: base + path)!) }
         expect(await fetch("/titled"), "Served", "download")
+        expect(await fetch("/moved"), "Served", "a redirect")
+        let secure = URL(string: "https://lists.example/a"), plain = URL(string: "http://lists.example/a")
+        if BlocklistTitle.mayFollowRedirect(from: secure, to: plain) || !BlocklistTitle.mayFollowRedirect(from: secure, to: secure) {
+            failures += 1; print("FAIL a redirect may not leave HTTPS")
+        }
         expect(await fetch("/missing"), nil, "an error page")
         expect(await fetch("/endless"), "Endless", "an endless list")
 

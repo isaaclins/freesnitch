@@ -35,7 +35,7 @@ public enum BlocklistTitle {
     public static func fetch(from url: URL, session: URLSession = .shared) async -> String? {
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
-        guard let (bytes, response) = try? await session.bytes(for: request) else { return nil }
+        guard let (bytes, response) = try? await session.bytes(for: request, delegate: SecureRedirects()) else { return nil }
         // Leaving early must also stop the rest of the list from arriving.
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
@@ -50,6 +50,20 @@ public enum BlocklistTitle {
         }
         // The cut can land inside a character, so this decodes leniently.
         return parse(String(decoding: data, as: UTF8.self))
+    }
+
+    /// The app may load plain HTTP elsewhere, so a redirect that leaves HTTPS
+    /// has to be refused here.
+    static func mayFollowRedirect(from old: URL?, to new: URL?) -> Bool {
+        old?.scheme?.lowercased() != "https" || new?.scheme?.lowercased() == "https"
+    }
+
+    private final class SecureRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            mayFollowRedirect(from: response.url, to: request.url) ? request : nil
+        }
     }
 
     /// One line of visible text. The list's author wrote it, so control and
