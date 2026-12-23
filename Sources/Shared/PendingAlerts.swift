@@ -295,6 +295,9 @@ public struct PendingAlertDescriptor: Codable, Sendable, Equatable, Identifiable
     /// alert records it, so another team's binary with the same identifier
     /// does not get the answer.
     public let processTeamId: String?
+    /// The bundle id the Info.plist claims when it is not the signed one. Ask
+    /// rules match it too, so where the answer's rule goes depends on it (#880).
+    public let claimedBundleId: String?
     public let remoteHost: String
     public let remoteIP: String
     public let remotePort: Int
@@ -308,6 +311,7 @@ public struct PendingAlertDescriptor: Codable, Sendable, Equatable, Identifiable
                 processPath: String,
                 processBundleId: String?,
                 processTeamId: String? = nil,
+                claimedBundleId: String? = nil,
                 remoteHost: String,
                 remoteIP: String,
                 remotePort: Int,
@@ -320,6 +324,7 @@ public struct PendingAlertDescriptor: Codable, Sendable, Equatable, Identifiable
         self.processPath = processPath
         self.processBundleId = processBundleId
         self.processTeamId = processTeamId
+        self.claimedBundleId = claimedBundleId
         self.remoteHost = remoteHost
         self.remoteIP = remoteIP
         self.remotePort = remotePort
@@ -335,6 +340,9 @@ public struct PendingAlertDescriptor: Codable, Sendable, Equatable, Identifiable
                   processPath: connection.processPath,
                   processBundleId: connection.processBundleId,
                   processTeamId: connection.processTeamId,
+                  // Any app can claim any text; one too long to send is left out,
+                  // so it cannot hide the alert from the command line.
+                  claimedBundleId: connection.claimedBundleId.flatMap { $0.count <= 512 ? $0 : nil },
                   remoteHost: connection.remoteHost,
                   remoteIP: connection.remoteIP,
                   remotePort: connection.remotePort,
@@ -363,6 +371,7 @@ public struct PendingAlertDescriptor: Codable, Sendable, Equatable, Identifiable
                                processPath: processPath,
                                processBundleId: processBundleId,
                                processTeamId: processTeamId,
+                               claimedBundleId: claimedBundleId,
                                remoteHost: remoteHost,
                                remoteIP: remoteIP,
                                remotePort: remotePort,
@@ -379,6 +388,7 @@ public struct PendingAlertDescriptor: Codable, Sendable, Equatable, Identifiable
         guard processName.count <= 512, processPath.count <= 1024,
               remoteHost.count <= 512, remoteIP.count <= 128,
               (processBundleId?.count ?? 0) <= 512, (processTeamId?.count ?? 0) <= 64,
+              (claimedBundleId?.count ?? 0) <= 512,
               protocolName.count <= 32 else {
             throw PendingAlertError.invalidDescriptor("a descriptor field exceeds its length bound")
         }
@@ -654,6 +664,7 @@ public enum PendingAlertRuleFactory {
                                    processPath: descriptor.processPath,
                                    processBundleId: descriptor.processBundleId,
                                    processTeamId: descriptor.processTeamId,
+                                   claimedBundleId: descriptor.claimedBundleId,
                                    remoteHost: descriptor.remoteHost,
                                    remoteIP: descriptor.remoteIP,
                                    remotePort: descriptor.remotePort,

@@ -135,7 +135,7 @@ struct ConnectionAlertView: View {
     }
 
     private var stopAskingHint: String? {
-        guard effectiveScope != .anywhere, state.asksOften(about: alert.connection) else { return nil }
+        guard remember, effectiveScope != .anywhere, state.asksOften(about: alert.connection) else { return nil }
         let name = isWebContent ? WebContentProcess.inlineName : processName
         return String(localized: "To stop questions about \(name), choose “\(AppState.RememberScope.anywhere.title)” above, then Allow.")
     }

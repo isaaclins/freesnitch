@@ -145,6 +145,6 @@ extension Connection {
         let decided = RuleMatcher().explainedDecision(for: self,
                                                       prepared: PreparedRuleSet(rules: stored + [below]),
                                                       defaultMode: .alert)
-        return decided.matchedRuleID == below.id ? below : rule
+        return decided.action == .ask ? rule : below
     }
 }
