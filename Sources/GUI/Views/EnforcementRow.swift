@@ -101,8 +101,8 @@ struct EnforcementRow: View {
         .popover(isPresented: $showingHelp, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(Self.blocklistExplanation)
-                Text("A name on a list is refused without an alert.")
-                Text("With a VPN connected, blocklists keep working as long as lookups go through FreeFirewall. Most VPN apps use their own DNS instead, which skips the lists. Settings > DNS shows which is the case.")
+                Text("They only see lookups that go through FreeFirewall, so turn on Use FreeFirewall for this Mac's DNS in Settings > DNS. A listed name is then refused without an alert.")
+                Text("Most VPN apps use their own DNS while connected, which skips the lists. Settings > DNS shows whether that is happening.")
             }
             .font(.callout)
             .frame(width: 250, alignment: .leading)
