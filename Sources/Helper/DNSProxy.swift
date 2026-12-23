@@ -73,6 +73,16 @@ struct DNSPolicy: Sendable {
                   blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: newBlocklist, dohURL: dohURL, rebindProtection: rebindProtection)
     }
 
+    /// This policy for a lookup of `domain`, without the blocklist when that
+    /// is the DoH server's own name and the Mac's DNS points at the proxy.
+    /// The helper finds the server through this same lookup, so a blocklist
+    /// that names it (lists against DoH bypass do) would leave DoH
+    /// unreachable and send every other name out unencrypted (#851). A deny
+    /// rule the user wrote for it still applies.
+    func servingUpstream(_ domain: String, pointedHere: Bool) -> DNSPolicy {
+        pointedHere && DNSProxy.isUpstreamHost(domain, dohURL: dohURL) ? replacingBlocklist([]) : self
+    }
+
     func replacingDoHURL(_ newDoHURL: String) -> DNSPolicy {
         DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
                   blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: newDoHURL, rebindProtection: rebindProtection)
@@ -663,7 +673,7 @@ final class DNSProxy: @unchecked Sendable {
         // One snapshot decides this query from here on, including the resolver
         // it is eventually forwarded to. A policy change that lands mid query
         // applies to the next query, never to half of this one.
-        let policy = policySnapshot()
+        let policy = policySnapshot().servingUpstream(domain, pointedHere: fallback != nil)
         let judged = fallback == nil ? policy : policy.replacingMode(.silentAllow)
         let action = judged.verdict(forName: domain, matcher: matcher)
 
@@ -722,7 +732,8 @@ final class DNSProxy: @unchecked Sendable {
     /// would need that same answer first, #819). With the switch on, so does
     /// any lookup DoH cannot answer: a hotel or café network that blocks DoH
     /// until you sign in must still be able to show its sign-in page (#160),
-    /// and the DNS tab says when that happened (#806). Pointed by hand, those
+    /// and the DNS tab says when that happened (#806). A server that is there
+    /// but refuses a lookup is no such network: see `forwardDoH` (#851). Pointed by hand, those
     /// lookups stay on DoH, as they always did, since nothing would say they
     /// went out unencrypted.
     private func forward(payload: Data, domain: String, policy: DNSPolicy, fallback: (servers: [String], bySwitch: Bool)?,
@@ -814,42 +825,98 @@ final class DNSProxy: @unchecked Sendable {
         upstreamQueue.asyncAfter(deadline: .now() + 2) { settle(nil) }
     }
 
-    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, reply: @escaping (Data?) -> Void,
-                            onFailure: (() -> Void)? = nil) {
+    /// How long after each refusal a lookup is sent to the DoH server again.
+    /// Free resolvers limit bursts and answer the lookups over the limit with
+    /// HTTP 429 or 403; the limit clears within a fraction of a second. Only
+    /// the harness changes it.
+    var refusalRetryDelays: [TimeInterval] = [0.3, 0.6, 1.2]
+    /// How long after its last answer a DoH server that refuses a lookup
+    /// still counts as working.
+    static let upstreamWorkingWindow: TimeInterval = 10
+    private let answeredLock = NSLock()
+    private var lastAnswered: (dohURL: String, at: Date)?
+
+    private func noteAnswered(_ dohURL: String) {
+        answeredLock.lock(); lastAnswered = (dohURL, now()); answeredLock.unlock()
+    }
+
+    /// Whether the DoH server at `dohURL` answered any lookup since `date`.
+    private func upstreamAnswered(_ dohURL: String, since date: Date) -> Bool {
+        answeredLock.lock(); defer { answeredLock.unlock() }
+        return lastAnswered.map { $0.dohURL == dohURL && $0.at >= date } ?? false
+    }
+
+    /// Asks the DoH server. `onUnreachable` is the way out to plain DNS and
+    /// runs only when the server can't be reached, never because it refused
+    /// or was slow with one lookup while it answers others: that would send
+    /// the name out unencrypted although DoH works (#851).
+    ///
+    /// - An HTTP error means the server is there and refused. The lookup is
+    ///   sent again after a short wait, further times only while the server
+    ///   answers others. If it still refuses, the client gets SERVFAIL when
+    ///   the server answered anything lately, and plain DNS otherwise, so a
+    ///   server that refuses everything doesn't take the Mac's DNS away.
+    /// - A dropped connection is tried once more at once. An idle HTTP/2
+    ///   connection the server closed shows up as this on the next lookup.
+    /// - Any other failure, a timeout included, goes to plain DNS at once
+    ///   unless the server answered another lookup in the meantime.
+    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, attempt: Int = 0,
+                            reconnected: Bool = false, reply: @escaping (Data?) -> Void,
+                            onUnreachable: (() -> Void)? = nil) {
+        let fail: (String, Bool) -> Void = { reason, upstreamWorks in
+            if let onUnreachable, !upstreamWorks {
+                PSLog.error(PSLog.dns, "doh upstream failed, asking the network's dns instead: \(reason)")
+                onUnreachable(); return
+            }
+            // The resolver could not answer. The client gets SERVFAIL, the
+            // standard "upstream failed" reply, at once instead of an HTTP
+            // error page parsed as DNS or a wait for its own timeout.
+            self.stats.incrAllowed()
+            PSLog.error(PSLog.dns, "doh upstream failed: \(reason)")
+            reply(DNSWire.servFailResponse(for: payload))
+        }
         guard let url = URL(string: policy.dohURL) else {
-            if let onFailure { onFailure(); return }
-            stats.incrAllowed()
-            PSLog.error(PSLog.dns, "doh upstream failed: the resolver address does not parse")
-            reply(DNSWire.servFailResponse(for: payload)); return
+            fail("the resolver address does not parse", false); return
         }
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = "POST"
         req.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         req.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         req.httpBody = payload
+        let sent = now()
         // The body is collected with a ceiling of one DNS message (#249), so a
         // resolver that sends more is cut off while it streams instead of
         // being buffered in full.
         BoundedDoH.shared.send(req) { data, response, error in
             switch Self.upstreamAnswer(data: data, response: response, error: error, query: payload) {
             case .answer(let answer):
+                self.noteAnswered(policy.dohURL)
                 self.deliver(answer, payload: payload, domain: domain, policy: policy, reply: reply)
-            case .failed(let reason) where onFailure != nil:
-                PSLog.error(PSLog.dns, "doh upstream failed, asking the network's dns instead: \(reason)")
-                onFailure?()
+            case .refused(let status):
+                let works = self.upstreamAnswered(policy.dohURL,
+                                                  since: self.now().addingTimeInterval(-Self.upstreamWorkingWindow))
+                guard attempt < self.refusalRetryDelays.count, works || attempt == 0 else {
+                    fail("HTTP \(status)", works); return
+                }
+                self.upstreamQueue.asyncAfter(deadline: .now() + self.refusalRetryDelays[attempt]) {
+                    self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt + 1,
+                                    reconnected: reconnected, reply: reply, onUnreachable: onUnreachable)
+                }
             case .failed(let reason):
-                // The resolver could not answer. The client gets SERVFAIL,
-                // the standard "upstream failed" reply, at once instead of an
-                // HTTP error page parsed as DNS or a wait for its own timeout.
-                self.stats.incrAllowed()
-                PSLog.error(PSLog.dns, "doh upstream failed: \(reason)")
-                reply(DNSWire.servFailResponse(for: payload))
+                if !reconnected, (error as? URLError)?.code == .networkConnectionLost {
+                    self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt,
+                                    reconnected: true, reply: reply, onUnreachable: onUnreachable)
+                    return
+                }
+                fail(reason, self.upstreamAnswered(policy.dohURL, since: sent))
             }
         }
     }
 
     enum UpstreamAnswer: Equatable {
         case answer(Data)
+        /// The server was reached and answered with this HTTP error status.
+        case refused(Int)
         case failed(String)
     }
 
@@ -861,7 +928,7 @@ final class DNSProxy: @unchecked Sendable {
     static func upstreamAnswer(data: Data?, response: URLResponse?, error: Error?, query: Data) -> UpstreamAnswer {
         if let error { return .failed("\(error.localizedDescription)") }
         guard let http = response as? HTTPURLResponse else { return .failed("no HTTP response") }
-        guard (200..<300).contains(http.statusCode) else { return .failed("HTTP \(http.statusCode)") }
+        guard (200..<300).contains(http.statusCode) else { return .refused(http.statusCode) }
         guard let data, !data.isEmpty else { return .failed("HTTP \(http.statusCode) with an empty body") }
         guard data.count <= DNSWire.maxMessageBytes else {
             return .failed("HTTP \(http.statusCode) body of \(data.count) bytes is larger than a DNS message can be")
