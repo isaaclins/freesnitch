@@ -71,8 +71,8 @@ public enum InsightsLimits {
     public static let maxContactSnapshotAge: TimeInterval = 5 * 60
     public static let maxVersionLength = 256
     /// The most name lookups the log keeps (#888). They are not part of any
-    /// rollup, so the oldest simply go; at about 200 bytes each this stays
-    /// near 40 MB of the budget above, however busy the Mac's DNS is.
+    /// rollup, so the oldest simply go; 200,000 took about 18 MB when measured,
+    /// a small part of the budget above, however busy the Mac's DNS is.
     public static let maxDNSLookupRows = 200_000
     /// The most blocklists one lookup names, and the longest search text.
     public static let maxLookupLists = 16

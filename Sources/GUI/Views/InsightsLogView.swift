@@ -99,6 +99,10 @@ struct InsightsLogView: View {
                 ForEach(model.rows) { row($0).tag($0.id) }
             }
             .listStyle(.inset)
+            .onCopyCommand {
+                guard let entry = selected else { return [] }
+                return [NSItemProvider(object: entry.destination as NSString)]
+            }
             .contextMenu(forSelectionType: InsightsLogEntry.ID.self) { ids in
                 if let entry = model.rows.first(where: { ids.contains($0.id) }) { contextMenu(entry) }
             }
