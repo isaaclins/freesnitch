@@ -326,9 +326,16 @@ struct RulesManagerView: View {
     /// toolbar, like Finder's.
     private var rulesHeader: some View {
         PaneHeader(categoryTitle, count: filteredRules.count) {
-            Button("Block App\u{2026}") { blockApp() }
-                .controlSize(.small)
-                .fixedSize()
+            // The words where they fit, a symbol where they don't: next to the
+            // inspector in a small window the pane is narrower than the row.
+            ViewThatFits(in: .horizontal) {
+                Button("Block App\u{2026}") { blockApp() }
+                    .controlSize(.small)
+                    .fixedSize()
+                Button { blockApp() } label: { Image(systemName: "nosign") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Block App\u{2026}")
+            }
                 .disabled(!state.helperConnected)
                 .help(state.helperConnected
                       ? "Choose an app to block, even one that has never connected."
@@ -982,7 +989,9 @@ struct RulesManagerView: View {
     /// Asks for the app first, then shows the Add Rule sheet already set to
     /// Deny, so an app can be blocked before it ever connects (#854).
     private func blockApp() {
-        guard let app = RuleApplication.choose() else { return }
+        guard let app = RuleApplication.choose(rejected: {
+            showError(RuleApplication.notAnAppTitle, RuleApplication.notAnAppDetail)
+        }) else { return }
         ruleEditorRequest = RuleEditorRequest(app: app, rule: nil, action: .deny)
     }
 
@@ -1419,9 +1428,11 @@ struct RuleApplication: Equatable {
         return true
     }
 
-    /// The standard Open panel, limited to apps and executables.
+    /// The standard Open panel, limited to apps and executables. Nil when it
+    /// was cancelled, and also, after `rejected`, when the chosen file can't
+    /// be used, such as an app bundle without an executable.
     @MainActor
-    static func choose() -> RuleApplication? {
+    static func choose(rejected: () -> Void) -> RuleApplication? {
         let panel = NSOpenPanel()
         panel.title = String(localized: "Choose an App")
         panel.prompt = String(localized: "Choose")
@@ -1431,7 +1442,11 @@ struct RuleApplication: Equatable {
         panel.treatsFilePackagesAsDirectories = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return RuleApplication(url: url)
+        guard let app = RuleApplication(url: url) else {
+            rejected()
+            return nil
+        }
+        return app
     }
 }
 
@@ -1659,7 +1674,7 @@ struct RuleEditorView: View {
                 Spacer(minLength: 8)
             }
             Button(hasProcess ? "Change…" : "Choose…") {
-                if let chosen = RuleApplication.choose() { pick(chosen) }
+                if let chosen = RuleApplication.choose(rejected: { dropRejected = true }) { pick(chosen) }
             }
         }
         .padding(4)
