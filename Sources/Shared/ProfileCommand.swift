@@ -165,7 +165,7 @@ public final class ProfileCommandService: @unchecked Sendable {
             self.lock.lock()
             self.lastNotice = result.notice
             self.lock.unlock()
-            self.onBlocklistsChanged?()
+            if result.policy.appliedBlocklistsChanged { self.onBlocklistsChanged?() }
             self.onPolicyChanged?(result.policy)
         }
     }
@@ -264,7 +264,9 @@ public final class ProfileCommandService: @unchecked Sendable {
     /// saved but never enforced (#517).
     private func publish(_ policy: ProfilePolicy?) {
         guard let policy else { return }
-        onBlocklistsChanged?()
+        // A new mode, name or icon says nothing about the lists, and
+        // downloading them all for it kept the helper busy (#859).
+        if policy.appliedBlocklistsChanged { onBlocklistsChanged?() }
         onPolicyChanged?(policy)
     }
 }
