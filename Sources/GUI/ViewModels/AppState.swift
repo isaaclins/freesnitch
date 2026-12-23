@@ -86,6 +86,11 @@ final class AppState: ObservableObject {
     @Published var systemDNSChangePending = false
     /// Why the last flip did not take.
     @Published var systemDNSFailure: String?
+    /// DNS rebind protection as the helper reports it (#852). Nil while no
+    /// helper that has the switch is connected.
+    @Published var rebindProtection: Bool?
+    @Published var rebindProtectionChangePending = false
+    @Published var rebindProtectionFailure: String?
     /// When lookups last reached the DNS proxy, from the helper's count (#437).
     @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
@@ -303,6 +308,25 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Flips DNS rebind protection (#852). The switch shows the new value only
+    /// once the helper agreed. A demo never reaches a helper.
+    func setRebindProtection(_ enabled: Bool) {
+        guard rebindProtection != nil, !rebindProtectionChangePending else { return }
+        rebindProtectionFailure = nil
+        if DemoMode.isOn { rebindProtection = enabled; return }
+        rebindProtectionChangePending = true
+        helper.setRebindProtectionEnabled(enabled) { [weak self] ok, message in
+            guard let self else { return }
+            self.rebindProtectionChangePending = false
+            if ok {
+                self.rebindProtection = enabled
+            } else {
+                self.rebindProtectionFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
     /// The helper carried the change out.
     func enforcementChangeSucceeded() {
         enforcementToggle.changeSucceeded()
@@ -337,6 +361,7 @@ final class AppState: ObservableObject {
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
         if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
+        if !rebindProtectionChangePending, status.rebindProtection != rebindProtection { rebindProtection = status.rebindProtection }
         var arrivals = dnsLookupArrivals
         arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
         if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }

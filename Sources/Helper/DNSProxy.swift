@@ -24,11 +24,15 @@ struct DNSPolicy: Sendable {
     let hostRules: PreparedRuleSet
     let blocklist: Set<String>
     let dohURL: String
+    /// DNS rebind protection (#852): a public name that resolves to a private
+    /// address gets no address.
+    let rebindProtection: Bool
 
     init(mode: AppMode = .alert,
          rules: [Rule] = [],
          blocklist: Set<String> = [],
-         dohURL: String = AppConstants.defaultDoHUpstream) {
+         dohURL: String = AppConstants.defaultDoHUpstream,
+         rebindProtection: Bool = false) {
         self.mode = mode
         self.rules = rules
         self.preparedRules = PreparedRuleSet(rules: rules)
@@ -36,6 +40,7 @@ struct DNSPolicy: Sendable {
         self.hostRules = DNSPolicy.hostRules(in: rules)
         self.blocklist = blocklist
         self.dohURL = dohURL
+        self.rebindProtection = rebindProtection
     }
 
     /// Carries an already prepared order forward. Only changes that leave the
@@ -46,7 +51,8 @@ struct DNSPolicy: Sendable {
                  blocklistOverrides: PreparedRuleSet,
                  hostRules: PreparedRuleSet,
                  blocklist: Set<String>,
-                 dohURL: String) {
+                 dohURL: String,
+                 rebindProtection: Bool) {
         self.mode = mode
         self.rules = rules
         self.preparedRules = preparedRules
@@ -54,29 +60,36 @@ struct DNSPolicy: Sendable {
         self.hostRules = hostRules
         self.blocklist = blocklist
         self.dohURL = dohURL
+        self.rebindProtection = rebindProtection
     }
 
     func replacingMode(_ newMode: AppMode) -> DNSPolicy {
         DNSPolicy(mode: newMode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL)
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL, rebindProtection: rebindProtection)
     }
 
     func replacingBlocklist(_ newBlocklist: Set<String>) -> DNSPolicy {
         DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: newBlocklist, dohURL: dohURL)
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: newBlocklist, dohURL: dohURL, rebindProtection: rebindProtection)
     }
 
     func replacingDoHURL(_ newDoHURL: String) -> DNSPolicy {
         DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: newDoHURL)
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: newDoHURL, rebindProtection: rebindProtection)
+    }
+
+    func replacingRebindProtection(_ enabled: Bool) -> DNSPolicy {
+        DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL,
+                  rebindProtection: enabled)
     }
 
     func replacingRules(_ newRules: [Rule]) -> DNSPolicy {
-        DNSPolicy(mode: mode, rules: newRules, blocklist: blocklist, dohURL: dohURL)
+        DNSPolicy(mode: mode, rules: newRules, blocklist: blocklist, dohURL: dohURL, rebindProtection: rebindProtection)
     }
 
     func replacing(mode newMode: AppMode, rules newRules: [Rule]) -> DNSPolicy {
-        DNSPolicy(mode: newMode, rules: newRules, blocklist: blocklist, dohURL: dohURL)
+        DNSPolicy(mode: newMode, rules: newRules, blocklist: blocklist, dohURL: dohURL, rebindProtection: rebindProtection)
     }
 
     /// What this policy does with a lookup for `domain`: `.deny` answers
@@ -135,6 +148,27 @@ struct DNSPolicy: Sendable {
     /// an HTTPS or SVCB record, #549) this policy refuses, if any.
     func refusedAliasTarget(in answer: Data, matcher: RuleMatcher = RuleMatcher()) -> String? {
         DNSWire.aliasTargets(answer).first { refusesAliasTarget($0, matcher: matcher) }
+    }
+
+    /// The private address DNS rebind protection refuses `answer` for, if any
+    /// (#852). A web page whose own name points at 192.168.1.1 can talk to the
+    /// router as if it were its own server, so one private address is enough
+    /// to refuse the whole answer: a page can mix it with a public one.
+    ///
+    /// The name that was looked up decides, not the aliases it resolved
+    /// through, since that is the name the page runs under. Names no public
+    /// DNS server answers for are left alone, and so is every name an allow
+    /// rule for a host and no app covers. The DoH server's own name is too:
+    /// one on the local network under a public name would otherwise be cut
+    /// off, and every lookup with it.
+    func refusedPrivateAddress(in answer: Data, for domain: String, matcher: RuleMatcher = RuleMatcher()) -> String? {
+        guard rebindProtection, !DNSRebind.isLocalName(domain), !DNSProxy.isUpstreamHost(domain, dohURL: dohURL),
+              let address = DNSWire.addresses(answer).first(where: DNSRebind.isPrivate) else { return nil }
+        let stub = Connection(pid: 0, processName: "", processPath: "", remoteHost: domain,
+                              direction: .outgoing, status: .pending)
+        guard matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
+                                        defaultMode: .silentDeny).matchedRuleID == nil else { return nil }
+        return DNSRebind.text(address)
     }
 
     // A rule that names an app speaks for that app only. DNS lookups reach
@@ -277,6 +311,10 @@ final class DNSProxy: @unchecked Sendable {
     var dohURL: String {
         get { policySnapshot().dohURL }
         set { updatePolicy { $0.replacingDoHURL(newValue) } }
+    }
+    var rebindProtection: Bool {
+        get { policySnapshot().rebindProtection }
+        set { updatePolicy { $0.replacingRebindProtection(newValue) } }
     }
     var matcher = RuleMatcher()
 
@@ -710,7 +748,8 @@ final class DNSProxy: @unchecked Sendable {
         return domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host
     }
 
-    /// Hands an answer to the client unless it leads to a refused name.
+    /// Hands an answer to the client unless it leads to a refused name or,
+    /// with rebind protection on, to a private address.
     private func deliver(_ answer: Data, payload: Data, domain: String, policy: DNSPolicy,
                          reply: @escaping (Data?) -> Void) {
         // The name was allowed, but the answer may lead to a name that is
@@ -720,6 +759,14 @@ final class DNSProxy: @unchecked Sendable {
             stats.incrBlocked()
             onBlock?(domain, "via \(target)")
             reply(DNSWire.nxResponse(for: payload))
+            return
+        }
+        if let address = policy.refusedPrivateAddress(in: answer, for: domain, matcher: matcher) {
+            stats.incrBlocked()
+            onBlock?(domain, DNSRebind.blockReason + address)
+            // Not NXDOMAIN, which would say the name has no records of any
+            // type: a name can have a private AAAA next to a public A.
+            reply(DNSWire.noDataResponse(for: payload))
             return
         }
         stats.incrAllowed()
@@ -976,6 +1023,51 @@ final class DNSStats: @unchecked Sendable {
     }
 }
 
+/// What DNS rebind protection (#852) takes for a private address and for a
+/// local name.
+enum DNSRebind {
+    /// Starts the reason `onBlock` gets; the address follows.
+    static let blockReason = "private address "
+
+    /// Endings no public DNS server answers for, so nobody on the internet
+    /// controls a name under them: RFC 6762 (`local`, and the ones its
+    /// appendix G lists), RFC 8375 (`home.arpa`), RFC 6761 (`localhost`),
+    /// ICANN's `internal`, and the default of many routers (`localdomain`).
+    static let localSuffixes = ["local", "lan", "home.arpa", "internal", "localdomain", "localhost",
+                                "home", "corp", "intranet", "private"]
+
+    /// Whether `name` is meant to be local: one label, or a local ending.
+    static func isLocalName(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return !name.contains(".") || localSuffixes.contains { name.hasSuffix("." + $0) || name == $0 }
+    }
+
+    /// Private, link-local, loopback and unspecified addresses, given as the
+    /// 4 or 16 bytes of an A or AAAA record. 100.64.0.0/10 is not among them:
+    /// it is carrier address space, and Tailscale's names point into it.
+    static func isPrivate(_ address: Data) -> Bool {
+        let b = [UInt8](address)
+        if b.count == 4 {
+            switch (b[0], b[1]) {
+            case (0, _), (10, _), (127, _), (169, 254), (172, 16...31), (192, 168): return true
+            default: return false
+            }
+        }
+        guard b.count == 16 else { return false }
+        // fc00::/7 unique local, fe80::/10 link-local, fec0::/10 site-local.
+        if b[0] & 0xfe == 0xfc || (b[0] == 0xfe && b[1] & 0x80 != 0) { return true }
+        // An IPv4 address inside an IPv6 one: mapped (::ffff:a.b.c.d) or the
+        // old compatible form (::a.b.c.d), which also covers :: and ::1 as
+        // 0.0.0.0 and 0.0.0.1.
+        guard b[..<10].allSatisfy({ $0 == 0 }), b[10] == b[11], b[10] == 0 || b[10] == 0xff else { return false }
+        return isPrivate(Data(b[12...]))
+    }
+
+    static func text(_ address: Data) -> String {
+        IPv4Address(address).map { "\($0)" } ?? IPv6Address(address).map { "\($0)" } ?? ""
+    }
+}
+
 enum DNSWire {
     struct Question { let name: String; let type: UInt16; let cls: UInt16 }
 
@@ -1061,12 +1153,18 @@ enum DNSWire {
     /// SERVFAIL for `query`: the header with QR and RA set, the client's
     /// RD bit and opcode kept, and its question echoed back so the stub can
     /// match the reply. Records after the question are dropped.
-    static func servFailResponse(for query: Data) -> Data? {
+    static func servFailResponse(for query: Data) -> Data? { emptyResponse(for: query, rcode: 2) }
+
+    /// NOERROR without records for `query`: the name exists, but has nothing
+    /// of the type asked for.
+    static func noDataResponse(for query: Data) -> Data? { emptyResponse(for: query, rcode: 0) }
+
+    private static func emptyResponse(for query: Data, rcode: UInt8) -> Data? {
         let query = Data(query)
         guard query.count >= 12 else { return nil }
         var resp = Data(query.prefix(12))
         resp[2] = 0x80 | (query[2] & 0x79)  // QR=1, opcode and RD kept, AA/TC clear
-        resp[3] = 0x82                      // RA=1, RCODE=2 SERVFAIL
+        resp[3] = 0x80 | rcode              // RA=1
         resp[6] = 0; resp[7] = 0
         resp[8] = 0; resp[9] = 0
         resp[10] = 0; resp[11] = 0
@@ -1113,11 +1211,13 @@ enum DNSWire {
         return resp
     }
 
-    /// Each well-formed record in the answer section, as its type and where
-    /// its data sits. Stops at the first record that does not parse.
-    static func answerRecords(_ data: Data) -> [(type: UInt16, start: Int, length: Int)]? {
+    /// Each well-formed record in the answer section, or in every section, as
+    /// its type and where its data sits. Stops at the first record that does
+    /// not parse.
+    static func answerRecords(_ data: Data, everySection: Bool = false) -> [(type: UInt16, start: Int, length: Int)]? {
         guard data.count > 12 else { return nil }
-        let ancount = Int(UInt16(data[6]) << 8 | UInt16(data[7]))
+        // The answer count, then the authority and additional counts.
+        let ancount = (everySection ? [6, 8, 10] : [6]).reduce(0) { $0 + (Int(data[$1]) << 8 | Int(data[$1 + 1])) }
         guard ancount > 0 else { return [] }
         var pos = 12
         // skip question
@@ -1160,6 +1260,38 @@ enum DNSWire {
                   end <= record.start + record.length, !name.isEmpty else { return nil }
             return name.lowercased()
         }
+    }
+
+    /// Every address `data` gives the client, as raw bytes: A and AAAA records
+    /// in any section, since a resolver may put the addresses of an HTTPS
+    /// target behind the answer, and the address hints inside HTTPS and SVCB
+    /// records (RFC 9460 section 7.3), which a browser may connect to without
+    /// asking for the address itself.
+    static func addresses(_ data: Data) -> [Data] {
+        var out: [Data] = []
+        for record in answerRecords(data, everySection: true) ?? [] {
+            let end = record.start + record.length
+            switch record.type {
+            case 1 where record.length == 4, 28 where record.length == 16:
+                out.append(data.subdata(in: record.start..<end))
+            case 64, 65:
+                // SvcPriority, TargetName, then parameters: key, length, value.
+                guard record.length > 2, var (_, pos) = readName(data, from: record.start + 2) else { continue }
+                while pos + 4 <= end {
+                    let key = Int(data[pos]) << 8 | Int(data[pos + 1])
+                    let next = pos + 4 + (Int(data[pos + 2]) << 8 | Int(data[pos + 3]))
+                    guard next <= end else { break }
+                    if let size = [4: 4, 6: 16][key] {   // ipv4hint, ipv6hint
+                        for start in stride(from: pos + 4, to: next, by: size) where start + size <= next {
+                            out.append(data.subdata(in: start..<start + size))
+                        }
+                    }
+                    pos = next
+                }
+            default: continue
+            }
+        }
+        return out
     }
 
     static func extractAnswers(_ data: Data) -> [String]? {
