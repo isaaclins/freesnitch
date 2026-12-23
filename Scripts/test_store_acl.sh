@@ -29,7 +29,7 @@ INHERITED_ENTRY="group:everyone allow list,search,read,file_inherit,directory_in
 fail() { printf 'store ACL: FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'store ACL: PASS: %s\n' "$*"; }
 
-has_acl() { "$LS" -lde "$1" | sed -n '2,$p' | grep -q .; }
+has_acl() { grep -q . <<<"$("$LS" -lde "$1" | sed -n '2,$p')"; }
 
 # Rules: an existing install, seeded by a first open, then given entries.
 mkdir -p "$TMP/rules-old" "$TMP/build"

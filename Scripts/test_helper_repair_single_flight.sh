@@ -169,7 +169,7 @@ fail() { echo "FAIL $1"; exit 1; }
 
 grep -q 'guard !DemoMode.isOn, repairGate.begin(state: repairState) else { return }' "$client" \
   || fail "repairHelperInternal starts through the gate"
-grep -A4 'guard !DemoMode.isOn, repairGate.begin(state: repairState) else { return }' "$client" | grep -q 'repairConfirmationID = UUID()' \
+grep -q 'repairConfirmationID = UUID()' <<<"$(grep -A4 'guard !DemoMode.isOn, repairGate.begin(state: repairState) else { return }' "$client")" \
   || fail "a new attempt cancels an earlier registration's confirmation timer"
 grep -q 'isRepairing' "$client" && fail "the old never-set isRepairing flag is gone"
 grep -q 'guard let self, !self.repairGate.isHeld else { return }' "$client" \
@@ -188,7 +188,7 @@ grep -q 'state?.helperRepairRunning = repairGate.isHeld' "$client" \
   || fail "the banner learns when the gate is held"
 grep -q 'state?.helperUpdateRestartRunning = repairGate.isAutomaticRestartRunning' "$client" \
   || fail "the banner learns when the automatic restart runs"
-grep -A6 'private func requestUpdateRestart(' "$client" | grep -q 'guard let restart = repairGate.beginAutomaticRestart(state: repairState) else { return }' \
+grep -q 'guard let restart = repairGate.beginAutomaticRestart(state: repairState) else { return }' <<<"$(grep -A6 'private func requestUpdateRestart(' "$client")" \
   || fail "the automatic restart starts through the gate"
 [ "$(grep -c 'repairGate.endAutomaticRestart(restart)' "$client")" -ge 4 ] \
   || fail "every exit of the automatic restart ends it through the gate"
@@ -203,9 +203,9 @@ grep -q 'reconnectAndPing(force: true) { _ in conclude() }' <<<"$recheck" \
   || fail "the re-check concludes when the restarted helper answers"
 grep -q 'DispatchQueue.main.asyncAfter(deadline: .now() + 5)' <<<"$recheck" \
   || fail "a missed answer concludes the re-check after a timeout"
-grep -A1 'guard let self, self.repairGate.ownsAutomaticRestart(restart) else { return }' "$client" | grep -q 'replyTimeout.cancel()' \
+grep -q 'replyTimeout.cancel()' <<<"$(grep -A1 'guard let self, self.repairGate.ownsAutomaticRestart(restart) else { return }' "$client")" \
   || fail "the restart reply cancels the 15 second reply timeout"
-grep -A1 'guard !version.isEmpty else { self.setConnected(false); return }' "$client" | grep -q 'defer { answered?(version) }' \
+grep -q 'defer { answered?(version) }' <<<"$(grep -A1 'guard !version.isEmpty else { self.setConnected(false); return }' "$client")" \
   || fail "ping hands a real answer on only after acting on it"
 grep -q 'self.repairGate.endAnyAutomaticRestart()' "$client" \
   || fail "the installed build answering ends the automatic restart"
