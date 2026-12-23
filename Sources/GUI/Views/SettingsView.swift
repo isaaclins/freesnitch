@@ -189,7 +189,7 @@ struct SettingsView: View {
                 }
                 Section("Enforcement") {
                     // The same switch, the same name and the same states as the
-                    // one in the Rules sidebar. It used to be called "Block
+                    // one on Profiles. It used to be called "Block
                     // traffic" here and "Blocklists" there, and this copy
                     // ignored both the pending and the failed state (#139).
                     Toggle(EnforcementControl.title, isOn: $state.enforcementEnabled)

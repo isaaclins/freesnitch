@@ -82,8 +82,6 @@ quoted_arg_keys = [
     "There is no profile named %@ on this Mac. Its rules are imported but apply nowhere until you create a profile with that name.",
     "%lld rules active, %lld %@ rules paused",
     "Use %@ here",
-    "Use in %@",
-    "Stop Using in %@",
     "Nothing in %@",
 ]
 def values(node):
