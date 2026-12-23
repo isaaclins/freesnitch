@@ -78,7 +78,7 @@ early_readers() {
       $line =~ s{/usr/bin/readlink /usr/local/bin/\w+ [|] /usr/bin/grep -qxF}{}g;
       $line =~ s/END\s*\{[^}]*\}//g;
       my $pipe = qr/(?:^|[^|])\|&?\s*(?:\w+=\S*\s+|command\s+)*(?:\/\S*\/)?/;
-      my $grep = qr/$pipe(?:[efz]?grep|rg)(?:\s+-\S+)*?\s+/;
+      my $grep = qr/$pipe(?:[efz]?grep|rg)\b[^|&;)]*?\s/;
       my $status = $line =~ /$grep-[A-Za-z0-9]*q/ || $line =~ /$grep--(?:quiet|silent)/;
       my $output = $line =~ /$grep(?:-[A-Za-z0-9]*m|--max-count)/
         || $line =~ /${pipe}head\b/
@@ -90,7 +90,10 @@ early_readers() {
     check() if $text ne "" && !$more && !/^\s*\|(?!\|)/;
     $start = $. if $text eq "";
     $text .= $_;
-    $more = $text !~ /^\s*#/ && ($text =~ s/\\$/ / || $text =~ /(?:^|[^|])\|&?\s*$/);
+    # An awk program goes on until its single quote closes.
+    my $awk = $text =~ /.*[^|]\|&?\s*awk\b(.*)/ ? $1 : "";
+    $more = $text !~ /^\s*#/ && ($text =~ s/\\$/ / || $text =~ /(?:^|[^|])\|&?\s*$/
+      || ($awk =~ tr/\x27//) % 2);
     if (eof) { check() if $text ne ""; $more = 0; close ARGV }
   ' "$@"
 }
@@ -115,7 +118,13 @@ expect_found yes $'awk 1 "$f"   \\\n  && awk 2 "$f" \\\n  PIPE grep -q needle'
 expect_found yes 'line="$(grep -n needle "$f" PIPE head -1)"'
 expect_found yes 'awk 1 "$f" PIPE sed 1q'
 expect_found yes 'awk 1 "$f" PIPE awk "/needle/ { print; exit }"'
+expect_found yes $'awk 1 "$f" PIPE awk \'\n  /needle/ { print; exit }\n\''
+expect_found yes 'awk 1 "$f" PIPE grep -e needle -q'
+expect_found yes 'awk 1 "$f" PIPE grep -A 3 -q needle'
+expect_found yes 'awk 1 "$f" PIPE grep needle -q'
 expect_found no 'grep -q needle <<<"$body"'
+expect_found no 'awk 1 "$f" PIPE grep needle >"$out" && grep -q other "$out"'
+expect_found no $'awk 1 "$f" PIPE awk \'\n  /needle/ { found = 1 }\n  END { exit !found }\n\''
 expect_found no 'grep -q needle "$f" PIPEPIPE grep -q other "$f"'
 expect_found no 'awk 1 "$f" PIPE read_all_then grep -q needle'
 expect_found no 'line="$(grep -n needle "$f" PIPE head -1 PIPEPIPE true)"'
