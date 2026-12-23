@@ -754,6 +754,25 @@ let busiest = MenubarActivityPicks.busiestDestinations(of: beeper)
 equal(busiest, ["api.beeper.com", "203.0.113.77", "api.segment.io"],
       "an app opens on its busiest destinations")
 
+// The block under an opened app sits above other apps' Allow and Deny, so
+// nothing but the user may change how many rows it has.
+func beeperNode(_ hosts: [String]) -> MonitorAppNode {
+    let flows = hosts.enumerated().map { index, host in
+        connection(app: "Beeper", bundle: "com.beeper.app", host: host, ip: "203.0.113.\(index + 1)", bytesIn: Int64(1000 - index))
+    }
+    return MonitorTreeBuilder.build(connections: flows, order: MonitorRowOrder()).snapshot.apps[0]
+}
+var few = MenubarActivityPicks.Opened(beeperNode(["a.example"]))
+few.refresh(from: beeperNode(["b.example", "a.example", "c.example", "d.example", "e.example"]))
+equal(few.destinations.map(\.label), ["a.example"], "a new destination does not grow an opened app")
+equal(few.hiddenCount, 0, "a new destination does not add the line that counts the rest")
+equal(few.destinations.first?.traffic.bytesIn, 999, "an opened destination still gets newer numbers")
+var many = MenubarActivityPicks.Opened(beeperNode(["a.example", "b.example", "c.example", "d.example", "e.example"]))
+equal(many.hiddenCount, 2, "an opened app says how many destinations it does not show")
+many.refresh(from: beeperNode(["d.example"]))
+equal(many.destinations.map(\.label), ["a.example", "b.example", "c.example"], "destinations that went quiet keep their rows")
+equal(many.hiddenCount, 2, "the line that counts the rest stays while the app is open")
+
 if failures > 0 {
     FileHandle.standardError.write(Data("monitor tree harness: \(failures) failure(s)\n".utf8))
     exit(1)

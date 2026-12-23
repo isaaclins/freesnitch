@@ -12,7 +12,7 @@ struct MenubarActivityList: View {
     @StateObject private var tree = MonitorTreeController()
     @State private var apps: [AppRow] = []
     @State private var expandedAppID: String?
-    @State private var destinations: [MonitorDestinationNode] = []
+    @State private var opened: MenubarActivityPicks.Opened?
     @State private var pendingClear: PendingClear?
 
     private struct AppRow: Identifiable {
@@ -38,12 +38,11 @@ struct MenubarActivityList: View {
             }
             ForEach(apps) { app in
                 appRow(app)
-                if expandedAppID == app.id, let node = app.node {
-                    ForEach(destinations) { destinationRow($0, in: node) }
-                    let hidden = node.destinationCount - destinations.count
-                    if hidden > 0 {
+                if expandedAppID == app.id, let node = app.node, let opened {
+                    ForEach(opened.destinations) { destinationRow($0, in: node) }
+                    if opened.hiddenCount > 0 {
                         MenubarRow(action: openMonitor) {
-                            Text("\(hidden) more destinations.")
+                            Text("\(opened.hiddenCount) more destinations.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .padding(.leading, 40)
@@ -85,9 +84,10 @@ struct MenubarActivityList: View {
 
     private func appRow(_ app: AppRow) -> some View {
         let target = app.node.flatMap { MonitorRuleTarget.app($0) }
-        let name = app.node?.displayName ?? app.stats.name
+        let subject = String(localized: "every connection from \(app.node?.name ?? app.stats.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\"")
         return MenubarActivityRow(
-            title: name,
+            title: app.node?.displayName ?? app.stats.name,
+            help: app.node?.displayName == nil ? nil : String(localized: "Connections made by \(app.stats.name)"),
             traffic: app.stats.total,
             disclosure: app.node == nil ? nil : MenubarActivityRow.Disclosure(
                 isExpanded: expandedAppID == app.id,
@@ -95,12 +95,16 @@ struct MenubarActivityList: View {
             decision: tree.decision(for: target),
             pending: tree.isPending(target),
             addressable: target?.isAddressable ?? false,
-            subject: String(localized: "every connection from \(app.node?.name ?? app.stats.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""),
+            subject: subject,
             onOpen: openMonitor,
             onDecide: { decide($0, target: target, app: app.node) },
-            onClear: { pendingClear = target.map { PendingClear(subject: name, target: $0) } }
+            onClear: { pendingClear = target.map { PendingClear(subject: subject, target: $0) } }
         ) {
-            if let icon = app.stats.icon {
+            if app.node?.isWebContent == true {
+                Image(systemName: "safari")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+            } else if let icon = app.node.flatMap({ MonitorAppIconCache.icon(for: $0) }) ?? app.stats.icon {
                 Image(nsImage: icon).resizable().frame(width: 18, height: 18)
             } else {
                 Image(systemName: "app.dashed")
@@ -122,7 +126,7 @@ struct MenubarActivityList: View {
             subject: destination.decisionSubject,
             onOpen: openMonitor,
             onDecide: { decide($0, target: target, app: app) },
-            onClear: { pendingClear = target.map { PendingClear(subject: destination.decisionSubject, target: $0) } }
+            onClear: { pendingClear = target.map { PendingClear(subject: String(localized: "\(app.name) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: $0) } }
         ) {
             Image(systemName: destination.remoteHost == nil ? "number" : "globe")
                 .font(.caption)
@@ -142,7 +146,7 @@ struct MenubarActivityList: View {
     private func open() {
         apps = []
         expandedAppID = DemoMode.expandedMenubarApp
-        destinations = []
+        opened = nil
         pendingClear = nil
         tree.errorMessage = nil
         tree.ingest(connections: state.connections)
@@ -163,17 +167,13 @@ struct MenubarActivityList: View {
 
     private func toggle(_ app: AppRow) {
         expandedAppID = expandedAppID == app.id ? nil : app.id
-        destinations = []
+        opened = nil
         refreshDestinations()
     }
 
     private func refreshDestinations() {
         guard let node = apps.first(where: { $0.id == expandedAppID })?.node else { return }
-        destinations = MenubarActivityPicks
-            .filling(destinations.map(\.id), from: MenubarActivityPicks.busiestDestinations(of: node))
-            .compactMap { id in
-                node.destinations.first { $0.id == id } ?? destinations.first { $0.id == id }
-            }
+        if opened == nil { opened = MenubarActivityPicks.Opened(node) } else { opened?.refresh(from: node) }
     }
 }
 
@@ -186,6 +186,8 @@ private struct MenubarActivityRow<Icon: View>: View {
     }
 
     let title: String
+    /// What the row stands for when its title is not the whole answer.
+    var help: String?
     let traffic: Int64
     var isDestination = false
     var disclosure: Disclosure?
@@ -224,7 +226,7 @@ private struct MenubarActivityRow<Icon: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(title)
+            .help(help ?? title)
             MonitorDecisionControls(decision: decision,
                                     pending: pending,
                                     addressable: addressable,
