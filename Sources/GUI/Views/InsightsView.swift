@@ -160,7 +160,7 @@ struct InsightsView: View {
     /// take space when there is something to say.
     @ViewBuilder private var notices: some View {
         let hasNotice = notBlockingMessage != nil || model.errorMessage != nil || model.ruleAddedMessage != nil
-            || model.exportMessage != nil || model.recordingEnabled == false || model.recordingUnreadable
+            || model.exportMessage != nil || model.recordingEnabled == false || showsRecordingUnreadable
         if hasNotice {
             VStack(spacing: 8) {
                 if let message = notBlockingMessage {
@@ -173,7 +173,7 @@ struct InsightsView: View {
                                icon: "record.circle", tint: .orange,
                                actionTitle: String(localized: "Record History"),
                                actionEnabled: !model.recordingChangePending) { model.setRecording(true) }
-                } else if model.recordingUnreadable {
+                } else if showsRecordingUnreadable {
                     NoticeCard(title: String(localized: "FreeFirewall could not read whether history is being recorded."),
                                icon: "record.circle", tint: .orange)
                 }
@@ -193,6 +193,12 @@ struct InsightsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
+    }
+
+    /// A helper that is missing or failed to answer has its own banner or error
+    /// card, and that explains this too. Said on its own only without one.
+    private var showsRecordingUnreadable: Bool {
+        model.recordingUnreadable && state.helperConnected && model.errorMessage == nil
     }
 
     /// The count of changed apps rides on the segment that shows them, the way

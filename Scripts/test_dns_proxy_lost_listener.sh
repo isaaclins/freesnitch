@@ -20,8 +20,8 @@
 #      down it reads as not running and says names cannot be looked up. The
 #      restart advice is always off and on again, and this answer comes
 #      before the pane's one for a proxy that was stopped.
-#   5. Settings, the DNS pane and the Rules sidebar read the state, and every
-#      message is in the String Catalog with a translation.
+#   5. Settings, the DNS pane, the switch on Profiles and the notice on Rules
+#      read the state, and every message is in the String Catalog with a translation.
 #
 # Nothing here starts a helper, binds a port or touches pf or DNS.
 set -euo pipefail
