@@ -312,6 +312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 // A page loaded through Apple's shared web process, which
                 // cannot be tied to one app (#159).
                 case "alert-webcontent": self.seedDemoAlert(webContent: true)
+                // A browser that has already reached many places, where the
+                // alert says how to stop its questions (#880).
+                case "alert-browser": self.seedDemoBrowserAlert()
                 // A remembered answer the helper did not save (#246), on its
                 // own and on top of the next question.
                 case "alert-unsaved": self.seedDemoUnsavedAnswer()
@@ -368,6 +371,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // A chatty app reconnects while it waits, so the demo also shows the
         // count those repeats leave on the question (#245).
         state.pendingAlerts = [AppState.PendingAlert(connection: connection, repeatsAllowed: 2) { _, _ in }]
+    }
+
+    private func seedDemoBrowserAlert() {
+        state.loadDemoContacts((1...12).map {
+            InsightsContact(appIdentity: "com.apple.Safari", destination: "site\($0).example.com")
+        })
+        let connection = Connection(pid: 4243, processName: "Safari",
+                                    processPath: "/Applications/Safari.app",
+                                    processBundleId: "com.apple.Safari",
+                                    remoteHost: "www.wikipedia.org", remoteIP: "185.15.59.224", remotePort: 443,
+                                    direction: .outgoing, status: .pending)
+        state.pendingAlerts = [AppState.PendingAlert(connection: connection) { _, _ in }]
     }
 
     private func seedDemoUnsavedAnswer() {

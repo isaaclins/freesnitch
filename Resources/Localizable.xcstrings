@@ -11,6 +11,16 @@
         }
       }
     },
+    "Any destination, without asking" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Любой адрес, без вопросов"
+          }
+        }
+      }
+    },
     "Blocked %@ from reaching %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
@@ -3464,16 +3474,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Любое приложение"
-          }
-        }
-      }
-    },
-    "Anywhere" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Любой адрес"
           }
         }
       }
@@ -8578,6 +8578,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы удалить фоновую службу, откройте «Объекты входа и расширения» в Системных настройках и выключите FreeFirewall в разделе «Разрешить в фоне»."
+          }
+        }
+      }
+    },
+    "To stop questions about %@, choose “%@” above, then Allow." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы больше не получать вопросы о %1$@, выберите выше «%2$@» и нажмите «Разрешить»."
           }
         }
       }
