@@ -23,6 +23,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(404); self.end_headers()
             self.wfile.write(b"# Title: Error page\n"); return
         self.send_response(200); self.end_headers()
+        if self.path == "/untitled":
+            self.wfile.write(b"# A hosts file\n0.0.0.0 a.example\n"); return
         if self.path == "/titled":
             self.wfile.write(b"! Title: Served\n||a.example^\n"); return
         # An endless list: the client has to hang up by itself.
@@ -74,14 +76,34 @@ struct Check {
         if heavy.isEmpty || heavy.utf8.count > 256 { failures += 1; print("FAIL a title fits the 256 stored bytes") }
 
         let base = CommandLine.arguments[1]
-        func fetch(_ path: String) async -> String? { await BlocklistTitle.fetch(from: URL(string: base + path)!) }
+        func fetch(_ path: String) async -> String? {
+            switch await BlocklistTitle.fetch(from: URL(string: base + path)!) {
+            case .title(let title): return title
+            case .untitled: return "(untitled)"
+            case .unreadable: return "(unreadable)"
+            }
+        }
         expect(await fetch("/titled"), "Served", "download")
         expect(await fetch("/moved"), "Served", "a redirect")
         let secure = URL(string: "https://lists.example/a"), plain = URL(string: "http://lists.example/a")
         if BlocklistTitle.mayFollowRedirect(from: secure, to: plain) || !BlocklistTitle.mayFollowRedirect(from: secure, to: secure) {
             failures += 1; print("FAIL a redirect may not leave HTTPS")
         }
-        expect(await fetch("/missing"), nil, "an error page")
+        expect(await fetch("/missing"), "(unreadable)", "an error page")
+        expect(await fetch("/untitled"), "(untitled)", "a list without a title")
+        let dead = await BlocklistTitle.fetch(from: URL(string: "http://127.0.0.1:1/")!)
+        if dead != .unreadable { failures += 1; print("FAIL a server that isn't there is unreadable") }
+
+        func paste(_ old: String, _ new: String, _ want: Bool) {
+            if BlocklistTitle.isPaste(from: old, to: new) != want { failures += 1; print("FAIL paste \(old) -> \(new)") }
+        }
+        paste("", "https://a.example/list", true)
+        paste("https://a.example/a-long-list.txt", "https://b.example/x", true)
+        paste("https://a.example/one", "https://a.example/two", true)
+        paste("https://a.exampl", "https://a.example", false)
+        paste("https://a.example", "https://a.exampl", false)
+        paste("https://a.example/list", "", false)
+        paste("htps://a.example", "https://a.example", false)
         expect(await fetch("/endless"), "Endless", "an endless list")
 
         if failures > 0 { exit(1) }

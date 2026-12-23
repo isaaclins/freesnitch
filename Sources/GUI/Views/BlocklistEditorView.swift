@@ -37,6 +37,8 @@ struct BlocklistEditorView: View {
     @State private var filledName = ""
     @State private var titleLookup: Task<Void, Never>?
     @State private var isReadingTitle = false
+    /// The last address read, so leaving its field doesn't read it again.
+    @State private var readSource: URL?
     @FocusState private var focusedField: Field?
 
     private enum Field { case name, url }
@@ -226,7 +228,7 @@ struct BlocklistEditorView: View {
         guard isCreating else { return }
         errorMessage = nil
         forgetFilledName()
-        if new.count > old.count + 1 { readTitle() }
+        if BlocklistTitle.isPaste(from: old, to: new) { readTitle() }
     }
 
     private func stopReadingTitle() {
@@ -239,33 +241,32 @@ struct BlocklistEditorView: View {
     /// address.
     private func forgetFilledName() {
         stopReadingTitle()
+        readSource = nil
         if !filledName.isEmpty, name == filledName { name = "" }
         filledName = ""
     }
 
-    /// Reads the list's title into an empty Name field. `completion` runs on
-    /// every ending except a cancelled lookup.
-    private func readTitle(completion: (() -> Void)? = nil) {
+    /// Reads the list's title into an empty Name field. `completion` gets the
+    /// result unless the lookup was cancelled.
+    private func readTitle(completion: ((BlocklistTitle.Lookup) -> Void)? = nil) {
         guard isCreating, sourceKind == .url, !isSaving, cleanName.isEmpty,
-              let source = try? BlocklistURLValidator.validate(url.trimmingCharacters(in: .whitespaces)) else {
-            completion?()
-            return
-        }
-        // Leaving the field right after a paste asks for what is already on
-        // its way.
-        if titleLookup != nil, completion == nil { return }
+              let source = try? BlocklistURLValidator.validate(url.trimmingCharacters(in: .whitespaces)) else { return }
+        // Leaving the field asks for what is already here or on its way. Add
+        // asks again, because the first try may have failed.
+        if completion == nil, titleLookup != nil || readSource == source { return }
         titleLookup?.cancel()
         isReadingTitle = true
         titleLookup = Task { @MainActor in
-            let title = await BlocklistTitle.fetch(from: source)
+            let result = await BlocklistTitle.fetch(from: source)
             guard !Task.isCancelled else { return }
             titleLookup = nil
             isReadingTitle = false
-            if let title, cleanName.isEmpty {
+            readSource = source
+            if case .title(let title) = result, cleanName.isEmpty {
                 name = title
                 filledName = title
             }
-            completion?()
+            completion?(result)
         }
     }
 
@@ -293,12 +294,15 @@ struct BlocklistEditorView: View {
                 return
             }
             guard !cleanName.isEmpty else {
-                readTitle {
-                    if self.cleanName.isEmpty {
+                readTitle { result in
+                    switch result {
+                    case .title:
+                        create(named: self.cleanName)
+                    case .untitled:
                         errorMessage = String(localized: "This list doesn't say what it's called. Type a name for it.")
                         focusedField = .name
-                    } else {
-                        create(named: self.cleanName)
+                    case .unreadable:
+                        errorMessage = String(localized: "This address couldn't be read. Check it, or type a name to add the list anyway.")
                     }
                 }
                 return

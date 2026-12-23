@@ -30,15 +30,22 @@ public enum BlocklistTitle {
         return title
     }
 
-    /// Reads the start of the list at `url`. Nil when it can't be read or
-    /// names no title; the user types a name then, as before.
-    public static func fetch(from url: URL, session: URLSession = .shared) async -> String? {
+    public enum Lookup: Equatable, Sendable {
+        case title(String)
+        /// The list was read and doesn't name itself.
+        case untitled
+        /// Nothing usable came back: offline, a dead address, an error page.
+        case unreadable
+    }
+
+    /// Reads the start of the list at `url`.
+    public static func fetch(from url: URL, session: URLSession = .shared) async -> Lookup {
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
-        guard let (bytes, response) = try? await session.bytes(for: request, delegate: SecureRedirects()) else { return nil }
+        guard let (bytes, response) = try? await session.bytes(for: request, delegate: SecureRedirects()) else { return .unreadable }
         // Leaving early must also stop the rest of the list from arriving.
         defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return .unreadable }
         var data = Data()
         do {
             for try await byte in bytes {
@@ -46,10 +53,18 @@ public enum BlocklistTitle {
                 if data.count >= maximumHeaderBytes { break }
             }
         } catch {
-            return nil
+            return .unreadable
         }
         // The cut can land inside a character, so this decodes leniently.
-        return parse(String(decoding: data, as: UTF8.self))
+        return parse(String(decoding: data, as: UTF8.self)).map { .title($0) } ?? .untitled
+    }
+
+    /// Whether an edit put in more than one character at once, as a paste does
+    /// and typing never does, also when it replaced a longer text.
+    public static func isPaste(from old: String, to new: String) -> Bool {
+        let kept = zip(old, new).prefix { $0 == $1 }.count
+        let tail = zip(old.dropFirst(kept).reversed(), new.dropFirst(kept).reversed()).prefix { $0 == $1 }.count
+        return new.count - kept - tail > 1
     }
 
     /// The app may load plain HTTP elsewhere, so a redirect that leaves HTTPS

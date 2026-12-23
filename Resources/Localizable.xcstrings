@@ -16604,6 +16604,16 @@
           }
         }
       }
+    },
+    "This address couldn't be read. Check it, or type a name to add the list anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать этот адрес. Проверьте его или введите имя, чтобы всё равно добавить список."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
