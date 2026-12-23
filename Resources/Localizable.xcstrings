@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A name on a list is refused without an alert." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя из списка отклоняется без оповещения."
+          }
+        }
+      }
+    },
     "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
@@ -14255,6 +14265,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Положение этого Mac на карте: %@"
+          }
+        }
+      }
+    },
+    "With a VPN connected, blocklists keep working as long as lookups go through FreeFirewall. Most VPN apps use their own DNS instead, which skips the lists. Settings > DNS shows which is the case." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При подключённом VPN списки блокировки продолжают работать, пока DNS-запросы проходят через FreeFirewall. Большинство VPN-приложений используют вместо этого собственный DNS, и списки не действуют. Что происходит сейчас, видно в разделе «Настройки > DNS»."
           }
         }
       }
