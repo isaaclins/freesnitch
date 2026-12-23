@@ -162,7 +162,10 @@ struct BlocklistEditorView: View {
         .onChange(of: focusedField) { [focusedField] newField in
             if focusedField == .url, newField != .url { readTitle() }
         }
-        .onChange(of: sourceKind) { _ in forgetFilledName() }
+        .onChange(of: sourceKind) { _ in
+            errorMessage = nil
+            forgetFilledName()
+        }
         .onChange(of: name) { newName in
             // The user is typing a name after all: they finish it and press
             // Add themselves, so a lookup must not add the list halfway.
