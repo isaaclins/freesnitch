@@ -60,6 +60,8 @@ final class InsightsStore: @unchecked Sendable {
     /// How many grouped rows one Changed page may read (#574). Injected only
     /// by tests.
     let maxFindingsScanRows: Int
+    /// How many name lookups the log keeps (#888). Injected only by tests.
+    let maxLookupRows: Int
     /// How often a write hit the ceiling and was retried after trimming.
     /// Read by tests only; touched on `queue`.
     private(set) var fullRetryCount = 0
@@ -90,7 +92,9 @@ final class InsightsStore: @unchecked Sendable {
 
     init(path: String = InsightsStore.defaultPath, expectedUID: uid_t = 0,
          maxDatabaseBytes: Int64 = InsightsLimits.maxDatabaseBytes,
-         maxFindingsScanRows: Int = InsightsLimits.maxFindingsScanRows) throws {
+         maxFindingsScanRows: Int = InsightsLimits.maxFindingsScanRows,
+         maxLookupRows: Int = InsightsLimits.maxDNSLookupRows) throws {
+        self.maxLookupRows = maxLookupRows
         self.path = URL(fileURLWithPath: path).standardizedFileURL.path
         self.expectedUID = expectedUID
         self.maxDatabaseBytes = maxDatabaseBytes
@@ -210,6 +214,43 @@ final class InsightsStore: @unchecked Sendable {
                 for mapping in mappings { try self.upsertDNSMappingLocked(mapping) }
             }
         }
+    }
+
+    /// Adds finished name lookups to the log (#888). The oldest go once there
+    /// are more than `maxDNSLookupRows`. A name that could not be shown (empty,
+    /// too long, control characters) is left out rather than refusing the rest.
+    func recordLookups(_ lookups: [DNSLookup]) throws {
+        try onQueue {
+            guard try recordingEnabledLocked() else { return }
+            let lookups = lookups.filter {
+                !self.predatesDeleteLocked($0.observedAt) && !$0.domain.isEmpty
+                    && $0.domain.utf8.count <= InsightsLimits.maxHostLength
+                    && !$0.domain.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            }
+            guard !lookups.isEmpty else { return }
+            try writeWithinBudgetLocked {
+                for lookup in lookups { try self.insertLookupLocked(lookup) }
+                try self.executeLocked("DELETE FROM dns_lookups WHERE id <= (SELECT MAX(id) FROM dns_lookups) - ?;") { statement in
+                    try self.bindInt64(statement, index: 1, value: Int64(self.maxLookupRows))
+                }
+            }
+        }
+    }
+
+    private func insertLookupLocked(_ lookup: DNSLookup) throws {
+        try executeLocked("""
+            INSERT INTO dns_lookups(observed_at,domain,decision,cause,detail,target,blocklists) VALUES (?,?,?,?,?,?,?);
+            """) { statement in
+                try self.bindDouble(statement, index: 1, value: lookup.observedAt.timeIntervalSince1970)
+                try self.bindText(statement, index: 2, value: lookup.domain)
+                try self.bindText(statement, index: 3, value: (lookup.blocked ? FlowDecision.blocked : .allowed).rawValue)
+                try self.bindOptionalText(statement, index: 4, value: lookup.cause?.rawValue)
+                try self.bindOptionalText(statement, index: 5, value: lookup.detail.map { String($0.prefix(InsightsLimits.maxHostLength)) })
+                try self.bindOptionalText(statement, index: 6, value: lookup.target.map { String($0.prefix(InsightsLimits.maxHostLength)) })
+                let lists = lookup.blocklists.prefix(InsightsLimits.maxLookupLists)
+                    .map { String($0.replacingOccurrences(of: "\n", with: " ").prefix(InsightsLimits.maxNameLength)) }
+                try self.bindOptionalText(statement, index: 7, value: lists.isEmpty ? nil : lists.joined(separator: "\n"))
+            }
     }
 
     /// Runs one write transaction and keeps the file under its ceiling (#228).
@@ -422,7 +463,12 @@ final class InsightsStore: @unchecked Sendable {
                 """) { statement in try self.bindInt(statement, index: 1, value: self.trimSliceRows) }
             return true
         }
-        return false
+        // The log's lookups have their own, much smaller limit, so they only
+        // go here when nothing else is left to make room with (#888).
+        try executeLocked("DELETE FROM dns_lookups WHERE id IN (SELECT id FROM dns_lookups ORDER BY id LIMIT ?);") { statement in
+            try self.bindInt(statement, index: 1, value: self.trimSliceRows)
+        }
+        return sqlite3_changes(db) > 0
     }
 
     /// Rows dropped per pass: a few thousand at the real ceiling (about a
@@ -457,6 +503,9 @@ final class InsightsStore: @unchecked Sendable {
                 // make almost every address look unresolved. It therefore ages
                 // out with the raw events it explains.
                 try executeLocked("DELETE FROM dns_mappings WHERE observed_at < ?;") { statement in
+                    try self.bindDouble(statement, index: 1, value: rawCutoff)
+                }
+                try executeLocked("DELETE FROM dns_lookups WHERE observed_at < ?;") { statement in
                     try self.bindDouble(statement, index: 1, value: rawCutoff)
                 }
                 try executeLocked("DELETE FROM daily_rollups WHERE utc_day < ?;") { statement in
@@ -677,6 +726,19 @@ final class InsightsStore: @unchecked Sendable {
                     team_id TEXT NOT NULL,
                     first_seen REAL NOT NULL
                 );
+                -- One row per settled name lookup, for the log (#888).
+                CREATE TABLE IF NOT EXISTS dns_lookups (
+                    id INTEGER PRIMARY KEY,
+                    observed_at REAL NOT NULL,
+                    domain TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    cause TEXT,
+                    detail TEXT,
+                    target TEXT,
+                    blocklists TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_insights_lookup_time ON dns_lookups(observed_at);
+                CREATE INDEX IF NOT EXISTS idx_insights_lookup_domain ON dns_lookups(domain, observed_at);
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -1210,7 +1272,7 @@ extension InsightsStore {
             let recordedThrough = try request.recordedThrough ?? lastRowLocked(in: "flow_observations")
             // No Name hides an address once a DNS answer named it, so the
             // answers are read only as far as the first page read them.
-            let namesRecordedThrough = try request.namesRecordedThrough ?? lastRowLocked(in: "dns_mappings")
+            let namesRecordedThrough = try request.namesRecordedThrough ?? lastRowLocked(in: request.kind == .log ? "dns_lookups" : "dns_mappings")
             let query = InsightsQuery(kind: request.kind,
                                       appIdentity: request.appIdentity,
                                       destinationKey: request.destinationKey,
@@ -1220,8 +1282,10 @@ extension InsightsStore {
                                       limit: request.limit,
                                       offset: request.offset,
                                       recordedThrough: recordedThrough,
-                                      namesRecordedThrough: namesRecordedThrough)
-            let source = Self.source(for: query, now: now)
+                                      namesRecordedThrough: namesRecordedThrough,
+                                      log: request.log)
+            // Single requests are only in the raw events, whatever the range.
+            let source = query.kind == .log ? .rawEvents : Self.source(for: query, now: now)
             let recording = try recordingEnabledLocked()
             let page: (apps: [InsightsAppSummary],
                        destinations: [InsightsDestinationSummary],
@@ -1232,6 +1296,7 @@ extension InsightsStore {
                        hasMore: Bool)
             var incomplete = false
             var rowsRead: Int?
+            var log: [InsightsLogEntry] = []
             switch query.kind {
             case .apps:
                 let result = try appsLocked(query, source: source)
@@ -1250,6 +1315,10 @@ extension InsightsStore {
                 let result = try findingsLocked(query, source: source)
                 page = ([], [], [], [], result.rows, nil, result.hasMore)
                 incomplete = result.incomplete
+            case .log:
+                let result = try logLocked(query)
+                log = result.rows
+                page = ([], [], [], [], [], nil, result.hasMore)
             case .overview:
                 page = ([], [], [], [], [], try overviewLocked(recordingEnabled: recording), false)
             }
@@ -1268,6 +1337,7 @@ extension InsightsStore {
                                   proposals: page.proposals,
                                   findings: page.findings,
                                   overview: page.overview,
+                                  log: log,
                                   destinationKey: query.destinationKey,
                                   incomplete: incomplete,
                                   recordedThrough: recordedThrough,
@@ -1954,6 +2024,157 @@ extension InsightsStore {
         // offset every "next page" returned the first one again (#231).
         let trimmed = trim(page, limit: query.limit)
         return (trimmed.rows, trimmed.hasMore, incomplete)
+    }
+
+    // MARK: Log (#888)
+
+    /// The connections and lookups that pass the filter, one SELECT each with
+    /// the same columns. `branchOrder` ends each: the plain log cuts both off
+    /// at the page's end, so it reads only the newest rows of each index.
+    private static func logSQL(_ filter: InsightsLogFilter, branchOrder: String) -> String {
+        var connections = ["observed_at >= ?1", "observed_at <= ?2", "flow_observations.rowid <= ?3", "remote_port <> 53",
+                           "(remote_host <> '' OR remote_ip <> '')"]
+        var lookups = ["observed_at >= ?1", "observed_at <= ?2", "id <= ?4"]
+        if filter.decision != nil {
+            connections.append("decision = ?5")
+            lookups.append("decision = ?5")
+        }
+        if filter.search != nil {
+            // An address is also found by the names it was looked up under.
+            connections.append("""
+                (remote_host LIKE ?6 ESCAPE '\\' OR remote_ip LIKE ?6 ESCAPE '\\' OR process_name LIKE ?6 ESCAPE '\\'
+                 OR remote_ip IN (SELECT ip FROM dns_mappings WHERE domain LIKE ?6 ESCAPE '\\'))
+                """)
+            lookups.append("domain LIKE ?6 ESCAPE '\\'")
+        }
+        if filter.blocklist != nil {
+            // Only lookups are ever blocked by a list.
+            connections.append("0")
+            lookups.append("instr(char(10) || blocklists || char(10), char(10) || ?7 || char(10)) > 0")
+        }
+        return """
+            SELECT * FROM (SELECT 'connection' AS kind, flow_observations.rowid AS row, observed_at, \(destinationSQL) AS dest,
+                                  remote_ip, process_name, process_bundle_id, process_path, decision,
+                                  NULL AS cause, NULL AS detail, NULL AS target, NULL AS blocklists
+                           FROM flow_observations WHERE \(connections.joined(separator: " AND ")) \(branchOrder))
+            UNION ALL
+            SELECT * FROM (SELECT 'lookup', id AS row, observed_at, domain, NULL, NULL, NULL, NULL, decision,
+                                  cause, detail, target, blocklists
+                           FROM dns_lookups WHERE \(lookups.joined(separator: " AND ")) \(branchOrder))
+            """
+    }
+
+    /// Binds what `logSQL` and the page use, by number. A parameter a filter
+    /// left out of the SQL is simply not bound to anything.
+    private func bindLog(_ statement: OpaquePointer?, query: InsightsQuery, filter: InsightsLogFilter) throws {
+        let used = sqlite3_bind_parameter_count(statement)
+        try bindRawRange(statement, query: query)
+        try bindInt64(statement, index: 4, value: query.namesRecordedThrough ?? Int64.max)
+        try bindOptionalText(statement, index: 5, value: filter.decision?.rawValue)
+        let pattern = filter.search.map { search in
+            "%" + search.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_") + "%"
+        }
+        try bindOptionalText(statement, index: 6, value: pattern)
+        try bindOptionalText(statement, index: 7, value: filter.blocklist)
+        try bindPage(statement, query: query, firstIndex: 8)
+        if used >= 10 {
+            try bindInt64(statement, index: 10, value: Int64(query.offset + query.limit + 1))
+        }
+    }
+
+    private func logLocked(_ query: InsightsQuery) throws -> (rows: [InsightsLogEntry], hasMore: Bool) {
+        var filter = query.log ?? InsightsLogFilter()
+        filter.search = filter.search?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if filter.search?.isEmpty == true { filter.search = nil }
+        return filter.groupedByName ? try logGroupsLocked(query, filter) : try logRowsLocked(query, filter)
+    }
+
+    private func logRowsLocked(_ query: InsightsQuery,
+                               _ filter: InsightsLogFilter) throws -> (rows: [InsightsLogEntry], hasMore: Bool) {
+        var rows: [InsightsLogEntry] = []
+        let sql = Self.logSQL(filter, branchOrder: "ORDER BY observed_at DESC, row DESC LIMIT ?10")
+            + " ORDER BY observed_at DESC, kind, row DESC LIMIT ?8 OFFSET ?9;"
+        try queryLocked(sql, bind: { try self.bindLog($0, query: query, filter: filter) }) { statement in
+            guard let kind = self.columnText(statement, index: 0).flatMap(InsightsLogEntry.Kind.init(rawValue:)),
+                  let time = self.columnDate(statement, index: 2),
+                  let key = self.columnText(statement, index: 3) else { return }
+            let ip = self.columnText(statement, index: 4)
+            let decision = self.columnText(statement, index: 8).flatMap(FlowDecision.init(rawValue:))
+            rows.append(InsightsLogEntry(
+                id: "\(kind.rawValue)-\(self.columnInt64(statement, index: 1))",
+                kind: kind, time: time,
+                destination: kind == .connection ? try self.resolvedDomainLocked(key: key, remoteIP: ip) ?? key : key,
+                remoteIP: ip?.isEmpty == false ? ip : nil,
+                appName: self.columnText(statement, index: 5),
+                processBundleId: self.columnText(statement, index: 6),
+                processPath: self.columnText(statement, index: 7),
+                decisions: InsightsDecisionCounts(allowed: decision == .allowed ? 1 : 0,
+                                                  blocked: decision == .blocked ? 1 : 0,
+                                                  unfiltered: decision == .unfiltered ? 1 : 0),
+                cause: self.columnText(statement, index: 9).flatMap(DNSLookupCause.init(rawValue:)),
+                detail: self.columnText(statement, index: 10),
+                target: self.columnText(statement, index: 11),
+                blocklists: Self.listNames(self.columnText(statement, index: 12))))
+        }
+        return trim(rows, limit: query.limit)
+    }
+
+    private func logGroupsLocked(_ query: InsightsQuery,
+                                 _ filter: InsightsLogFilter) throws -> (rows: [InsightsLogEntry], hasMore: Bool) {
+        var rows: [InsightsLogEntry] = []
+        // With one MAX() in the query, remote_ip is the latest row's (#167).
+        let sql = """
+            SELECT dest, MAX(observed_at), COUNT(*), \(Self.rawDecisionSQL), remote_ip
+            FROM (\(Self.logSQL(filter, branchOrder: "")))
+            GROUP BY dest
+            ORDER BY SUM(decision = 'blocked') DESC, COUNT(*) DESC, dest ASC
+            LIMIT ?8 OFFSET ?9;
+            """
+        try queryLocked(sql, bind: { try self.bindLog($0, query: query, filter: filter) }) { statement in
+            guard let key = self.columnText(statement, index: 0),
+                  let time = self.columnDate(statement, index: 1) else { return }
+            let ip = self.columnText(statement, index: 6)
+            let decisions = self.decisionCounts(statement, firstIndex: 3)
+            let why = decisions.blocked > 0 ? try self.latestBlockLocked(of: key, query: query, filter: filter) : nil
+            rows.append(InsightsLogEntry(
+                id: "group-\(key)", kind: .group, time: time,
+                destination: try self.resolvedDomainLocked(key: key, remoteIP: ip) ?? key,
+                remoteIP: ip?.isEmpty == false ? ip : nil,
+                count: Int(self.columnInt64(statement, index: 2)),
+                decisions: decisions,
+                cause: why?.cause, detail: why?.detail, target: why?.target, blocklists: why?.blocklists ?? []))
+        }
+        return trim(rows, limit: query.limit)
+    }
+
+    /// Why the latest blocked lookup of `domain` was blocked, nil when only
+    /// connections to it were.
+    private func latestBlockLocked(of domain: String, query: InsightsQuery, filter: InsightsLogFilter) throws
+        -> (cause: DNSLookupCause?, detail: String?, target: String?, blocklists: [String])? {
+        var found: (cause: DNSLookupCause?, detail: String?, target: String?, blocklists: [String])?
+        try queryLocked("""
+            SELECT cause, detail, target, blocklists FROM dns_lookups
+            WHERE domain = ? AND observed_at >= ? AND observed_at <= ? AND id <= ? AND decision = 'blocked'
+              AND (?5 IS NULL OR instr(char(10) || blocklists || char(10), char(10) || ?5 || char(10)) > 0)
+            ORDER BY observed_at DESC LIMIT 1;
+            """, bind: { statement in
+                try self.bindText(statement, index: 1, value: domain)
+                try self.bindDouble(statement, index: 2, value: query.since.timeIntervalSince1970)
+                try self.bindDouble(statement, index: 3, value: query.until.timeIntervalSince1970)
+                try self.bindInt64(statement, index: 4, value: query.namesRecordedThrough ?? Int64.max)
+                try self.bindOptionalText(statement, index: 5, value: filter.blocklist)
+            }) { statement in
+            found = (self.columnText(statement, index: 0).flatMap(DNSLookupCause.init(rawValue:)),
+                     self.columnText(statement, index: 1), self.columnText(statement, index: 2),
+                     Self.listNames(self.columnText(statement, index: 3)))
+        }
+        return found
+    }
+
+    private static func listNames(_ stored: String?) -> [String] {
+        (stored ?? "").split(separator: "\n").map(String.init)
     }
 
     // MARK: Overview

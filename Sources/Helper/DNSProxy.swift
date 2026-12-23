@@ -104,16 +104,32 @@ struct DNSPolicy: Sendable {
     /// no host, one that names an app, or the default mode never switches a
     /// list off, so every other name on the list stays blocked.
     func verdict(forName domain: String, matcher: RuleMatcher = RuleMatcher()) -> RuleAction {
+        judge(domain, matcher: matcher).action
+    }
+
+    /// What decided a lookup, with the rule's host or the list's entry (#888).
+    typealias Cause = (kind: DNSLookupCause, detail: String?)
+
+    /// `verdict(forName:)` with the reason for it.
+    func judge(_ domain: String, matcher: RuleMatcher = RuleMatcher()) -> (action: RuleAction, cause: Cause?) {
         let stub = Connection(pid: 0, processName: "", processPath: "", remoteHost: domain,
                               direction: .outgoing, status: .pending)
-        let action = matcher.decision(for: stub, prepared: preparedRules, defaultMode: mode)
-        if action == .deny { return .deny }
-        if Self.isBlocklisted(domain, in: blocklist),
-           matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
-                                     defaultMode: .silentDeny).matchedRuleID == nil {
-            return .deny
+        let decided = matcher.explainedDecision(for: stub, prepared: preparedRules, defaultMode: mode)
+        let byRule = ruleCause(decided.matchedRuleID)
+        if decided.action == .deny { return (.deny, byRule ?? (.mode, nil)) }
+        if let entry = Self.blocklistEntry(for: domain, in: blocklist) {
+            let override = matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
+                                                     defaultMode: .silentDeny).matchedRuleID
+            guard let override else { return (.deny, (.blocklist, entry)) }
+            return (decided.action, ruleCause(override))
         }
-        return action
+        return (decided.action, byRule)
+    }
+
+    private func ruleCause(_ id: UUID?) -> Cause? {
+        guard let id else { return nil }
+        let host = rules.first { $0.id == id }?.remoteHost
+        return (.rule, host?.isEmpty == false ? host : nil)
     }
 
     /// Whether a lookup that resolved through the CNAME `target` must be
@@ -133,15 +149,20 @@ struct DNSPolicy: Sendable {
     /// name match any process there). The answer goes to every app, and a
     /// rule for one app must not refuse it for all.
     func refusesAliasTarget(_ target: String, matcher: RuleMatcher = RuleMatcher()) -> Bool {
+        aliasRefusal(target, matcher: matcher) != nil
+    }
+
+    /// Why `refusesAliasTarget` refuses `target`, nil when it does not.
+    func aliasRefusal(_ target: String, matcher: RuleMatcher = RuleMatcher()) -> Cause? {
         let name = target.lowercased()
         let stub = Connection(pid: 0, processName: "", processPath: "", remoteHost: name,
                               direction: .outgoing, status: .pending)
-        if matcher.decision(for: stub, prepared: hostRules, defaultMode: .silentAllow) == .deny {
-            return true
-        }
-        return Self.isBlocklisted(name, in: blocklist)
-            && matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
-                                         defaultMode: .silentDeny).matchedRuleID == nil
+        let decided = matcher.explainedDecision(for: stub, prepared: hostRules, defaultMode: .silentAllow)
+        if decided.action == .deny { return ruleCause(decided.matchedRuleID) ?? (.rule, nil) }
+        guard let entry = Self.blocklistEntry(for: name, in: blocklist),
+              matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
+                                        defaultMode: .silentDeny).matchedRuleID == nil else { return nil }
+        return (.blocklist, entry)
     }
 
     /// The first name `answer` points to (a CNAME target, or the target of
@@ -190,14 +211,27 @@ struct DNSPolicy: Sendable {
 
     /// True when `domain`, or a parent domain of it, is on the blocklist.
     static func isBlocklisted(_ domain: String, in blocklist: Set<String>) -> Bool {
-        if blocklist.contains(domain) { return true }
+        blocklistEntry(for: domain, in: blocklist) != nil
+    }
+
+    /// The blocklist entry that covers `domain`: the name itself or its
+    /// nearest listed parent.
+    static func blocklistEntry(for domain: String, in blocklist: Set<String>) -> String? {
+        if blocklist.contains(domain) { return domain }
         var parts = domain.split(separator: ".")
         while parts.count >= 2 {
             let candidate = parts.joined(separator: ".")
-            if blocklist.contains(candidate) { return true }
+            if blocklist.contains(candidate) { return candidate }
             parts.removeFirst()
         }
-        return false
+        return nil
+    }
+
+    /// Every entry that would cover `domain`, nearest first.
+    static func coveringEntries(of domain: String) -> [String] {
+        let parts = domain.split(separator: ".")
+        return [domain] + parts.indices.dropFirst().filter { parts.count - $0 >= 2 }
+            .map { parts[$0...].joined(separator: ".") }
     }
 }
 
@@ -421,6 +455,9 @@ final class DNSProxy: @unchecked Sendable {
 
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
+    /// Every lookup once it is settled, for the Insights log (#888). Called on
+    /// the DNS path, so it must return at once.
+    var onLookup: ((DNSLookup) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
     /// Told on the proxy's queue when a listener starts accepting (failure
     /// nil) or fails (the reason), with its transport ("udp" or "tcp") and
@@ -665,11 +702,12 @@ final class DNSProxy: @unchecked Sendable {
         // applies to the next query, never to half of this one.
         let policy = policySnapshot()
         let judged = fallback == nil ? policy : policy.replacingMode(.silentAllow)
-        let action = judged.verdict(forName: domain, matcher: matcher)
+        let (action, cause) = judged.judge(domain, matcher: matcher)
 
         if action == .deny {
             stats.incrBlocked()
             onBlock?(domain, nil)
+            note(domain, blocked: true, cause)
             if let resp = DNSWire.nxResponse(for: payload) { reply(resp) } else { reply(nil) }
             return
         }
@@ -689,6 +727,7 @@ final class DNSProxy: @unchecked Sendable {
                 if !allow {
                     self.stats.incrBlocked()
                     self.onBlock?(domain, "ask-denied")
+                    self.note(domain, blocked: true, (.alert, nil))
                     if let resp = DNSWire.nxResponse(for: payload) { reply(resp) } else { reply(nil) }
                     return
                 }
@@ -758,12 +797,14 @@ final class DNSProxy: @unchecked Sendable {
         if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
             stats.incrBlocked()
             onBlock?(domain, "via \(target)")
+            note(domain, blocked: true, policy.aliasRefusal(target, matcher: matcher), target: target)
             reply(DNSWire.nxResponse(for: payload))
             return
         }
         if let address = policy.refusedPrivateAddress(in: answer, for: domain, matcher: matcher) {
             stats.incrBlocked()
             onBlock?(domain, DNSRebind.blockReason + address)
+            note(domain, blocked: true, (.privateAddress, address))
             // Not NXDOMAIN, which would say the name has no records of any
             // type: a name can have a private AAAA next to a public A.
             reply(DNSWire.noDataResponse(for: payload))
@@ -773,7 +814,16 @@ final class DNSProxy: @unchecked Sendable {
         if let ips = DNSWire.extractAnswers(answer) {
             onResolve?(domain, ips)
         }
+        // Only a rule that allows a name says why it was allowed; an ask rule
+        // here means the alert let it through.
+        let judged = policy.judge(domain, matcher: matcher)
+        note(domain, blocked: false, judged.action == .allow ? judged.cause : nil)
         reply(answer)
+    }
+
+    private func note(_ domain: String, blocked: Bool, _ cause: DNSPolicy.Cause?, target: String? = nil) {
+        onLookup?(DNSLookup(observedAt: Date(), domain: domain, blocked: blocked,
+                            cause: cause?.kind, detail: cause?.detail, target: target?.lowercased()))
     }
 
     /// Plain DNS over UDP to each server in turn until one gives a reply to
@@ -782,6 +832,7 @@ final class DNSProxy: @unchecked Sendable {
                               reply: @escaping (Data?) -> Void) {
         guard let server = servers.first else {
             stats.incrAllowed()
+            note(domain, blocked: false, (.unanswered, nil))
             PSLog.error(PSLog.dns, "plain dns fallback failed: no server answered")
             reply(DNSWire.servFailResponse(for: payload)); return
         }
@@ -819,6 +870,7 @@ final class DNSProxy: @unchecked Sendable {
         guard let url = URL(string: policy.dohURL) else {
             if let onFailure { onFailure(); return }
             stats.incrAllowed()
+            note(domain, blocked: false, (.unanswered, nil))
             PSLog.error(PSLog.dns, "doh upstream failed: the resolver address does not parse")
             reply(DNSWire.servFailResponse(for: payload)); return
         }
@@ -842,6 +894,7 @@ final class DNSProxy: @unchecked Sendable {
                 // the standard "upstream failed" reply, at once instead of an
                 // HTTP error page parsed as DNS or a wait for its own timeout.
                 self.stats.incrAllowed()
+                self.note(domain, blocked: false, (.unanswered, nil))
                 PSLog.error(PSLog.dns, "doh upstream failed: \(reason)")
                 reply(DNSWire.servFailResponse(for: payload))
             }

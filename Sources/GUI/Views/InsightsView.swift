@@ -228,6 +228,9 @@ struct InsightsView: View {
     @ViewBuilder private var content: some View {
         switch model.section {
         case .apps: appsSection
+        case .log:
+            InsightsLogView(range: model.range, reloadCount: model.reloadCount,
+                            onAdd: { model.add($0) }, onNewRule: { newRule(for: $0) })
         case .unresolved: unresolvedSection
         case .proposals: proposalsSection
         case .findings: findingsSection
@@ -604,16 +607,30 @@ struct InsightsView: View {
     /// Opens the Rules page's Add Rule sheet filled in from what Insights
     /// recorded. Nothing is added until the person presses Add (#446).
     private func newRule(app: InsightsAppSummary?, domain: String?, ip: String?) {
+        openRuleEditor(RuleDraft(processPath: app?.processPath,
+                                 processBundleId: app?.processBundleId,
+                                 domain: domain,
+                                 remoteIP: ip))
+    }
+
+    private func openRuleEditor(_ draft: RuleDraft, action: RuleAction? = nil) {
         guard state.helperConnected else {
             model.errorMessage = String(localized: "Approve the FreeFirewall helper before adding rules.")
             return
         }
         model.ruleAddedMessage = nil
-        let draft = RuleDraft(processPath: app?.processPath,
-                              processBundleId: app?.processBundleId,
-                              domain: domain,
-                              remoteIP: ip)
+        var draft = draft
+        draft.action = action
         ruleEditorRequest = RuleEditorRequest(app: nil, rule: nil, draft: draft)
+    }
+
+    /// The same sheet for a line of the log, set to the opposite of what
+    /// happened to it (#888).
+    private func newRule(for entry: InsightsLogEntry) {
+        let name = PFHostValidator.kind(for: entry.blockedName) == .ip ? nil : entry.blockedName
+        openRuleEditor(RuleDraft(processPath: entry.processPath, processBundleId: entry.processBundleId,
+                                 domain: name, remoteIP: entry.remoteIP ?? entry.destination),
+                       action: entry.decisions.blocked > 0 ? .allow : .deny)
     }
 
     @ViewBuilder
@@ -1065,6 +1082,7 @@ enum InsightsRange: String, CaseIterable, Identifiable, Hashable {
 
 enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
     case apps
+    case log
     case unresolved
     case proposals
     case findings
@@ -1083,6 +1101,7 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
     var label: String {
         switch self {
         case .apps: return String(localized: "Apps")
+        case .log: return String(localized: "Log")
         case .unresolved: return String(localized: "Addresses reached without a name lookup")
         case .proposals: return String(localized: "Suggested rules")
         case .findings: return String(localized: "New since an app update")
@@ -1095,6 +1114,7 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
     var shortLabel: String {
         switch self {
         case .apps: return String(localized: "Apps")
+        case .log: return String(localized: "Log")
         case .unresolved: return String(localized: "No Name")
         case .proposals: return String(localized: "Suggestions")
         case .findings: return String(localized: "New Since Update")
@@ -1141,6 +1161,8 @@ final class InsightsViewModel: ObservableObject {
     /// setting. Separate from nil so first load isn't shown as a failure.
     @Published private(set) var recordingUnreadable = false
     @Published var isLoading = false
+    /// Counts reloads, so the Log, which keeps its own list, reloads too.
+    @Published private(set) var reloadCount = 0
     @Published var errorMessage: String?
     @Published var acceptMessage: String?
     /// Says a rule made with New Rule… went in, on whichever tab it was made.
@@ -1194,6 +1216,7 @@ final class InsightsViewModel: ObservableObject {
         acceptMessage = nil
         ruleAddedMessage = nil
         exportMessage = nil
+        reloadCount += 1
         if InsightsDemoData.isEnabled {
             loadDemoData()
             return
@@ -1212,6 +1235,8 @@ final class InsightsViewModel: ObservableObject {
             // the list is empty; a late page of the old one must not fill it.
             destinationsGate.restart()
             loadApps(offset: 0)
+        case .log:
+            break
         case .unresolved:
             unresolved = []
             // The Apps tab's sheet shares this list; don't show its apps under

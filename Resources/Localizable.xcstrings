@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Add a rule that lets every app reach %@ anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить правило, которое всё равно разрешит всем приложениям доступ к %@."
+          }
+        }
+      }
+    },
     "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
@@ -11,12 +21,42 @@
         }
       }
     },
+    "Any blocklist" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Любой список блокировки"
+          }
+        }
+      }
+    },
     "Blocked %@ from reaching %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Blocked by" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кем заблокировано"
+          }
+        }
+      }
+    },
+    "Blocked by %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировано: %@"
           }
         }
       }
@@ -76,6 +116,16 @@
         }
       }
     },
+    "Denied in an alert" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрещено в уведомлении"
+          }
+        }
+      }
+    },
     "Downloaded %@ but could not save it." : {
       "comment" : "The value is one blocklist name.",
       "localizations" : {
@@ -98,12 +148,32 @@
         }
       }
     },
+    "Everything" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё"
+          }
+        }
+      }
+    },
     "FreeFirewall can't tell which builds these are" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall не может определить, какие это сборки"
+          }
+        }
+      }
+    },
+    "%@ and %lld more" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ и ещё %2$lld"
           }
         }
       }
@@ -655,6 +725,58 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld feeds could not be downloaded again and still block the entries from their last download."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld requests" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld request"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld requests"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запрос"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов"
                 }
               }
             }
@@ -6699,6 +6821,16 @@
         }
       }
     },
+    "Group by Name" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группировать по имени"
+          }
+        }
+      }
+    },
     "HTTP is permitted only for an explicitly injected localhost test fixture." : {
       "localizations" : {
         "ru" : {
@@ -7286,6 +7418,16 @@
         }
       }
     },
+    "last seen %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "последний раз %@"
+          }
+        }
+      }
+    },
     "Last used" : {
       "localizations" : {
         "ru" : {
@@ -7306,12 +7448,152 @@
         }
       }
     },
+    "Leads to %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ведёт к %@"
+          }
+        }
+      }
+    },
+    "Listed as %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В списке как %@"
+          }
+        }
+      }
+    },
+    "Load more" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузить ещё"
+          }
+        }
+      }
+    },
+    "Log" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал"
+          }
+        }
+      }
+    },
+    "Make a rule for the selected name, already filled in." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать правило для выбранного имени с уже заполненными полями."
+          }
+        }
+      }
+    },
+    "Name lookup" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос имени"
+          }
+        }
+      }
+    },
+    "No answer" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет ответа"
+          }
+        }
+      }
+    },
+    "Nothing in the log matches." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В журнале нет совпадений."
+          }
+        }
+      }
+    },
+    "One row per name, the most blocked first" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одна строка на имя, сначала чаще всего блокируемые"
+          }
+        }
+      }
+    },
+    "Points to %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Указывает на %@"
+          }
+        }
+      }
+    },
     "Safari, Mail and other apps load web pages through this shared macOS process, so FreeFirewall cannot tell which app this is for. A rule for it applies to web pages in all of them." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS, поэтому FreeFirewall не может определить, для какого приложения это соединение. Правило для него действует для веб-страниц во всех этих приложениях."
+          }
+        }
+      }
+    },
+    "Search names and apps" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск имён и приложений"
+          }
+        }
+      }
+    },
+    "Select a line first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите строку."
+          }
+        }
+      }
+    },
+    "Select a line to see why it was blocked, or to allow or block it. The log goes back 14 days." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите строку, чтобы узнать, почему она заблокирована, либо разрешить или заблокировать её. Журнал хранится 14 дней."
+          }
+        }
+      }
+    },
+    "Show only what one blocklist blocked" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать только заблокированное одним списком"
           }
         }
       }
@@ -8438,6 +8720,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Эти файлы всё ещё на вашем Mac. Покажите их в Finder и переместите в Корзину сами:"
+          }
+        }
+      }
+    },
+    "This is as far as one screen goes. Search or filter to find older ones." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше на одном экране не показать. Более старые записи можно найти поиском или фильтром."
           }
         }
       }
@@ -16571,6 +16863,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Убрать это имя из списка."
+          }
+        }
+      }
+    },
+    "Your rule" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше правило"
+          }
+        }
+      }
+    },
+    "Your rule %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше правило %@"
           }
         }
       }

@@ -1417,6 +1417,28 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
+    /// The enabled lists that have any of `entries`, by name, for saying which
+    /// list blocked a lookup (#888). Found through the index on the name, so
+    /// the size of the lists doesn't matter.
+    public func blocklistNames(carrying entries: [String]) -> [String] {
+        guard !entries.isEmpty else { return [] }
+        return queue.sync {
+            var ids = Set<UUID>()
+            var stmt: OpaquePointer?
+            defer { if stmt != nil { sqlite3_finalize(stmt) } }
+            let marks = Array(repeating: "?", count: entries.count).joined(separator: ",")
+            guard sqlite3_prepare_v2(db, "SELECT DISTINCT blocklist_id FROM blocklist_entries WHERE domain IN (\(marks));",
+                                     -1, &stmt, nil) == SQLITE_OK else { return [] }
+            for (index, entry) in entries.enumerated() {
+                sqlite3_bind_text(stmt, Int32(index + 1), entry, -1, SQLITE_TRANSIENT)
+            }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let text = sqlite3_column_text(stmt, 0), let id = UUID(uuidString: String(cString: text)) { ids.insert(id) }
+            }
+            return allBlocklistsLocked(selectedIDs: nil).filter { $0.enabled && ids.contains($0.id) }.map(\.name)
+        }
+    }
+
     /// One bounded page of a list, optionally filtered. The caller's limit is
     /// clamped here as well as at the transport, because this is the layer that
     /// knows the query runs against hundreds of thousands of rows.
