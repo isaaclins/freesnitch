@@ -622,6 +622,7 @@ public enum PendingAlertRuleFactory {
                             answer: PendingAlertAnswer,
                             profile: String,
                             suffixes: PublicSuffixList? = nil,
+                            stored: [Rule] = [],
                             now: Date = Date()) throws -> Rule? {
         guard answer.remember.storesRule else { return nil }
         let scope = answer.scope ?? defaultScope(for: descriptor)
@@ -636,17 +637,28 @@ public enum PendingAlertRuleFactory {
                 throw PendingAlertError.unsupportedScope(
                     "this alert carries no application identity, so a process-scoped rule would match nothing")
             }
-            return Rule(processBundleId: descriptor.processBundleId,
-                        processTeamId: descriptor.processTeamId,
-                        processPath: descriptor.processPath.isEmpty ? nil : descriptor.processPath,
-                        processName: descriptor.processName.isEmpty ? nil : descriptor.processName,
-                        direction: descriptor.direction,
-                        action: action,
-                        scope: .process,
-                        profile: profile,
-                        notes: notes,
-                        temporary: temporary,
-                        expiresAt: expiresAt)
+            let rule = Rule(processBundleId: descriptor.processBundleId,
+                            processTeamId: descriptor.processTeamId,
+                            processPath: descriptor.processPath.isEmpty ? nil : descriptor.processPath,
+                            processName: descriptor.processName.isEmpty ? nil : descriptor.processName,
+                            direction: descriptor.direction,
+                            action: action,
+                            scope: .process,
+                            profile: profile,
+                            notes: notes,
+                            temporary: temporary,
+                            expiresAt: expiresAt)
+            // The same placement as the alert window's answer (#880).
+            let asked = Connection(pid: 0,
+                                   processName: descriptor.processName,
+                                   processPath: descriptor.processPath,
+                                   processBundleId: descriptor.processBundleId,
+                                   processTeamId: descriptor.processTeamId,
+                                   remoteHost: descriptor.remoteHost,
+                                   remoteIP: descriptor.remoteIP,
+                                   remotePort: descriptor.remotePort,
+                                   direction: descriptor.direction)
+            return asked.placingBelowOtherRules(rule, stored: stored)
         case .domain:
             guard descriptor.hasHostname else {
                 throw PendingAlertError.unsupportedScope(
