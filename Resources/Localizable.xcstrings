@@ -7418,12 +7418,12 @@
         }
       }
     },
-    "last seen %@" : {
+    "Last seen %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "последний раз %@"
+            "value" : "Последний раз %@"
           }
         }
       }

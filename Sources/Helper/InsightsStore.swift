@@ -2124,12 +2124,24 @@ extension InsightsStore {
     private func logGroupsLocked(_ query: InsightsQuery,
                                  _ filter: InsightsLogFilter) throws -> (rows: [InsightsLogEntry], hasMore: Bool) {
         var rows: [InsightsLogEntry] = []
-        // With one MAX() in the query, remote_ip is the latest row's (#167).
+        // Counted per destination first, so each address is named only once,
+        // then per name: an app that connects without one belongs to the row
+        // of the name its address was looked up under. With one MAX() per
+        // query, remote_ip is the latest row's (#167).
         let sql = """
-            SELECT dest, MAX(observed_at), COUNT(*), \(Self.rawDecisionSQL), remote_ip
-            FROM (\(Self.logSQL(filter, branchOrder: "")))
-            GROUP BY dest
-            ORDER BY SUM(decision = 'blocked') DESC, COUNT(*) DESC, dest ASC
+            SELECT name, MAX(latest), SUM(requests) AS requests, SUM(allowed), SUM(blocked) AS blocked, SUM(unfiltered), remote_ip
+            FROM (SELECT COALESCE(CASE WHEN freesnitch_is_address(dest) THEN
+                                      (SELECT domain FROM dns_mappings WHERE ip = dest ORDER BY observed_at DESC LIMIT 1) END,
+                                  dest) AS name,
+                         latest, requests, allowed, blocked, unfiltered, remote_ip
+                  FROM (SELECT lower(dest) AS dest, MAX(observed_at) AS latest, COUNT(*) AS requests,
+                               COALESCE(SUM(decision = 'allowed'),0) AS allowed,
+                               COALESCE(SUM(decision = 'blocked'),0) AS blocked,
+                               COALESCE(SUM(decision = 'unfiltered'),0) AS unfiltered, remote_ip
+                        FROM (\(Self.logSQL(filter, branchOrder: "")))
+                        GROUP BY lower(dest)))
+            GROUP BY name
+            ORDER BY 5 DESC, 3 DESC, name ASC
             LIMIT ?8 OFFSET ?9;
             """
         try queryLocked(sql, bind: { try self.bindLog($0, query: query, filter: filter) }) { statement in
@@ -2140,7 +2152,7 @@ extension InsightsStore {
             let why = decisions.blocked > 0 ? try self.latestBlockLocked(of: key, query: query, filter: filter) : nil
             rows.append(InsightsLogEntry(
                 id: "group-\(key)", kind: .group, time: time,
-                destination: try self.resolvedDomainLocked(key: key, remoteIP: ip) ?? key,
+                destination: key,
                 remoteIP: ip?.isEmpty == false ? ip : nil,
                 count: Int(self.columnInt64(statement, index: 2)),
                 decisions: decisions,

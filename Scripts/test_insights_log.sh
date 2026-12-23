@@ -25,6 +25,31 @@ cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
 import Network
 
+/// True when a plain bind, without address reuse, gets `port` on 127.0.0.1.
+/// It fails for a port that is in use or still in TIME_WAIT.
+func canBind(_ port: UInt16, _ type: Int32) -> Bool {
+    let fd = socket(AF_INET, type, 0)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
+    return withUnsafePointer(to: &a) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
+    }
+}
+
+/// A port for the proxy, which can't bind port 0 because its four listeners
+/// share one number. Each candidate is checked for udp and tcp on 127.0.0.1.
+/// The range stays below 49152, where the ports start that macOS hands out
+/// for outgoing connections, so none of those can take it after the check.
+/// ::1 is left out: no lookup here uses it, and a Mac may not have it.
+func freePort() -> UInt16 {
+    for port in (UInt16(40000)...49151).shuffled().prefix(50)
+    where canBind(port, SOCK_DGRAM) && canBind(port, SOCK_STREAM) { return port }
+    print("insights log: FAIL: none of 50 ports in 40000-49151 was free on 127.0.0.1")
+    exit(1)
+}
+
 @main
 struct Verify {
     static var failures = 0
@@ -76,8 +101,8 @@ struct Verify {
         proxy.onLookup = { lookup in lock.lock(); seen.append(lookup); lock.unlock(); got.signal() }
         proxy.onAsk = { _, answer in answer(false) }
         proxy.onListenerState = { transport, address, _ in if transport == "udp", address == "127.0.0.1" { up.signal() } }
-        let port = UInt16.random(in: 40000...60000)
-        try! proxy.start(port: port)
+        let port = freePort()
+        do { try proxy.start(port: port) } catch { check(false, "the proxy starts: \(error)"); return }
         guard up.wait(timeout: .now() + 10) == .success, proxy.running else { check(false, "the proxy listens"); return }
         func ask(_ name: String) -> DNSLookup? {
             var q = Data([0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0])
@@ -188,6 +213,7 @@ struct Verify {
               "grouped: the most blocked name first, both kinds counted")
         check(groups.first?.blocklists == ["Li", "List 100%"], "grouped: the latest block names its lists")
         check(groups.dropFirst().first?.destination == "imap.example" && groups[1].status == .allowed, "grouped: then the busiest")
+        check(try log(.init(groupedByName: true)).log.filter { $0.destination == "named.example" }.count == 1, "grouped: a named address has one row")
         check(try log(.init(blocklist: "Li_t", groupedByName: true)).log.first?.blocklists == ["Li_t"], "grouped by one list: that list's block")
 
         // Paging reads one line of history while more arrives.
@@ -219,6 +245,21 @@ struct Verify {
         check(try log().log.isEmpty, "Delete History empties the log")
         try store.recordLookups([lookup(5, "before.example")])
         check(try log().log.isEmpty, "a lookup from before the delete does not come back")
+
+        // Apps that connect without a name, over two addresses, and its lookup.
+        try store.recordDNSMappings(["192.0.2.71", "2001:db8::71"].map { DNSMapping(domain: "cdn.example", ip: $0, observedAt: Date()) })
+        try store.record(["192.0.2.71", "2001:db8::71"].enumerated().map { index, ip in
+            FlowObservation(connection: Connection(pid: 1, processName: "TV", processPath: "/TV.app", remoteHost: index == 0 ? "" : ip,
+                                                   remoteIP: ip, remotePort: 443, direction: .outgoing, protocolName: "tcp"),
+                            observedAt: Date(), decision: .blocked)
+        } + [FlowObservation(connection: Connection(pid: 1, processName: "TV", processPath: "/TV.app", remoteHost: "CDN.example",
+                                                    remoteIP: "192.0.2.72", remotePort: 443, direction: .outgoing, protocolName: "tcp"),
+                             observedAt: Date(), decision: .allowed)])
+        try store.recordLookups([DNSLookup(domain: "cdn.example", blocked: true, cause: .blocklist, blocklists: ["Li"])])
+        let one = try store.report(for: InsightsQuery(kind: .log, since: now.addingTimeInterval(-day), until: Date().addingTimeInterval(1),
+                                                      log: .init(groupedByName: true))).log
+        check(one.map(\.destination) == ["cdn.example"] && one.first?.count == 4 && one.first?.decisions.blocked == 3
+              && one.first?.blocklists == ["Li"], "grouped: nameless connections count under their name: \(one.map(\.destination))")
 
         // Speed on a full log. A page must stay far under the app's 10 second limit.
         let big = try InsightsStore(path: dir + "/Big/insights.sqlite", expectedUID: getuid())

@@ -53,7 +53,13 @@ struct InsightsLogView: View {
             }
             .labelsHidden().fixedSize()
             .disabled(model.filter.blocklist != nil)
-            Picker("Blocked by", selection: $model.filter.blocklist) {
+            Picker("Blocked by", selection: Binding(get: { model.filter.blocklist }, set: { list in
+                // A list only ever blocks, so the other choice follows it.
+                var filter = model.filter
+                filter.blocklist = list
+                filter.decision = list == nil ? nil : .blocked
+                model.filter = filter
+            })) {
                 Text("Any blocklist").tag(String?.none)
                 Divider()
                 ForEach(listNames, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
@@ -193,7 +199,7 @@ struct InsightsLogView: View {
         var parts: [String] = []
         if entry.kind != .group { parts.append(entry.appName ?? String(localized: "Name lookup")) }
         let time = entry.time.formatted(date: .abbreviated, time: .standard)
-        parts.append(entry.kind == .group ? String(localized: "last seen \(time)") : time)
+        parts.append(entry.kind == .group ? String(localized: "Last seen \(time)") : time)
         if let ip = entry.remoteIP, ip != entry.destination { parts.append(ip) }
         switch entry.cause {
         case .blocklist:
