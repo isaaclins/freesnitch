@@ -95,16 +95,20 @@ struct InsightsLogView: View {
                     ? String(localized: "Nothing recorded in this range yet.")
                     : String(localized: "Nothing in the log matches."))
         } else {
-            List(selection: $selection) {
-                ForEach(model.rows) { row($0).tag($0.id) }
-            }
-            .listStyle(.inset)
-            .onCopyCommand {
-                guard let entry = selected else { return [] }
-                return [NSItemProvider(object: entry.destination as NSString)]
-            }
-            .contextMenu(forSelectionType: InsightsLogEntry.ID.self) { ids in
-                if let entry = model.rows.first(where: { ids.contains($0.id) }) { contextMenu(entry) }
+            GeometryReader { area in
+                // Room for the longest app title once the names don't need it.
+                let appWidth: CGFloat = area.size.width >= 850 ? 240 : 130
+                List(selection: $selection) {
+                    ForEach(model.rows) { row($0, appWidth: appWidth).tag($0.id) }
+                }
+                .listStyle(.inset)
+                .onCopyCommand {
+                    guard let entry = selected else { return [] }
+                    return [NSItemProvider(object: entry.destination as NSString)]
+                }
+                .contextMenu(forSelectionType: InsightsLogEntry.ID.self) { ids in
+                    if let entry = model.rows.first(where: { ids.contains($0.id) }) { contextMenu(entry) }
+                }
             }
         }
     }
@@ -116,7 +120,7 @@ struct InsightsLogView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func row(_ entry: InsightsLogEntry) -> some View {
+    private func row(_ entry: InsightsLogEntry, appWidth: CGFloat) -> some View {
         HStack(spacing: 8) {
             if entry.kind != .group {
                 Text(Self.shortTime(entry.time))
@@ -131,7 +135,7 @@ struct InsightsLogView: View {
                 Text(Self.appTitle(entry) ?? String(localized: "Name lookup"))
                     .help(Self.isWebContent(entry) ? WebContentProcess.explanation : Self.appTitle(entry) ?? "")
                     .font(.callout).foregroundStyle(entry.appName == nil ? .secondary : .primary)
-                    .lineLimit(1).frame(width: 130, alignment: .leading)
+                    .lineLimit(1).frame(width: appWidth, alignment: .leading)
             }
             Text(Self.reason(entry) ?? "")
                 .font(.caption).foregroundStyle(entry.decisions.blocked > 0 ? .red : .secondary)
@@ -321,7 +325,7 @@ struct InsightsLogView: View {
     /// The rule is there already, so the button has done its work.
     static func hasSameRule(_ rule: Rule, in rules: [Rule]) -> Bool {
         rules.contains {
-            $0.enabled && $0.action == rule.action && $0.remoteHost == rule.remoteHost
+            $0.enabled && $0.direction != .incoming && $0.action == rule.action && $0.remoteHost == rule.remoteHost
                 && $0.processName == rule.processName && $0.processPath == rule.processPath
                 && $0.processBundleId == rule.processBundleId && $0.remotePort == nil
                 && ($0.expiresAt.map { $0 > Date() } ?? true)
@@ -392,6 +396,10 @@ final class InsightsLogModel: ObservableObject {
             self.isLoading = false
             guard let report else {
                 self.errorMessage = error ?? String(localized: "The helper didn't answer.")
+                // The message takes the list's place, so no hidden line stays
+                // selected under it.
+                self.rows = []
+                self.hasMore = false
                 return
             }
             self.errorMessage = nil
