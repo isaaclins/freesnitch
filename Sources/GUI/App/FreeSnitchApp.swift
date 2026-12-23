@@ -402,6 +402,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         state.showDemoEnforcement()
         if DemoMode.showsPFLeftover { state.showDemoPFLeftover() }
         if DemoMode.showsHelperUpdateRestart { state.showDemoHelperUpdateRestart() }
+        if DemoMode.showsSlowHelper {
+            state.showDemoSlowHelper()
+            systemExtension.status = .active
+        }
         state.currentIn = 332_000
         state.currentOut = 2_180_000
         state.deniedCount = 3

@@ -902,6 +902,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         ipcReconnect.reset()
         ipcUnavailableLogged = false
         abandonedTurnOnShown = false
+        state?.extensionRulesLost()
         if status != .unsupported { status = .idle }
     }
 
@@ -935,6 +936,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                 // A new extension may answer "ready" here from its saved boot
                 // rules. That is not proof the live rules get through, so it
                 // does not return the reconnect budget.
+                state.extensionRegistered(remoteStatus)
                 self.recordSnapshotStatus(remoteStatus, delivered: false)
                 // The extension starts with no in-memory snapshot, so hand the
                 // current one over as soon as the link is up, not only after a
@@ -952,6 +954,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// While the filter is on, try again a bounded number of times, spaced
     /// out; a new extension process may not be listening yet (#212).
     private func extensionLinkLost() {
+        state?.extensionRulesLost()
         guard !demo, hasEmbeddedExtension, filterConfigurationActive else { return }
         switch ipcReconnect.linkLost() {
         case .alreadyScheduled, .gaveUp:
@@ -1050,6 +1053,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 // the extension takes it, the helper's
                                 // snapshot is delivered through the ordinary
                                 // authoritative path.
+                                self.state?.extensionRulesLost()
                                 self.ipcReconnect.reset()
                                 self.registerIPC()
                             }
@@ -1114,7 +1118,10 @@ final class SystemExtensionManager: NSObject, ObservableObject {
             return
         }
         guard filterConfigurationActive else { return }
-        if snapshotStatus.isReady {
+        // Without new rules the extension keeps enforcing the ones it holds.
+        // The banner then says the last change is not applied yet, not that
+        // nothing is filtered (#863).
+        if snapshotStatus.isReady || state?.extensionRules.holdsRules == true {
             status = .active
             return
         }
@@ -1159,6 +1166,31 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     private func failAbandonedTurnOn(_ message: String, logged: PSLogMessage) {
         failTurnOn(message, logged: logged)
         abandonedTurnOnShown = true
+        connectIfFilterIsOn()
+    }
+
+    /// The helper gave no rules for a turn-on, but the filter may already be on
+    /// from before (FreeFirewall was reopened, or it was turned on in System
+    /// Settings), with an extension that holds rules. Connect to it and let its
+    /// answer decide what is shown; without rules it stays failed (#863). This
+    /// changes nothing in the filter's configuration.
+    private func connectIfFilterIsOn() {
+        filterPreferences.run { [weak self] done in
+            NEFilterManager.shared().loadFromPreferences { error in
+                DispatchQueue.main.async {
+                    guard let self else { done(); return }
+                    let mgr = NEFilterManager.shared()
+                    let filterIsOn = error == nil && mgr.providerConfiguration != nil && mgr.isEnabled
+                    done()
+                    // A newer turn-on, turn-off or activation reports the state itself.
+                    guard filterIsOn, self.abandonedTurnOnShown, !self.persistenceCycle.enableRequested,
+                          case .failed = self.status else { return }
+                    self.filterConfigurationActive = true
+                    self.ipcReconnect.reset()
+                    self.registerIPC()
+                }
+            }
+        }
     }
 
     /// Turning the filter on failed while the extension was running. Turning
