@@ -12153,6 +12153,16 @@
         }
       }
     },
+    "The helper is slow to answer. FreeFirewall tries again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Помощник отвечает медленно. FreeFirewall повторит попытку автоматически."
+          }
+        }
+      }
+    },
     "The helper is still registered. Do not unregister it; run: %@" : {
       "localizations" : {
         "ru" : {

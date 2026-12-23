@@ -345,7 +345,12 @@ private struct BannerInfo {
             icon = "clock.arrow.circlepath"
             tint = Color.orange
             title = String(localized: "The last change is not applied yet")
-            detail = [String(localized: "FreeFirewall keeps filtering with the previous rules."), snapshotStatus.message]
+            // Only a helper that could not be read is `.unavailable` here; its
+            // technical reason is in the log, and every status ping retries.
+            let reason = snapshotStatus.state == .unavailable
+                ? String(localized: "The helper is slow to answer. FreeFirewall tries again by itself.")
+                : snapshotStatus.message
+            detail = [String(localized: "FreeFirewall keeps filtering with the previous rules."), reason]
                 .compactMap { $0?.isEmpty == false ? $0 : nil }
                 .joined(separator: " ")
             action = BannerAction(title: String(localized: "Send Rules Again")) { state, _ in state.syncSharedRules() }
