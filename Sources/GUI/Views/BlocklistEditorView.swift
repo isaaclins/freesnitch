@@ -87,7 +87,7 @@ struct BlocklistEditorView: View {
                     // Below the source, because the source can fill it in.
                     Section {
                         TextField("Name", text: $name,
-                                  prompt: sourceKind == .url ? Text("From the list's title") : nil)
+                                  prompt: sourceKind == .url && errorMessage == nil ? Text("From the list's title") : nil)
                             .focused($focusedField, equals: .name)
                     }
                 } else {
@@ -165,6 +165,8 @@ struct BlocklistEditorView: View {
             // The user is typing a name after all: they finish it and press
             // Add themselves, so a lookup must not add the list halfway.
             if isReadingTitle, !newName.isEmpty { stopReadingTitle() }
+            // A message asking for a name is answered by typing one.
+            if isCreating { errorMessage = nil }
         }
         .confirmationDialog("Reset \(blocklist?.name ?? String(localized: "this list"))?",
                             isPresented: $showingResetConfirmation,
@@ -222,6 +224,7 @@ struct BlocklistEditorView: View {
     /// Add, so no half-typed host is ever contacted.
     private func urlChanged(from old: String, to new: String) {
         guard isCreating else { return }
+        errorMessage = nil
         forgetFilledName()
         if new.count > old.count + 1 { readTitle() }
     }
