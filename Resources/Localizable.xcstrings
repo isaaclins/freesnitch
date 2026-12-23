@@ -16574,6 +16574,36 @@
           }
         }
       }
+    },
+    "Reading the list's title…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение заголовка списка…"
+          }
+        }
+      }
+    },
+    "This list doesn't say what it's called. Type a name for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом списке не указано его название. Введите имя."
+          }
+        }
+      }
+    },
+    "From the list's title" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Из заголовка списка"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

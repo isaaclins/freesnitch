@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# The name FreeFirewall fills in for a new blocklist is the list's own
+# "Title:" line, and nothing else (#856).
+#
+# Compiles the shipping parser and reads headers copied from real lists, plus
+# a small loopback server for the download: only the start of a list is read,
+# and an error page never names one.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-blocklist-title.XXXXXX")"
+server=""
+trap '[ -n "$server" ] && kill "$server" 2>/dev/null; rm -rf "$TMP"' EXIT
+
+cat > "$TMP/server.py" <<'PY'
+import http.server, sys
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/missing":
+            self.send_response(404); self.end_headers()
+            self.wfile.write(b"# Title: Error page\n"); return
+        self.send_response(200); self.end_headers()
+        if self.path == "/titled":
+            self.wfile.write(b"! Title: Served\n||a.example^\n"); return
+        # An endless list: the client has to hang up by itself.
+        self.wfile.write(b"# Title: Endless\n")
+        try:
+            while True: self.wfile.write(b"# filler\n" * 1000)
+        except OSError:
+            open(sys.argv[2], "w").close()
+    def log_message(self, *args): pass
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(sys.argv[1] + ".tmp", "w") as f: f.write(str(server.server_port))
+import os; os.rename(sys.argv[1] + ".tmp", sys.argv[1])
+server.serve_forever()
+PY
+
+cat > "$TMP/check.swift" <<'SWIFT'
+import Foundation
+
+@main
+struct Check {
+    static func main() async {
+        var failures = 0
+        func expect(_ got: String?, _ want: String?, _ what: String) {
+            if got != want {
+                failures += 1
+                print("FAIL \(what): got \(got ?? "nil"), want \(want ?? "nil")")
+            }
+        }
+        func title(_ text: String, _ want: String?, _ what: String) {
+            expect(BlocklistTitle.parse(text), want, what)
+        }
+
+        title("# Title: StevenBlack/hosts\n#\n# This hosts file is a merged collection\n", "StevenBlack/hosts", "hosts list")
+        title("[Adblock Plus]\n! Version: 202612230708\n! Title: oisd big\n||a.example^\n", "oisd big", "Adblock list")
+        title("!\r\n! Title: AdGuard DNS filter\r\n! Description: x\r\n", "AdGuard DNS filter", "Windows line endings")
+        title("\u{FEFF}# -----\n#   P A C K  D E T A I L S\n# Title: GoodbyeAds\n", "GoodbyeAds", "byte order mark and a banner")
+        title("\n### TITLE:   Two   spaces  \n", "Two spaces", "case and spacing")
+        title("# Blocklist for use with hosts files to block ads\n127.0.0.1 a.example\n", nil, "a sentence is not a title")
+        title("# Subtitle: no\n# The title: no\n", nil, "the label starts the comment")
+        title("0.0.0.0 a.example\n# Title: Too late\n", nil, "a comment among the entries")
+        title("# Title:\n# Title: Second\n", "Second", "an empty title is skipped")
+        title("<!DOCTYPE html><title>Page</title>", nil, "a web page")
+        title("", nil, "an empty list")
+        title("# Title: safe\u{202E}txt\u{0007}\n", "safetxt", "hidden characters are dropped")
+        title("# Title: " + String(repeating: "a", count: 500) + "\n",
+              String(repeating: "a", count: BlocklistTitle.maximumLength), "a long title is cut")
+        let heavy = BlocklistTitle.parse("# Title: " + String(repeating: "👨‍👩‍👧‍👦", count: 60) + "\n") ?? ""
+        if heavy.isEmpty || heavy.utf8.count > 256 { failures += 1; print("FAIL a title fits the 256 stored bytes") }
+
+        let base = CommandLine.arguments[1]
+        func fetch(_ path: String) async -> String? { await BlocklistTitle.fetch(from: URL(string: base + path)!) }
+        expect(await fetch("/titled"), "Served", "download")
+        expect(await fetch("/missing"), nil, "an error page")
+        expect(await fetch("/endless"), "Endless", "an endless list")
+
+        if failures > 0 { exit(1) }
+        print("blocklist title: PASS")
+    }
+}
+SWIFT
+
+xcrun swiftc -parse-as-library -o "$TMP/run" "$ROOT"/Sources/Shared/*.swift "$TMP/check.swift"
+python3 "$TMP/server.py" "$TMP/port" "$TMP/hung-up" &
+server=$!
+for _ in $(seq 100); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+"$TMP/run" "http://127.0.0.1:$(cat "$TMP/port")"
+for _ in $(seq 50); do [ -e "$TMP/hung-up" ] && break; sleep 0.1; done
+[ -e "$TMP/hung-up" ] || { echo "FAIL the rest of an endless list kept downloading"; exit 1; }
