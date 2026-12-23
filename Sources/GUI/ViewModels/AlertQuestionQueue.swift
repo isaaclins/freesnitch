@@ -59,7 +59,7 @@ enum AlertSilentAllow: Equatable {
     case unanswered
 
     func logLine(for c: Connection) -> AlertLogLine {
-        let name = c.processName.isEmpty ? String(localized: "an app") : c.processName
+        let name = c.webContentAppName ?? (c.processName.isEmpty ? String(localized: "an app") : c.processName)
         let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
         let destination = host.isEmpty ? String(localized: "a destination") : host
         let message: String
@@ -215,7 +215,7 @@ extension Array where Element == PendingConnectionAlert {
             lines.append(AlertSilentAllow.unanswered.logLine(for: alert.connection))
         case .decidedByRememberedRule(let allow):
             let c = alert.connection
-            let name = c.processName.isEmpty ? String(localized: "an app") : c.processName
+            let name = c.webContentAppName ?? (c.processName.isEmpty ? String(localized: "an app") : c.processName)
             let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
             let destination = host.isEmpty ? String(localized: "a destination") : host
             lines.append(AlertLogLine(level: "info",

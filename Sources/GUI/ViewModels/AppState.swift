@@ -971,7 +971,7 @@ final class AppState: ObservableObject {
         guard contactClassifier.isAvailable else { return nil }
         let count = contactClassifier.knownDestinationCount(for: connection) ?? 0
         // The history is kept per process, and this one is every app's.
-        if connection.webContentApp != nil {
+        if WebContentProcess.matchesRule(processName: connection.processName, path: connection.processPath) {
             return String(localized: "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach \(count) other places in retained history.")
         }
         return String(localized: "First time this app has contacted this destination. You have allowed it to reach \(count) other places in retained history.")
@@ -1118,9 +1118,11 @@ final class AppState: ObservableObject {
         }
         // A web page counts for the app that loads it, together with what that
         // app connects to itself (#881).
+        var bundleIDs: [String: String?] = [:]
         func identity(_ c: Connection) -> (key: String, name: String, icon: () -> NSImage?) {
             if let app = c.webContentApp, let name = c.webContentAppName {
-                let bundleID = Bundle(path: app)?.bundleIdentifier
+                let bundleID = bundleIDs[app] ?? Bundle(path: app)?.bundleIdentifier
+                bundleIDs[app] = .some(bundleID)
                 return (bundleID ?? app, name, { AppIcon.resolve(bundleId: bundleID, path: app, name: name) })
             }
             let key = c.processBundleId ?? c.processPath

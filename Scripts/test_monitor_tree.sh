@@ -726,6 +726,8 @@ let safariRow = webRows.first { $0.displayName == "Safari" }!
 equal(safariRow.connectionCount, 2, "one app's web content stays in one row")
 equal(safariRow.iconPath, safariBundle, "the row takes that app's icon")
 equal(safariRow.name, "com.apple.WebKit.Networking", "the row still knows the process it is for")
+equal(safariRow.copyName, "Safari", "copying the row's name gives the app it is titled after")
+equal(helperApp.copyName, "Helium Helper", "any other row copies its process name")
 equal(safariRow.ruleSubject, WebContentProcess.inlineName, "a rule from the row is described as covering every app's pages")
 equal(safariRow.ruleSubject(for: safariRow.destinations[0]), "\(WebContentProcess.inlineName) to example.com",
       "a rule on one of its destinations is described the same way")

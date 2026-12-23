@@ -122,7 +122,7 @@ struct MonitorTreeList: View {
                              onDecide: { decide($0, app: app) },
                              onClear: { clear(app: app) })
                 Divider()
-                CopyMenuItem(title: "Copy App Name", value: app.name)
+                CopyMenuItem(title: "Copy App Name", value: app.copyName)
                 CopyMenuItem(title: "Copy Path", value: app.path)
                 if RowActions.canReveal(path: app.path) {
                     Button("Reveal in Finder") { RowActions.revealInFinder(path: app.path) }
@@ -221,7 +221,7 @@ struct MonitorTreeList: View {
     private func copySelectedRow(in visible: MonitorTreeFilter.Result) -> [NSItemProvider] {
         guard let id = selectedAppID else { return [] }
         if let app = visible.apps.first(where: { $0.id == id }) {
-            return [NSItemProvider(object: app.name as NSString)]
+            return [NSItemProvider(object: app.copyName as NSString)]
         }
         for app in visible.apps {
             if let destination = app.destinations.first(where: { $0.id == id }) {
@@ -311,7 +311,8 @@ struct MonitorAppRow: View {
         guard app.displayName != nil else { return summary }
         if app.isWebContent && app.iconPath != nil {
             // Titled after one app, but its rule covers every app's pages.
-            return String(localized: "Shared web content") + " · " + summary
+            // Last, so a narrow list cuts this off and not the numbers.
+            return summary + " · " + String(localized: "Shared web content")
         }
         return "\(app.name) · \(summary)"
     }

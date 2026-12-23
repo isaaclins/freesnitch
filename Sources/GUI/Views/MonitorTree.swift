@@ -126,6 +126,10 @@ extension MonitorAppNode {
     /// content that is every app's pages, also on a row titled after one app.
     var ruleSubject: String { isWebContent ? WebContentProcess.inlineName : name }
 
+    /// What copying the row's name gives: the app a web content row is titled
+    /// after, else the process.
+    var copyName: String { isWebContent && iconPath != nil ? displayName ?? name : name }
+
     /// What a rule on one of this row's destinations covers. Under a web
     /// content row the parent's title may be one app, so it says every app.
     func ruleSubject(for destination: MonitorDestinationNode) -> String {

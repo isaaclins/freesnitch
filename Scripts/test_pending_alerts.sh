@@ -916,6 +916,15 @@ struct AlertQueueHarness {
                   "a line for a nameless connection still names the app and destination with a fallback")
         }
 
+        // Web content is logged under the app the alert was titled after (#881).
+        do {
+            var page = connection("com.apple.WebKit.Networking")
+            page.webContentApp = "/Applications/Safari.app/"
+            check(AlertSilentAllow.unanswered.logLine(for: page).message
+                  == "Allowed Safari to reach example.com, because nobody answered the question in time.",
+                  "a line for web content names the app, as its alert did")
+        }
+
         if failures > 0 {
             print("alert queue harness: \(failures) failure(s)")
             exit(1)
