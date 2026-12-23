@@ -1376,6 +1376,18 @@ final class HelperClient: NSObject, ObservableObject {
     /// as an enforcement change, since pointing the Mac at the proxy first
     /// waits for the proxy to answer a test lookup.
     func setSystemDNSEnabled(_ enabled: Bool, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        setSwitch(enabled, call: { $0.setSystemDNSEnabled }, completion: completion)
+    }
+
+    /// Flips DNS rebind protection (#852). Answers exactly once.
+    func setRebindProtectionEnabled(_ enabled: Bool, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        setSwitch(enabled, call: { $0.setRebindProtectionEnabled }, completion: completion)
+    }
+
+    private typealias SwitchCall = (Bool, @escaping (Bool, String?) -> Void) -> Void
+
+    private func setSwitch(_ enabled: Bool, call: (HelperProtocol) -> SwitchCall?,
+                           completion: @MainActor @escaping (Bool, String?) -> Void) {
         let lock = NSLock()
         var finished = false
         let finish: (Bool, String?) -> Void = { ok, message in
@@ -1390,7 +1402,7 @@ final class HelperClient: NSObject, ObservableObject {
         }
         guard let proxy = connection?.remoteObjectProxyWithErrorHandler({ error in
             finish(false, String(localized: "The change never reached the helper: \(error.localizedDescription)"))
-        }) as? HelperProtocol, let set = proxy.setSystemDNSEnabled else {
+        }) as? HelperProtocol, let set = call(proxy) else {
             finish(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }

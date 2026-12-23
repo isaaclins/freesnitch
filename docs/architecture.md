@@ -63,6 +63,8 @@ app → libsystem_resolver → 127.0.0.1:53 (FreeFirewall DNS proxy)
                               └─ default              ──→ DoH forward (Cloudflare/Quad9/Google)
 ```
 
+An answer is checked before it goes back to the app. If it leads through a CNAME or HTTPS target that a blocklist or a deny rule names, the reply is NXDOMAIN. With DNS rebind protection on (**Settings > DNS**, off by default), a public name whose answer holds a private, link-local, loopback or unspecified address, in an A or AAAA record or in the address hints of an HTTPS record, gets a reply without records. Local names (one label, or ending in `.local`, `.lan`, `.home.arpa`, `.internal`, `.localdomain`, `.localhost`, `.home`, `.corp`, `.intranet` or `.private`), names covered by an allow rule that names a host and no app, and the DoH server's own name are left alone. Regular expressions in a blocklist, which some rebind lists use, are skipped: they would run on every lookup in the privileged helper.
+
 Both UDP and TCP DNS are handled. DoH is `application/dns-message` POST to a single configurable upstream. Blocklists are enforced only in this helper DNS proxy, and only when Enforcement is enabled. They filter DNS names sent to `127.0.0.1:53`; they do not stop hardcoded IP connections or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH. Blocklist entries are not sent to the Network Extension or written to the pfctl anchor.
 
 ## pfctl path

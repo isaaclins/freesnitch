@@ -434,6 +434,24 @@ struct SettingsView: View {
         }
     }
 
+    /// DNS rebind protection (#852). Shown only with a helper that has it.
+    private func rebindSection(_ enabled: Bool) -> some View {
+        Section("DNS rebind protection") {
+            Toggle("Refuse public names that point to private addresses", isOn: Binding(
+                get: { enabled },
+                set: { state.setRebindProtection($0) }))
+                .disabled(!state.helperConnected || state.rebindProtectionChangePending)
+            Text("Stops a web page from reaching devices on your network, such as your router, through its own name. Local names, such as those ending in .local, .lan, .home.arpa or .internal, keep working. Some services need private addresses under a public name, for example Plex or a work network. If one stops working, add an allow rule for its name.")
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let failure = state.rebindProtectionFailure {
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private func systemDNSCaption(_ systemDNS: SystemDNSStatus) -> String {
         var text = String(localized: "While enforcement is on, FreeFirewall sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When the DNS over HTTPS server cannot be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority.")
         if systemDNS.enabled, systemDNS.pointed, !systemDNS.skipped.isEmpty {
@@ -595,6 +613,9 @@ struct SettingsView: View {
             }
             if let systemDNS = state.systemDNS {
                 systemDNSSection(systemDNS)
+            }
+            if let rebindProtection = state.rebindProtection {
+                rebindSection(rebindProtection)
             }
         }
         .formStyle(.grouped)
