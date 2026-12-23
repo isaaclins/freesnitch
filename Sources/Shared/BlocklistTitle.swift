@@ -38,9 +38,11 @@ public enum BlocklistTitle {
         case unreadable
     }
 
-    /// Reads the start of the list at `url`.
-    public static func fetch(from url: URL, session: URLSession = .shared) async -> Lookup {
-        var request = URLRequest(url: url, timeoutInterval: 10)
+    /// Reads the start of the list at `url`. `timeout` also bounds a server
+    /// that keeps sending, only very slowly.
+    public static func fetch(from url: URL, session: URLSession = .shared, timeout: TimeInterval = 10) async -> Lookup {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
         guard let (bytes, response) = try? await session.bytes(for: request, delegate: SecureRedirects()) else { return .unreadable }
         // Leaving early must also stop the rest of the list from arriving.
@@ -51,6 +53,7 @@ public enum BlocklistTitle {
             for try await byte in bytes {
                 data.append(byte)
                 if data.count >= maximumHeaderBytes { break }
+                if ProcessInfo.processInfo.systemUptime > deadline { return .unreadable }
             }
         } catch {
             return .unreadable

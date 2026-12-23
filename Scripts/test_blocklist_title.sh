@@ -13,7 +13,7 @@ server=""
 trap '[ -n "$server" ] && kill "$server" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 cat > "$TMP/server.py" <<'PY'
-import http.server, sys
+import http.server, sys, time
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -27,6 +27,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"# A hosts file\n0.0.0.0 a.example\n"); return
         if self.path == "/titled":
             self.wfile.write(b"! Title: Served\n||a.example^\n"); return
+        if self.path == "/trickle":
+            # Never silent for long, so only a total time limit ends it.
+            try:
+                while True: self.wfile.write(b"# filler\n"); time.sleep(0.1)
+            except OSError: return
         # An endless list: the client has to hang up by itself.
         self.wfile.write(b"# Title: Endless\n")
         try:
@@ -105,6 +110,20 @@ struct Check {
         paste("https://a.example/list", "", false)
         paste("htps://a.example", "https://a.example", false)
         expect(await fetch("/endless"), "Endless", "an endless list")
+        // Checked while this process lives: its exit would close the
+        // connection too and hide a download that was never stopped.
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: CommandLine.arguments[2]) {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if !FileManager.default.fileExists(atPath: CommandLine.arguments[2]) {
+            failures += 1; print("FAIL the rest of an endless list kept downloading")
+        }
+
+        let started = Date()
+        let slow = await BlocklistTitle.fetch(from: URL(string: base + "/trickle")!, timeout: 1)
+        if slow != .unreadable || Date().timeIntervalSince(started) > 10 {
+            failures += 1; print("FAIL a list that trickles in is given up on")
+        }
 
         if failures > 0 { exit(1) }
         print("blocklist title: PASS")
@@ -116,6 +135,4 @@ xcrun swiftc -parse-as-library -o "$TMP/run" "$ROOT"/Sources/Shared/*.swift "$TM
 python3 "$TMP/server.py" "$TMP/port" "$TMP/hung-up" &
 server=$!
 for _ in $(seq 100); do [ -s "$TMP/port" ] && break; sleep 0.1; done
-"$TMP/run" "http://127.0.0.1:$(cat "$TMP/port")"
-for _ in $(seq 50); do [ -e "$TMP/hung-up" ] && break; sleep 0.1; done
-[ -e "$TMP/hung-up" ] || { echo "FAIL the rest of an endless list kept downloading"; exit 1; }
+"$TMP/run" "http://127.0.0.1:$(cat "$TMP/port")" "$TMP/hung-up"

@@ -249,14 +249,14 @@ struct BlocklistEditorView: View {
         filledName = ""
     }
 
-    /// Reads the list's title into an empty Name field. `completion` gets the
-    /// result unless the lookup was cancelled.
-    private func readTitle(completion: ((BlocklistTitle.Lookup) -> Void)? = nil) {
+    /// Reads the list's title into an empty Name field, or says why there is
+    /// none. `thenAdd` is Add waiting for that name.
+    private func readTitle(thenAdd: Bool = false) {
         guard isCreating, sourceKind == .url, !isSaving, cleanName.isEmpty,
               let source = try? BlocklistURLValidator.validate(url.trimmingCharacters(in: .whitespaces)) else { return }
         // Leaving the field asks for what is already here or on its way. Add
         // asks again, because the first try may have failed.
-        if completion == nil, titleLookup != nil || readSource == source { return }
+        if !thenAdd, titleLookup != nil || readSource == source { return }
         titleLookup?.cancel()
         isReadingTitle = true
         titleLookup = Task { @MainActor in
@@ -265,11 +265,20 @@ struct BlocklistEditorView: View {
             titleLookup = nil
             isReadingTitle = false
             readSource = source
-            if case .title(let title) = result, cleanName.isEmpty {
-                name = title
-                filledName = title
+            switch result {
+            case .title(let title):
+                if cleanName.isEmpty {
+                    name = title
+                    filledName = title
+                }
+                if thenAdd { create(named: cleanName) }
+            case .untitled:
+                errorMessage = String(localized: "This list doesn't say what it's called. Type a name for it.")
+                // After a paste the user may still be in the address.
+                if thenAdd { focusedField = .name }
+            case .unreadable:
+                errorMessage = String(localized: "This address couldn't be read. Check it, or type a name to add the list anyway.")
             }
-            completion?(result)
         }
     }
 
@@ -297,17 +306,7 @@ struct BlocklistEditorView: View {
                 return
             }
             guard !cleanName.isEmpty else {
-                readTitle { result in
-                    switch result {
-                    case .title:
-                        create(named: self.cleanName)
-                    case .untitled:
-                        errorMessage = String(localized: "This list doesn't say what it's called. Type a name for it.")
-                        focusedField = .name
-                    case .unreadable:
-                        errorMessage = String(localized: "This address couldn't be read. Check it, or type a name to add the list anyway.")
-                    }
-                }
+                readTitle(thenAdd: true)
                 return
             }
             stopReadingTitle()
