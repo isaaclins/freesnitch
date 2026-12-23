@@ -234,12 +234,12 @@ struct MonitorTreeList: View {
 
     private func clear(app: MonitorAppNode) {
         guard let target = MonitorRuleTarget.app(app) else { return }
-        pendingClear = PendingClear(subject: String(localized: "every connection from \(app.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""), target: target)
+        pendingClear = PendingClear(subject: String(localized: "every connection from \(app.ruleSubject)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""), target: target)
     }
 
     private func clear(destination: MonitorDestinationNode, app: MonitorAppNode) {
         guard let target = MonitorRuleTarget.destination(destination, in: app) else { return }
-        pendingClear = PendingClear(subject: String(localized: "\(app.name) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: target)
+        pendingClear = PendingClear(subject: String(localized: "\(app.ruleSubject) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: target)
     }
 }
 
@@ -259,7 +259,7 @@ struct MonitorAppRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if app.isWebContent {
+            if app.isWebContent && app.iconPath == nil {
                 Image(systemName: "safari")
                     .foregroundStyle(.secondary)
                     .frame(width: 16, height: 16)
@@ -295,7 +295,7 @@ struct MonitorAppRow: View {
             MonitorDecisionControls(decision: decision,
                                     pending: pending,
                                     addressable: MonitorRuleTarget.app(app)?.isAddressable ?? false,
-                                    subject: String(localized: "every connection from \(app.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""),
+                                    subject: String(localized: "every connection from \(app.ruleSubject)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""),
                                     onSelection: selected,
                                     onDecide: onDecide,
                                     onClear: onClear)

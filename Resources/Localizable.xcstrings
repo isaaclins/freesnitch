@@ -98,12 +98,75 @@
         }
       }
     },
+    "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other places in retained history." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other place in retained history."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other places in retained history."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld месту."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "FreeFirewall can't tell which builds these are" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall не может определить, какие это сборки"
+          }
+        }
+      }
+    },
+    "%@ loads web pages through a shared macOS process. A rule for it applies to web pages in Safari, Mail and every other app that uses it." : {
+      "comment" : "Shown on an alert for Apple's shared web process; the value is the app that loads the page",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ загружает веб-страницы через общий процесс macOS. Правило для него действует для веб-страниц в Safari, Mail и всех других приложениях, которые его используют."
           }
         }
       }

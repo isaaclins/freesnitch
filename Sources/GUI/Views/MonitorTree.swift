@@ -121,6 +121,12 @@ struct MonitorAppNode: Identifiable, Hashable, Sendable {
     var teamID: String? = nil
 }
 
+extension MonitorAppNode {
+    /// The process a rule made on this row covers, inside a sentence. For web
+    /// content that is every app's pages, also on a row titled after one app.
+    var ruleSubject: String { isWebContent ? WebContentProcess.inlineName : name }
+}
+
 struct MonitorTreeSnapshot: Sendable {
     var apps: [MonitorAppNode] = []
     /// Apps that did not fit `maxApps`.
@@ -193,7 +199,15 @@ enum MonitorTreeKey {
     /// Identity of an app row. A bundle id is the most stable thing we get; a
     /// path is next; a bare name is the last resort so a process with neither
     /// still groups instead of scattering one row per connection.
+    ///
+    /// Web content gets a row per app it was loaded for. Those rows share one
+    /// rule target, because they are one binary.
     static func app(_ connection: Connection) -> String {
+        guard let owner = normalized(connection.webContentApp) else { return process(connection) }
+        return process(connection) + "\u{3}" + owner
+    }
+
+    private static func process(_ connection: Connection) -> String {
         if let bundle = normalized(connection.processBundleId) { return "bundle\u{1}" + bundle }
         if let path = normalized(connection.processPath) { return "path\u{1}" + path }
         return "name\u{1}" + connection.processName
@@ -229,15 +243,30 @@ struct MonitorTreeBuild: Sendable {
 /// Apple's shared WebKit networking service, which loads web pages for
 /// Safari, Mail and every app with an Apple web view (#159).
 ///
-/// Shared by all of them, so it is never named after one: which app a page
-/// is for is not something FreeFirewall can see from that process. The alert,
-/// the Rules table and the Monitor say so in the same words.
+/// macOS runs one per app, all from the same binary. A connection is named
+/// after the app it was made for when `WebContentOwner` can find it (#881). A
+/// rule covers the binary and so every app, and is never named after one.
 enum WebContentProcess {
     static let title = String(localized: "Web content (Safari and other apps)")
     /// The same name inside a sentence, where the title's capital is wrong.
     static let inlineName = String(localized: "web content from Safari and other apps",
                                    comment: "Names Apple's shared web process inside a sentence, as in: Creates a rule for <this> reaching example.com")
     static let explanation = String(localized: "Safari, Mail and other apps load web pages through this shared macOS process, so FreeFirewall cannot tell which app this is for. A rule for it applies to web pages in all of them.")
+
+    /// The same for a connection whose app is known. The rule is no narrower
+    /// for that, which the app's name alone would suggest.
+    static func explanation(forApp app: String) -> String {
+        String(localized: "\(app) loads web pages through a shared macOS process. A rule for it applies to web pages in Safari, Mail and every other app that uses it.",
+               comment: "Shown on an alert for Apple's shared web process; the value is the app that loads the page")
+    }
+
+    /// The app bundle an executable belongs to: the outer app for a helper
+    /// inside it, else the app the executable is in. Nil for a plain tool.
+    static func appBundle(ofExecutable path: String) -> String? {
+        if let outer = MonitorAppPresentation.of(processName: "", path: path)?.iconPath { return outer }
+        guard let app = path.range(of: ".app/", options: .backwards) else { return nil }
+        return String(path[..<app.upperBound])
+    }
 
     /// Where macOS keeps WebKit: the system frameworks, the cryptex Safari
     /// and the OS are updated through, and the staged copy older macOS
@@ -285,8 +314,11 @@ enum MonitorAppPresentation {
         let isWebContent: Bool
     }
 
-    static func of(processName: String, path: String?) -> Presentation? {
+    static func of(processName: String, path: String?, webContentApp: String? = nil) -> Presentation? {
         if WebContentProcess.matches(processName: processName, path: path) {
+            if let webContentApp, let name = Connection.appName(ofBundle: webContentApp) {
+                return Presentation(title: name, iconPath: webContentApp, isWebContent: true)
+            }
             return Presentation(title: webContentTitle, iconPath: nil, isWebContent: true)
         }
         // A helper bundle inside an app (a helper app, an XPC service or an
@@ -328,6 +360,7 @@ enum MonitorTreeBuilder {
         var name: String
         var bundleID: String?
         var path: String?
+        var webContentApp: String?
         var teams = Set<String>()
         var unsignedSeen = false
         var connectionCount: Int = 0
@@ -351,7 +384,8 @@ enum MonitorTreeBuilder {
             var app = apps.removeValue(forKey: appKey) ?? AppAccumulator(
                 name: displayName(for: connection),
                 bundleID: MonitorTreeKey.normalized(connection.processBundleId),
-                path: MonitorTreeKey.normalized(connection.processPath)
+                path: MonitorTreeKey.normalized(connection.processPath),
+                webContentApp: MonitorTreeKey.normalized(connection.webContentApp)
             )
             app.connectionCount += 1
             if connection.status == .denied { app.deniedCount += 1 }
@@ -431,7 +465,8 @@ enum MonitorTreeBuilder {
                                        traffic: entry.value.traffic,
                                        order: entry.rank)
             }
-            let presentation = MonitorAppPresentation.of(processName: app.name, path: app.path)
+            let presentation = MonitorAppPresentation.of(processName: app.name, path: app.path,
+                                                         webContentApp: app.webContentApp)
             appNodes.append(MonitorAppNode(id: appKey,
                                            name: app.name,
                                            bundleID: app.bundleID,

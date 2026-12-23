@@ -708,6 +708,41 @@ let helperRule = MonitorRuleDraft.rule(for: MonitorRuleTarget.app(helperApp)!, p
                                        action: .deny, profile: "default", existing: nil)!
 equal(helperRule.processPath, heliumHelper, "a decision on the row is still a rule for the helper process")
 
+// #881: when the app behind the shared web process is known, its row is named
+// after it. The rule target stays the process, which every app shares.
+let safariBundle = "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/"
+func webConnection(owner: String?, pid: Int32 = 0) -> Connection {
+    var c = Connection(pid: pid, processName: "com.apple.WebKit.Networking", processPath: webKitPath,
+                       processBundleId: "com.apple.WebKit.Networking", remoteHost: "example.com", remoteIP: "203.0.113.40")
+    c.webContentApp = owner
+    return c
+}
+let webRows = MonitorTreeBuilder.build(connections: [webConnection(owner: safariBundle), webConnection(owner: "/System/Applications/Mail.app/"),
+                                                     webConnection(owner: nil), webConnection(owner: safariBundle)],
+                                       order: MonitorRowOrder()).snapshot.apps
+equal(Set(webRows.compactMap(\.displayName)), ["Safari", "Mail", WebContentProcess.title],
+      "web content has a row per app it is for, and one for the rest")
+let safariRow = webRows.first { $0.displayName == "Safari" }!
+equal(safariRow.connectionCount, 2, "one app's web content stays in one row")
+equal(safariRow.iconPath, safariBundle, "the row takes that app's icon")
+equal(safariRow.name, "com.apple.WebKit.Networking", "the row still knows the process it is for")
+equal(safariRow.ruleSubject, WebContentProcess.inlineName, "a rule from the row is described as covering every app's pages")
+equal(Set(webRows.map { MonitorRuleTarget.app($0) }).count, 1, "all of them share the process's one rule")
+equal(helperApp.ruleSubject, "Helium Helper", "any other row's rule is described by its process")
+check(MonitorAppPresentation.of(processName: "curl", path: "/usr/bin/curl", webContentApp: safariBundle) == nil,
+      "only the shared web process is named after another app")
+equal(WebContentProcess.appBundle(ofExecutable: safariBundle + "Contents/MacOS/Safari"), safariBundle,
+      "Safari's executable leads to its bundle")
+equal(WebContentProcess.appBundle(ofExecutable: heliumHelper), "/Applications/Helium.app/", "a helper leads to its app")
+equal(WebContentProcess.appBundle(ofExecutable: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator"),
+      "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/", "a full app inside another is itself")
+check(WebContentProcess.appBundle(ofExecutable: "/usr/libexec/tool") == nil, "a plain tool has no app")
+let ownPID = ProcessInfo.processInfo.processIdentifier
+check(WebContentOwner.attribute([webConnection(owner: nil, pid: ownPID)])[0].webContentApp == nil,
+      "a pid that now belongs to another program names no app")
+equal(WebContentOwner.attribute([webConnection(owner: safariBundle, pid: ownPID)])[0].webContentApp, safariBundle,
+      "an app found earlier is kept when the process is gone")
+
 // #364: a rule made from an app row records the team that signed the app,
 // unless the row mixes signers or unsigned connections.
 func signedConnection(team: String?) -> Connection {
@@ -742,6 +777,7 @@ swiftc -O \
   -target arm64-apple-macos13.0 \
   "$ROOT"/Sources/Shared/*.swift \
   "$MODEL" \
+  "$ROOT/Sources/GUI/App/WebContentOwner.swift" \
   "$TMP/main.swift" \
   -lsqlite3 \
   -o "$TMP/monitor_tree_harness"
