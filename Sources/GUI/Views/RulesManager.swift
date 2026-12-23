@@ -97,6 +97,7 @@ struct RulesManagerView: View {
         .sheet(item: $ruleEditorRequest) { request in
             RuleEditorView(initialApp: request.app,
                            existingRule: request.rule,
+                           initialAction: request.action,
                            profiles: profileClient.profiles,
                            activeProfileName: profileClient.activeProfileName,
                            onSave: { rule in addRule(rule) },
@@ -325,6 +326,13 @@ struct RulesManagerView: View {
     /// toolbar, like Finder's.
     private var rulesHeader: some View {
         PaneHeader(categoryTitle, count: filteredRules.count) {
+            Button("Block App\u{2026}") { blockApp() }
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(!state.helperConnected)
+                .help(state.helperConnected
+                      ? "Choose an app to block, even one that has never connected."
+                      : "Approve the FreeFirewall helper before adding rules.")
             Button(action: { showingImporter = true }) {
                 Image(systemName: "tray.and.arrow.down.fill")
             }
@@ -477,6 +485,8 @@ struct RulesManagerView: View {
         let rules = state.displayedRules.filter { ids.contains($0.id) }
         if rules.isEmpty {
             Button("New Rule…") { openRuleEditor(for: nil) }
+                .disabled(!state.helperConnected)
+            Button("Block App\u{2026}") { blockApp() }
                 .disabled(!state.helperConnected)
         } else {
             if rules.count == 1, let rule = rules.first {
@@ -969,6 +979,13 @@ struct RulesManagerView: View {
         ruleEditorRequest = RuleEditorRequest(app: app, rule: nil)
     }
 
+    /// Asks for the app first, then shows the Add Rule sheet already set to
+    /// Deny, so an app can be blocked before it ever connects (#854).
+    private func blockApp() {
+        guard let app = RuleApplication.choose() else { return }
+        ruleEditorRequest = RuleEditorRequest(app: app, rule: nil, action: .deny)
+    }
+
     /// The same sheet as Add Rule, filled in with the rule (#433).
     private func openRuleEditor(editing rule: Rule) {
         guard state.helperConnected else {
@@ -1347,6 +1364,8 @@ struct RuleEditorRequest: Identifiable {
     /// Fields filled in from what was recorded, when the rule is started from
     /// Insights instead of from scratch (#446).
     var draft: RuleDraft? = nil
+    /// What a new rule's Action starts on.
+    var action: RuleAction = .allow
 }
 
 struct RuleApplication: Equatable {
@@ -1422,6 +1441,8 @@ struct RuleEditorView: View {
     /// Set when the sheet edits a rule instead of making one (#433).
     let existingRule: Rule?
     var draft: RuleDraft? = nil
+    /// Deny when the sheet was opened with Block App (#854).
+    var initialAction: RuleAction = .allow
     let profiles: [Profile]
     let activeProfileName: String
     let onSave: (Rule) -> Void
@@ -1449,7 +1470,7 @@ struct RuleEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(existingRule == nil ? "Add Rule" : "Edit Rule")
+            Text(title)
                 .font(.title2.weight(.semibold))
             Form {
                 Section {
@@ -1542,10 +1563,17 @@ struct RuleEditorView: View {
             }
         }
         .onAppear {
+            action = initialAction
             if let existingRule { load(existingRule) }
             if let draft { apply(draft) }
             if let initialApp { pick(initialApp) }
         }
+    }
+
+    /// Says "Block App" only while the sheet would still block one.
+    private var title: LocalizedStringKey {
+        if existingRule != nil { return "Edit Rule" }
+        return initialAction == .deny && action == .deny && app != nil ? "Block App" : "Add Rule"
     }
 
     private var hasProcess: Bool {
