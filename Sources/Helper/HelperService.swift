@@ -1777,6 +1777,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                                     answer: answer,
                                                     profile: try store.readActiveProfileName(),
                                                     suffixes: PublicSuffixList.bundled,
+                                                    stored: try store.activeLayeredRules(),
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,

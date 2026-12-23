@@ -224,6 +224,13 @@ let denyEverywhere = remembered(browser, .anywhere)!
 check(browser.placingBelowOtherRules(denyEverywhere, stored: []).priority == denyEverywhere.priority
         && browser.placingBelowOtherRules(deniedBefore, stored: []).priority == deniedBefore.priority,
       "denies and narrower answers keep their priority")
+let answeredInTerminal = try PendingAlertRuleFactory.rule(
+    for: PendingAlertDescriptor(id: UUID(), connection: browser, expiresAt: Date().addingTimeInterval(60)),
+    answer: PendingAlertAnswer(allow: true, scope: .process, remember: .forever),
+    profile: Profile.alwaysName, stored: [deniedBefore])!
+check(matcher.decision(for: browser, rules: [answeredInTerminal, deniedBefore], defaultMode: .alert) == .allow
+        && matcher.decision(for: tracker, rules: [answeredInTerminal, deniedBefore], defaultMode: .alert) == .deny,
+      "the same answer from the command line stops the questions and keeps the deny")
 check(source.contains("alert.connection.placingBelowOtherRules(remembered, stored: rules)"),
       "AppState stores the rule at that priority")
 
