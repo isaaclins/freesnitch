@@ -51,10 +51,14 @@ struct BlocklistScheduleControl: View {
     static func nextUpdate(_ next: Date?, now: Date) -> String {
         guard let next else { return String(localized: "Updating now…") }
         // The helper looks once a minute, so a due download starts shortly.
-        guard next.timeIntervalSince(now) >= 60 else { return String(localized: "Next update in less than a minute") }
+        let seconds = next.timeIntervalSince(now)
+        guard seconds >= 60 else { return String(localized: "Next update in less than a minute") }
+        // The formatter rounds down, so "Every 2 hours" would read "in 1 hour"
+        // seconds after an update. Rounded to the nearest unit instead.
+        let unit: Double = seconds < 59.5 * 60 ? 60 : seconds < 23.5 * 3600 ? 3600 : 86400
         let formatter = RelativeDateTimeFormatter()
         formatter.dateTimeStyle = .numeric
-        return String(localized: "Next update \(formatter.localizedString(for: next, relativeTo: now))",
+        return String(localized: "Next update \(formatter.localizedString(fromTimeInterval: (seconds / unit).rounded() * unit))",
                       comment: "The value is a relative time such as “in 5 hours”.")
     }
 }

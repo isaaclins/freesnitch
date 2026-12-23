@@ -1916,6 +1916,13 @@ struct IPBlocklistHarness {
         scheduled.onScheduleChanged = nil
         scheduled.ipFeedFetcher = workingFetcher
         try? scheduled.setRefreshInterval(hours: 2)
+        // After a sleep the first tick waits for the network, the next downloads.
+        await scheduled.refreshAll()
+        await scheduled.scheduledTick()
+        advance(8 * 60 * 60)
+        checks.expect(!(await scheduled.scheduledTick()), "the first tick after a sleep must not download before the network is back")
+        advance(BlocklistManager.tickInterval)
+        checks.expect(await scheduled.scheduledTick(), "the second tick after a sleep must download what is due")
         // The choice outlives the helper; a stored value that is no choice doesn't count.
         checks.expect(BlocklistManager(store: store).schedule.everyHours == 2, "a restarted helper must keep the chosen interval")
         try? store.setSetting(BlocklistManager.refreshHoursSettingKey, "0")

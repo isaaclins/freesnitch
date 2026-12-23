@@ -506,16 +506,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// Downloads every enabled list and address feed now, then again on the
     /// interval the user chose, once a day by default (#491, #869). The tick
     /// only compares two dates to ask whether a download is due, so a Mac that
-    /// slept through it catches up within a minute of waking, and the time
+    /// slept through it catches up within two minutes of waking, and the time
     /// the app shows for the next one is when it happens.
     private func startBlocklistSchedule() {
         guard blocklistScheduleTimer == nil else { return }
         Task { await blocklists.refreshIfDue() }
         let timer = DispatchSource.makeTimerSource(queue: blocklistScheduleQueue)
-        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(10))
+        timer.schedule(deadline: .now() + BlocklistManager.tickInterval,
+                       repeating: BlocklistManager.tickInterval, leeway: .seconds(10))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            Task { await self.blocklists.refreshIfDue() }
+            Task { await self.blocklists.scheduledTick() }
         }
         blocklistScheduleTimer = timer
         timer.resume()

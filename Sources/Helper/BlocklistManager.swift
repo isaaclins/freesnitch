@@ -226,6 +226,22 @@ final class BlocklistManager: @unchecked Sendable {
         return true
     }
 
+    static let tickInterval: TimeInterval = 60
+    private var lastTick: Date?
+
+    /// `refreshIfDue()` for the repeating timer. The first tick after a sleep
+    /// only notes the time: Wi-Fi is often not back yet, and a download that
+    /// fails for that would mark every list as failed and wait an hour (#869).
+    @discardableResult
+    func scheduledTick() async -> Bool {
+        let now = clock()
+        let slept: Bool = queue.sync {
+            defer { lastTick = now }
+            return lastTick.map { now.timeIntervalSince($0) > 2 * Self.tickInterval } ?? false
+        }
+        return slept ? false : await refreshIfDue()
+    }
+
     @discardableResult
     private func refresh(domains: Bool, feeds: Bool) async -> (domains: DomainRefreshResult?, failedFeeds: [FailedFeed], overtakenFeedGeneration: Int?, feedsSaved: Bool) {
         queue.sync {
