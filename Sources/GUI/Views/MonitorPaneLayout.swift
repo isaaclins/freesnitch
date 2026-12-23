@@ -10,7 +10,7 @@ struct MonitorPaneLayout: Equatable {
     /// Below this the list's header and its allow and deny buttons no longer
     /// fit beside an app's name.
     static let listMinWidth: CGFloat = 260
-    /// Below this ordinary domains in the summary wrap over several lines.
+    /// Below this too little of an ordinary domain is left beside its traffic.
     static let summaryMinWidth: CGFloat = 200
     /// The least the panes leave for the map while they can still give way.
     static let mapMinWidth: CGFloat = MainWindowMetrics.paneMinWidth

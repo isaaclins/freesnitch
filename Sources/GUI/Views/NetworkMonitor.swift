@@ -281,12 +281,12 @@ struct NetworkMonitorView: View {
                 }
                 Section("Top Processes") {
                     ForEach(state.topProcesses.prefix(5)) { p in
-                        LabeledContent(p.name, value: PSFormat.bytes(p.total))
+                        rankedRow(p.name, value: PSFormat.bytes(p.total))
                     }
                 }
                 Section("Top Domains") {
                     ForEach(state.topDomains.prefix(5)) { d in
-                        LabeledContent(d.domain, value: PSFormat.bytes(d.total))
+                        rankedRow(d.domain, value: PSFormat.bytes(d.total))
                     }
                 }
                 Section("Top Countries") {
@@ -298,6 +298,17 @@ struct NetworkMonitorView: View {
             .listStyle(.inset)
             .monospacedDigit()
         }
+    }
+
+    /// One line per name, with the whole name in a tooltip. Wrapping put a
+    /// hyphen into long domains, which then read as a different address.
+    private func rankedRow(_ name: String, value: String) -> some View {
+        LabeledContent {
+            Text(value).fixedSize()
+        } label: {
+            Text(name).lineLimit(1).truncationMode(.middle)
+        }
+        .help(name)
     }
 
     /// The destination row that is selected, if the selection is one.
