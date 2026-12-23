@@ -67,6 +67,12 @@ struct BlocklistEditorView: View {
                             // sample address as the field's name, as a link.
                             TextField("URL", text: $url,
                                       prompt: Text(verbatim: "https://example.org/hosts.txt"))
+                            // Has to match what `BlocklistManager.parse` reads (#857).
+                            // A plain String, so the samples are not read as Markdown.
+                            Text(String(localized: "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. Wildcards like *.example.org have no effect."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             entriesEditor(text: $entryText,
                                           caption: "One name per line. FreeFirewall keeps these itself; nothing is downloaded.")
