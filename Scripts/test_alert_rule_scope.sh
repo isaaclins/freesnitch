@@ -200,6 +200,33 @@ check(remembered(noApp, .anywhere).map { $0.remoteIP == "203.0.113.10" } == true
 check(remembered(flow(ip: "0.0.0.0", port: 443), .thisHost) == nil && remembered(flow(ip: "::", port: 443), .thisHost) == nil,
       "an unspecified destination remembers nothing")
 
+// #880: allowing an app everywhere is Silent Allow for that app. It stops the
+// questions and leaves every deny and ask rule the user made in force.
+let browser = Connection(pid: 501, processName: "Demo",
+                         processPath: "/Applications/Demo.app/Contents/MacOS/Demo",
+                         processBundleId: "com.example.demo",
+                         remoteHost: "new.example.com", remoteIP: "203.0.113.20", remotePort: 443, direction: .outgoing)
+var tracker = browser
+tracker.remoteHost = "ads.example.net"
+let deniedBefore = remembered(tracker, .thisHost)!
+let everywhere = browser.placingBelowOtherRules(remembered(browser, .anywhere, allow: true)!, stored: [deniedBefore])
+// The store hands over the newest rule first at equal priority.
+check(matcher.decision(for: browser, rules: [everywhere, deniedBefore], defaultMode: .alert) == .allow,
+      "an app allowed everywhere is not asked about a new destination")
+check(matcher.decision(for: tracker, rules: [everywhere, deniedBefore], defaultMode: .alert) == .deny,
+      "a destination denied before stays denied when the app is allowed everywhere")
+let askAlways = Rule(processBundleId: browser.processBundleId, processPath: browser.processPath,
+                     processName: "Demo", direction: .outgoing, action: .ask, scope: .process, priority: 100)
+let overAsk = browser.placingBelowOtherRules(remembered(browser, .anywhere, allow: true)!, stored: [askAlways])
+check(matcher.decision(for: browser, rules: [overAsk, askAlways], defaultMode: .alert) == .allow,
+      "an answer to an ask rule's own question still stops that question")
+let denyEverywhere = remembered(browser, .anywhere)!
+check(browser.placingBelowOtherRules(denyEverywhere, stored: []).priority == denyEverywhere.priority
+        && browser.placingBelowOtherRules(deniedBefore, stored: []).priority == deniedBefore.priority,
+      "denies and narrower answers keep their priority")
+check(source.contains("alert.connection.placingBelowOtherRules(remembered, stored: rules)"),
+      "AppState stores the rule at that priority")
+
 // The GUI is wired to it: AppState stores what rememberedRule returns and the
 // dialog offers only availableRememberScopes, plus the host's domain levels
 // when the bundled suffix list could be read.

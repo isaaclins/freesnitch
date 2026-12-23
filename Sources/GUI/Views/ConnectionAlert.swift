@@ -134,6 +134,12 @@ struct ConnectionAlertView: View {
         }
     }
 
+    private var stopAskingHint: String? {
+        guard effectiveScope != .anywhere, state.asksOften(about: alert.connection) else { return nil }
+        let name = isWebContent ? WebContentProcess.inlineName : processName
+        return String(localized: "To stop questions about \(name), choose “\(AppState.RememberScope.anywhere.title)” above, then Allow.")
+    }
+
     /// Shaped like a macOS permission dialog, because that is exactly what it
     /// is: the app's own icon, one sentence saying who wants what, the details
     /// under it, and the two answers at the bottom right with the safe one
@@ -236,6 +242,16 @@ struct ConnectionAlertView: View {
                     // row's one-line width, which pushed the card past its
                     // 440pt frame and shifted everything 16pt to the left.
                     Text(ruleSummary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 300, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                // An app that reaches many places, such as a browser, asks
+                // about each one. The way out is in the picker above, where
+                // nobody looks while answering (#880).
+                if let stopAskingHint {
+                    Text(stopAskingHint)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: 300, alignment: .leading)
@@ -519,7 +535,7 @@ extension AlertRememberScope: Identifiable {
     }
     var title: String {
         switch self {
-        case .anywhere: return String(localized: "Anywhere")
+        case .anywhere: return String(localized: "Any destination, without asking")
         case .thisHost: return String(localized: "This host")
         case .domain(let level): return String(localized: "\(level) and subdomains", comment: "An alert scope: a domain such as example.com and every name under it")
         case .thisAddressAndPort: return String(localized: "This address and port")
