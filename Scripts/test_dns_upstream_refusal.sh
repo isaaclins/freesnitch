@@ -153,11 +153,13 @@ final class FakePlain {
     var asked: [String] { queue.sync { names } }
 }
 
+/// Stands still unless a case moves it, so a loaded machine can't push an
+/// answer out of the proxy's "answered lately" window.
 final class Clock: @unchecked Sendable {
     private let lock = NSLock()
-    private var offset: TimeInterval = 0
-    func advance(_ by: TimeInterval) { lock.lock(); offset += by; lock.unlock() }
-    func now() -> Date { lock.lock(); defer { lock.unlock() }; return Date().addingTimeInterval(offset) }
+    private var time = Date()
+    func advance(_ by: TimeInterval) { lock.lock(); time += by; lock.unlock() }
+    func now() -> Date { lock.lock(); defer { lock.unlock() }; return time }
 }
 
 /// One proxy with its own stand-ins, so the cases can't disturb each other.
@@ -251,9 +253,8 @@ struct Verify {
         print("3. a server that refuses everything")
         do {
             let s = try Setup(path: "/refuse-all")
-            let started = Date()
             checks.expect(s.ask("site.example") == viaPlain, "the lookup is answered through plain DNS")
-            checks.expect(Date().timeIntervalSince(started) < 2, "without a long wait")
+            checks.expect(s.doh.asked("site.example") == 2, "after a single retry: \(s.doh.asked("site.example"))")
             checks.expect(s.proxy.plainFallbacks.count() == 1, "and counted as unencrypted")
         }
 
@@ -270,7 +271,7 @@ struct Verify {
                 group.enter()
                 Thread.detachNewThread { work(); group.leave() }
             }
-            // The other answer has to come after the slow lookup was sent.
+            // The other lookup is answered while the slow one is waiting.
             let by = Date().addingTimeInterval(4)
             while busy.doh.asked("slow.example") == 0, Date() < by { usleep(10_000) }
             checks.expect(busy.ask("other.example") == viaDoH, "another lookup is answered meanwhile")
