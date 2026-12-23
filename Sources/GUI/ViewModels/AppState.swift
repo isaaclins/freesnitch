@@ -971,6 +971,17 @@ final class AppState: ObservableObject {
         return String(localized: "First time this app has contacted this destination. You have allowed it to reach \(count) other places in retained history.")
     }
 
+    /// Whether this app has been allowed to enough places that the alert
+    /// should say how to stop the questions about it (#880).
+    func asksOften(about connection: Connection) -> Bool {
+        (contactClassifier.knownDestinationCount(for: connection) ?? 0) >= 5
+    }
+
+    /// Demo mode has no helper to load the history from.
+    func loadDemoContacts(_ contacts: [InsightsContact]) {
+        contactCache.apply(InsightsContactSnapshot(contacts: contacts), for: contactCache.beginRefresh())
+    }
+
     /// How much of the connection a remembered answer should cover, in
     /// Shared so the rule it makes can be tested (#129, #223).
     typealias RememberScope = AlertRememberScope
@@ -1013,8 +1024,8 @@ final class AppState: ObservableObject {
         withdrawPendingAlertFromHelper(alert.id)
         guard remember else { return }
         let expiresAt = duration.interval.map { Date().addingTimeInterval($0) }
-        guard let rule = alert.connection.rememberedRule(scope: scope, allow: allow,
-                                                         profile: activeProfile, expiresAt: expiresAt) else {
+        guard let remembered = alert.connection.rememberedRule(scope: scope, allow: allow,
+                                                               profile: activeProfile, expiresAt: expiresAt) else {
             // The dialog does not offer "This address and port" without both,
             // so this only catches an answer that arrives anyway (#223).
             if scope == .thisAddressAndPort {
@@ -1022,6 +1033,7 @@ final class AppState: ObservableObject {
             }
             return
         }
+        let rule = alert.connection.placingBelowOtherRules(remembered, stored: rules)
         // The same app often asks again for the host's other addresses or
         // ports while this question waited. The rule just made decides those
         // too, so they close with this answer instead of each needing one.
