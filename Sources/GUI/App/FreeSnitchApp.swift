@@ -292,6 +292,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                         self.windowManager.uninstallModel.begin()
                     }
                 case "popover": self.menubar.showPopover()
+                // The same panel with decided rows, for review (#867).
+                case "popover-decisions":
+                    self.state.rules += [
+                        Rule(processBundleId: "com.apple.Music", processPath: "/System/Applications/Music.app", processName: "Music", action: .deny, scope: .process, priority: 100, profile: "default"),
+                        Rule(processBundleId: "com.apple.AppStore", processPath: "/System/Applications/App Store.app", processName: "App Store", remoteHost: "apps.mzstatic.com", action: .deny, scope: .domain, priority: 110, profile: "default")
+                    ]
+                    self.menubar.showPopover()
                 // The banner a copy outside Applications shows, for review.
                 case "move-banner":
                     self.state.helperInstallState = .wrongLocation
@@ -471,7 +478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let paths = Dictionary(endpoints.map { ($0.name, ($0.bundle, $0.path)) }, uniquingKeysWith: { a, _ in a })
         state.topProcesses = top { $0.name }.map { name, inB, outB in
-            AppState.ProcessStats(id: name, name: name, bytesIn: inB, bytesOut: outB,
+            AppState.ProcessStats(id: paths[name]?.0 ?? name, name: name, bytesIn: inB, bytesOut: outB,
                                   icon: AppIcon.resolve(bundleId: paths[name]?.0, path: paths[name]?.1, name: name))
         }
         state.topDomains = top { e -> String? in

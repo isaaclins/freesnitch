@@ -25,6 +25,8 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-monitor-tree.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 MODEL="$ROOT/Sources/GUI/Views/MonitorTree.swift"
+PICKS="$ROOT/Sources/GUI/Views/MenubarActivityPicks.swift"
+MENUBAR="$ROOT/Sources/GUI/Views/MenubarActivity.swift"
 CONTROLLER="$ROOT/Sources/GUI/Views/MonitorTreeController.swift"
 ROWS="$ROOT/Sources/GUI/Views/MonitorTreeRows.swift"
 MONITOR="$ROOT/Sources/GUI/Views/NetworkMonitor.swift"
@@ -38,7 +40,7 @@ pass() {
   printf 'monitor tree verification: PASS: %s\n' "$*"
 }
 
-for file in "$MODEL" "$CONTROLLER" "$ROWS" "$MONITOR"; do
+for file in "$MODEL" "$PICKS" "$MENUBAR" "$CONTROLLER" "$ROWS" "$MONITOR"; do
   [[ -f "$file" ]] || fail "missing $file"
 done
 
@@ -88,10 +90,18 @@ pass "the monitor rebuilds its decision index whenever a rule changes"
 
 # 4. A decision must be explicit. The only callers of the apply path are the
 #    row's own controls, never a tap on the row.
-if grep -nE 'onTapGesture.*(apply|decide)' "$ROWS" "$MONITOR" >/dev/null; then
+if grep -nE 'onTapGesture.*(apply|decide)' "$ROWS" "$MONITOR" "$MENUBAR" >/dev/null; then
   fail "a decision can be triggered by tapping a row"
 fi
 pass "no row tap can make a decision"
+
+# 5. The menu bar panel decides through the same controller and controls (#867).
+grep -Fq "tree.apply(action, to: target" "$MENUBAR" && grep -Fq "MonitorDecisionControls(" "$MENUBAR" \
+  || fail "the menu bar panel does not decide through the monitor's controller and controls"
+if grep -Eq "helper\.(addRule|removeRule)" "$MENUBAR"; then
+  fail "the menu bar panel stores rules on a path of its own"
+fi
+pass "the menu bar panel decides the way the monitor does"
 
 cat > "$TMP/main.swift" <<'SWIFT'
 import Foundation
@@ -729,6 +739,21 @@ let partlyUnsigned = MonitorTreeBuilder.build(connections: [signedConnection(tea
                                               order: MonitorRowOrder()).snapshot.apps.first!
 check(partlyUnsigned.teamID == nil, "a row with an unsigned connection records no team")
 
+// MARK: - Menu bar panel (#867)
+
+equal(MenubarActivityPicks.filling([], from: ["a", "b", "c", "d"]), ["a", "b", "c"],
+      "the panel opens on the busiest apps")
+equal(MenubarActivityPicks.filling(["a", "b", "c"], from: ["d", "c", "a", "b"]), ["a", "b", "c"],
+      "changed traffic neither moves nor replaces a row while the panel is open")
+equal(MenubarActivityPicks.filling(["a", "b"], from: ["d", "b", "a"]), ["a", "b", "d"],
+      "a newcomer takes the free place under the rows already shown")
+equal(MenubarActivityPicks.filling(["a", "b", "c"], from: ["d"]), ["a", "b", "c"],
+      "an app that went quiet keeps its row")
+let busiest = MenubarActivityPicks.busiestDestinations(of: beeper)
+    .compactMap { id in beeper.destinations.first { $0.id == id }?.label }
+equal(busiest, ["api.beeper.com", "203.0.113.77", "api.segment.io"],
+      "an app opens on its busiest destinations")
+
 if failures > 0 {
     FileHandle.standardError.write(Data("monitor tree harness: \(failures) failure(s)\n".utf8))
     exit(1)
@@ -742,6 +767,7 @@ swiftc -O \
   -target arm64-apple-macos13.0 \
   "$ROOT"/Sources/Shared/*.swift \
   "$MODEL" \
+  "$PICKS" \
   "$TMP/main.swift" \
   -lsqlite3 \
   -o "$TMP/monitor_tree_harness"

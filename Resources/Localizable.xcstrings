@@ -16534,6 +16534,26 @@
           }
         }
       }
+    },
+    "Show Destinations" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать адреса назначения"
+          }
+        }
+      }
+    },
+    "Hide Destinations" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть адреса назначения"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
