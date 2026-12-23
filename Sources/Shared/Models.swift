@@ -573,7 +573,11 @@ public struct HelperStatus: Codable, Sendable {
     /// True when this helper answers `rememberRule`. Nil from helpers that
     /// predate it; the app then stores a remembered answer with `addRule`.
     public var answersRememberRule: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil) {
+    /// Whether DNS rebind protection is on (#852). Nil from a helper that
+    /// predates it, so the app can hide the switch there.
+    public var rebindProtection: Bool?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil, rebindProtection: Bool? = nil) {
+        self.rebindProtection = rebindProtection
         self.answersRememberRule = answersRememberRule
         self.systemDNS = systemDNS
         self.answersRefreshOutcome = answersRefreshOutcome

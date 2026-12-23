@@ -16535,6 +16535,36 @@
         }
       }
     },
+    "DNS rebind protection" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Защита от DNS rebinding"
+          }
+        }
+      }
+    },
+    "Refuse public names that point to private addresses" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклонять публичные имена, указывающие на частные адреса"
+          }
+        }
+      }
+    },
+    "Stops a web page from reaching devices on your network, such as your router, through its own name. Local names, such as those ending in .local, .lan, .home.arpa or .internal, keep working. Some services need private addresses under a public name, for example Plex, a work network or the sign-in page of a hotel or café Wi-Fi. If one stops working, add an allow rule for its name or turn this off." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не даёт веб-странице обращаться к устройствам в вашей сети, например к роутеру, через собственное имя. Локальные имена, например с окончанием .local, .lan, .home.arpa или .internal, продолжают работать. Некоторым сервисам нужны частные адреса под публичным именем, например Plex, рабочей сети или странице входа Wi-Fi в отеле или кафе. Если такой сервис перестал работать, добавьте разрешающее правило для его имени или выключите этот параметр."
+          }
+        }
+      }
+    },
     "Show Destinations" : {
       "localizations" : {
         "ru" : {

@@ -477,6 +477,8 @@ final class BlocklistManager: @unchecked Sendable {
             let line = raw.trimmingCharacters(in: .whitespaces)
             // "[Adblock Plus]" heads every Adblock-syntax list.
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
+            // An Adblock exception (`@@||lan^`) says what not to block (#852).
+            if line.hasPrefix("@@") { return true }
             let separator: (Character) -> Bool = { $0 == " " || $0 == "\t" }
             let names: [Substring]
             if let end = line.firstIndex(where: separator),

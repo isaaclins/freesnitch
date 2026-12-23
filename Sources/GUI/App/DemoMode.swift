@@ -85,6 +85,12 @@ enum DemoMode {
         }
     }
 
+    /// `FREESNITCH_DEMO_REBIND=on`: DNS rebind protection is on (#852).
+    /// Without it the switch is off.
+    static var rebindProtection: Bool {
+        ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REBIND"] == "on"
+    }
+
     /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
     /// arriving, for reviewing what Settings says when Tailscale should pass
     /// lookups on to FreeFirewall but doesn't (#437). Without it they arrive.

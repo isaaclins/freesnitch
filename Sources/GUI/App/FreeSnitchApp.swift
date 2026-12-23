@@ -220,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             state.pfAnchorWaitsForRestart = DemoMode.pfWaitsForRestart
             state.dnsProxyLostListeners = DemoMode.dnsListenerLost
             state.systemDNS = DemoMode.systemDNS
+            state.rebindProtection = DemoMode.rebindProtection
             if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] != nil {
                 state.showDemoEnforcement()
                 state.dnsProxyEnabled = true

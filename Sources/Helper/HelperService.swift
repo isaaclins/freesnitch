@@ -184,6 +184,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private let systemDNS: SystemDNSSwitch
     private let systemDNSSettingKey = "system_dns"
     private var systemDNSWanted: Bool { store.getSetting(systemDNSSettingKey) == "on" }
+    /// DNS rebind protection (#852), off until the user turns it on.
+    private let rebindProtectionSettingKey = "dns_rebind_protection"
     private let netmon = NetMonitor()
     private let recentNames = RecentHostNames()
     private let blocklists: BlocklistManager
@@ -316,6 +318,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
 
         dns.dohURL = Self.restoredDoHUpstream(from: store.getSetting("doh_url"))
+        dns.rebindProtection = store.getSetting(rebindProtectionSettingKey) == "on"
 
         // One transition, so the DNS path can never observe the restored rules
         // paired with the default mode.
@@ -696,7 +699,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// (#549), names that target, since the name looked up is not the one
     /// any list or rule mentions.
     static func blockLogMessage(domain: String, reason: String?) -> String {
-        guard let reason, reason.hasPrefix("via ") else { return "blocked: \(domain)" }
+        guard let reason else { return "blocked: \(domain)" }
+        if reason.hasPrefix(DNSRebind.blockReason) {
+            return "blocked: \(domain) (DNS rebind protection: it points to \(reason.dropFirst(DNSRebind.blockReason.count)))"
+        }
+        guard reason.hasPrefix("via ") else { return "blocked: \(domain)" }
         return "blocked: \(domain) (\(reason))"
     }
 
@@ -910,7 +917,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             answersRefreshOutcome: true,
             dnsQueries: dnsStats.queries,
             systemDNS: systemDNSStatus,
-            answersRememberRule: true
+            answersRememberRule: true,
+            rebindProtection: dns.rebindProtection
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1392,6 +1400,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             }
         }
         reply(true, nil)
+    }
+
+    func setRebindProtectionEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void) {
+        PSLog.error(PSLog.helper, "AUDIT: dns rebind protection \(public: enabled ? "on" : "off") requested")
+        do {
+            try store.setSetting(rebindProtectionSettingKey, enabled ? "on" : "off")
+            dns.rebindProtection = enabled
+            reply(true, nil)
+        } catch {
+            reply(false, "The setting could not be saved: \(error.localizedDescription)")
+        }
     }
 
     /// Puts the Mac's own DNS settings back. The helper calls it when launchd
