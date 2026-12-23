@@ -1047,13 +1047,13 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                 self.recordFilterDiagnostic(state: "installed-enabled",
                                                             detail: "The content filter was restarted to clear a rejected policy snapshot.")
                                 done()
+                                self.state?.extensionRulesLost()
                                 // The restarted provider holds no policy and
                                 // may be a new process that the old link no
                                 // longer reaches (#212). Register again: once
                                 // the extension takes it, the helper's
                                 // snapshot is delivered through the ordinary
                                 // authoritative path.
-                                self.state?.extensionRulesLost()
                                 self.ipcReconnect.reset()
                                 self.registerIPC()
                             }
