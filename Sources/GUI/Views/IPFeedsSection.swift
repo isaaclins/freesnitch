@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The IP and CIDR feeds, in Settings > General next to Enforcement (#209).
 ///
-/// They are their own kind of list, apart from the domain blocklists in the
-/// Rules sidebar (#51): those are names the DNS proxy refuses, these are
+/// They are their own kind of list, apart from the domain blocklists on
+/// Profiles (#51): those are names the DNS proxy refuses, these are
 /// addresses pf blocks for every app. Every feed ships off, so this is where a
 /// user turns one on, and where they see whether it is blocking anything.
 struct IPFeedsSection: View {

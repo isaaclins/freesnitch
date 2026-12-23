@@ -245,19 +245,6 @@ final class ProfileClient: ObservableObject {
              completion: completion)
     }
 
-    /// The switch for the profile the user sees as active. The helper writes
-    /// only while `seenActiveProfile` is still the active one; if a network
-    /// change switched profiles first, it refuses and says so instead of
-    /// changing a profile the user did not pick (#552).
-    func setBlocklistForActiveProfile(_ id: UUID,
-                                      enabled: Bool,
-                                      seenActiveProfile: String,
-                                      completion: ((Bool, String?) -> Void)? = nil) {
-        send(.setBlocklistEnabled(blocklistID: id, profileName: seenActiveProfile,
-                                  enabled: enabled, onlyIfActive: true),
-             completion: completion)
-    }
-
     func addCustomBlocklist(name: String,
                             url: String,
                             profileName: String?,
@@ -286,8 +273,8 @@ final class ProfileClient: ObservableObject {
     }
 
     /// The caller shows a refusal where the name was removed. Without a
-    /// completion it landed in `errorMessage`, which only the Profiles page
-    /// renders, so the Rules page said nothing when a removal failed (#221).
+    /// completion it landed in `errorMessage`, which the Profiles page renders
+    /// behind the open list, so nothing was said there (#221).
     func removeBlocklistEntries(_ id: UUID, domains: [String], completion: ((Bool, String?) -> Void)? = nil) {
         send(.removeBlocklistEntries(blocklistID: id, domains: domains), completion: completion)
     }

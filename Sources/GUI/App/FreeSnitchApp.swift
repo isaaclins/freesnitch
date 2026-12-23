@@ -276,6 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 // covers rather than after the process (#159), for review.
                 // The rule itself is seeded with the others in `seedDemoState`.
                 case "rules-webcontent": self.windowManager.showRulesManager()
+                // The notice Rules shows while enforcement is off (#874).
+                case "rules-enforcement-off": self.windowManager.showRulesManager()
                 case "insights": self.windowManager.showInsights()
                 // Insights' Silent Allow banner, for review (#434).
                 case "insights-silent-allow":
@@ -404,7 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // What a running firewall looks like: asking about new connections,
         // with rules and blocklists in force.
         state.mode = .alert
-        state.showDemoEnforcement()
+        state.showDemoEnforcement(on: ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] != "rules-enforcement-off")
         if DemoMode.showsPFLeftover { state.showDemoPFLeftover() }
         if DemoMode.showsHelperUpdateRestart { state.showDemoHelperUpdateRestart() }
         state.currentIn = 332_000

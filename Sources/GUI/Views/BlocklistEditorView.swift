@@ -28,8 +28,8 @@ struct BlocklistEditorView: View {
     @State private var showingResetConfirmation = false
     /// True from the moment the helper is asked until it answers. The sheet
     /// used to close on the way out, so a refusal landed in a published error
-    /// only the Profiles page renders and adding a list from the Rules sidebar
-    /// failed with nothing on screen at all (#135).
+    /// that only the Profiles page renders, behind whatever is open on top of
+    /// it (#135).
     @State private var isSaving = false
 
     enum SourceKind: String, CaseIterable, Identifiable {
@@ -67,6 +67,12 @@ struct BlocklistEditorView: View {
                             // sample address as the field's name, as a link.
                             TextField("URL", text: $url,
                                       prompt: Text(verbatim: "https://example.org/hosts.txt"))
+                            // Has to match what `BlocklistManager.parse` reads (#857).
+                            // A plain String, so the samples are not read as Markdown.
+                            Text(String(localized: "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. Wildcards like *.example.org have no effect."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             entriesEditor(text: $entryText,
                                           caption: "One name per line. FreeFirewall keeps these itself; nothing is downloaded.")
