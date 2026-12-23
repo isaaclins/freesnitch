@@ -81,7 +81,7 @@ struct InsightsView: View {
                                    accessibilityLabel: String(localized: "Section"))
                 .onChange(of: model.section) { _ in model.reload() }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 0)
 
             // Every app is one more helper query, so a long range can take a
             // moment: say it is working. Its room is always kept, so the bar

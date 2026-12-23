@@ -58,7 +58,7 @@ struct InsightsLogView: View {
                 Divider()
                 ForEach(listNames, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
             }
-            .labelsHidden().frame(maxWidth: 200)
+            .labelsHidden().frame(maxWidth: 200, alignment: .leading)
             .help("Show only what one blocklist blocked")
             Spacer(minLength: 0)
             Toggle("Group by Name", isOn: $model.filter.groupedByName)
