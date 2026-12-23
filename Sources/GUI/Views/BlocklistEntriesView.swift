@@ -248,6 +248,8 @@ struct BlocklistEntriesView: View {
             if let error {
                 errorMessage = error
                 page = nil
+                // Nothing is on screen, so the buttons have nothing to act on.
+                selection = nil
                 return
             }
             show(result, search: search)

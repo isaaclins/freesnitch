@@ -83,16 +83,6 @@ struct InsightsView: View {
 
             Spacer(minLength: 12)
 
-            Picker("Range", selection: $model.range) {
-                ForEach(InsightsRange.allCases) { range in
-                    Text(range.label).tag(range)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .onChange(of: model.range) { _ in model.reload() }
-
             // Every app is one more helper query, so a long range can take a
             // moment: say it is working. Its room is always kept, so the bar
             // does not move mid-export (#443), and the menu stays usable.
@@ -104,6 +94,16 @@ struct InsightsView: View {
                 }
             }
             .frame(width: 16, height: 16)
+
+            Picker("Range", selection: $model.range) {
+                ForEach(InsightsRange.allCases) { range in
+                    Text(range.label).tag(range)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .onChange(of: model.range) { _ in model.reload() }
 
             moreMenu
         }
