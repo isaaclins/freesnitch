@@ -4201,6 +4201,26 @@
         }
       }
     },
+    "Block App" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Блокировка приложения"
+          }
+        }
+      }
+    },
+    "Block App…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировать приложение…"
+          }
+        }
+      }
+    },
     "Block for %@" : {
       "localizations" : {
         "ru" : {
@@ -4562,6 +4582,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выбрать приложение"
+          }
+        }
+      }
+    },
+    "Choose an app to block, even one that has never connected." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите приложение для блокировки, даже если оно ещё ни разу не подключалось."
           }
         }
       }
