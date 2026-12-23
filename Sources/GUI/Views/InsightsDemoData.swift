@@ -168,7 +168,8 @@ enum InsightsDemoData {
     static func log(_ filter: InsightsLogFilter) -> [InsightsLogEntry] {
         let rows = logLines.filter { entry in
             let search = (filter.search ?? "").lowercased()
-            return (search.isEmpty || entry.destination.contains(search) || entry.appName?.lowercased().contains(search) == true)
+            return (search.isEmpty || entry.destination.contains(search) || entry.appName?.lowercased().contains(search) == true
+                    || (filter.searchFindsWebContent && entry.appName?.hasPrefix("com.apple.WebKit") == true))
                 && (filter.blocklist.map(entry.blocklists.contains) ?? true)
                 && (filter.decision.map { $0 == decision(entry) } ?? true)
         }
@@ -197,11 +198,15 @@ enum InsightsDemoData {
                   _ cause: DNSLookupCause? = nil, _ detail: String? = nil, target: String? = nil,
                   lists: [String] = []) -> InsightsLogEntry {
             let known = app.flatMap { app in catalogue.first { $0.name == app } }
+            // Safari's web pages come from the process it shares with other apps.
+            let web = "com.apple.WebKit.Networking"
             return InsightsLogEntry(
                 id: "\(ago)-\(name)-\(app ?? "")", kind: app == nil ? .lookup : .connection,
                 time: now.addingTimeInterval(-ago), destination: name,
                 remoteIP: known?.rows.first { $0.domain == name || $0.ip == name }?.ip,
-                appName: app, processBundleId: known?.identity, processPath: known?.path,
+                appName: app == "Safari" ? web : app, processBundleId: app == "Safari" ? web : known?.identity,
+                processPath: app == "Safari"
+                    ? "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/\(web).xpc/Contents/MacOS/\(web)" : known?.path,
                 decisions: InsightsDecisionCounts(allowed: decision == .allowed ? 1 : 0, blocked: decision == .blocked ? 1 : 0,
                                                   unfiltered: decision == .unfiltered ? 1 : 0),
                 cause: cause, detail: detail, target: target, blocklists: lists)

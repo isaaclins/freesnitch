@@ -69,7 +69,7 @@ Both UDP and TCP DNS are handled. DoH is `application/dns-message` POST to a sin
 
 ### The log
 
-The proxy reports every settled lookup with what decided it: a blocklist entry, a rule, Silent Deny, an alert answer, DNS rebind protection, or nothing. `DNSLookupLog` collects these for a second off the DNS path, counts lookups of one name with one outcome as one (a visit asks for IPv4, IPv6 and HTTPS records at once), looks up which enabled blocklists have the name, and writes them to `dns_lookups` in the Insights store. **Insights > Log** reads them together with the recorded connections. Lookups follow the same recording switch, 14-day limit and Delete History as connections, and at most 200,000 are kept. They carry no app, because the proxy never sees which one asked.
+The proxy reports every settled lookup with what decided it: a blocklist entry, a rule, Silent Deny, an alert answer, DNS rebind protection, or nothing. `DNSLookupLog` collects these for a second off the DNS path, counts lookups of one name with one outcome as one (a visit asks for IPv4, IPv6 and HTTPS records at once), looks up which enabled blocklists have the name, and writes them to `dns_lookups` in the Insights store. **Insights > Log** reads them together with the recorded outgoing connections; incoming ones are left out, as nothing on this Mac asked for them. Lookups follow the same recording switch, 14-day limit and Delete History as connections, and at most 200,000 are kept. They carry no app, because the proxy never sees which one asked.
 
 ## pfctl path
 

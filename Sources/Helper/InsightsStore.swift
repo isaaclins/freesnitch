@@ -2032,7 +2032,10 @@ extension InsightsStore {
     /// the same columns. `branchOrder` ends each: the plain log cuts both off
     /// at the page's end, so it reads only the newest rows of each index.
     private static func logSQL(_ filter: InsightsLogFilter, branchOrder: String) -> String {
+        // Only what this Mac asked for: a rule made here is for outgoing
+        // connections, and a caller from outside is nobody's request.
         var connections = ["observed_at >= ?1", "observed_at <= ?2", "flow_observations.rowid <= ?3", "remote_port <> 53",
+                           "direction <> 'incoming'",
                            "(remote_host <> '' OR remote_ip <> '')"]
         var lookups = ["observed_at >= ?1", "observed_at <= ?2", "id <= ?4"]
         if filter.decision != nil {
@@ -2040,9 +2043,15 @@ extension InsightsStore {
             lookups.append("decision = ?5")
         }
         if filter.search != nil {
-            // An address is also found by the names it was looked up under.
+            // An address is also found by the names it was looked up under,
+            // and an app's helper process by the app, which is what the row
+            // shows: the outermost .app of its path, without its folder.
+            let bundle = "substr(process_path, 1, instr(process_path, '.app/') - 1)"
+            let app = "replace(\(bundle), rtrim(\(bundle), replace(\(bundle), '/', '')), '')"
+            let webContent = filter.searchFindsWebContent ? "OR process_path LIKE '%/com.apple.WebKit.Networking.xpc/%'" : ""
             connections.append("""
                 (remote_host LIKE ?6 ESCAPE '\\' OR remote_ip LIKE ?6 ESCAPE '\\' OR process_name LIKE ?6 ESCAPE '\\'
+                 OR (process_path LIKE '%.app/%' AND \(app) LIKE ?6 ESCAPE '\\') \(webContent)
                  OR remote_ip IN (SELECT ip FROM dns_mappings WHERE domain LIKE ?6 ESCAPE '\\'))
                 """)
             lookups.append("domain LIKE ?6 ESCAPE '\\'")

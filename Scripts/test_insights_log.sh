@@ -208,6 +208,29 @@ struct Verify {
         check(try log(.init(search: " MAIL ")).log.count == 2, "an app is found in any case")
         check(try log(.init(search: "named")).log.count == 1, "an address is found by the name it was looked up under")
 
+        // Apps are found by the name the row shows, not only the process's.
+        func helper(_ name: String, _ path: String, _ host: String, _ direction: RuleDirection = .outgoing) -> FlowObservation {
+            FlowObservation(connection: Connection(pid: 1, processName: name, processPath: path, remoteHost: host, remoteIP: "192.0.2.80",
+                                                   remotePort: 443, direction: direction, protocolName: "tcp"),
+                            observedAt: now.addingTimeInterval(-10 * day), decision: .allowed)
+        }
+        func old(_ filter: InsightsLogFilter) throws -> [String] {
+            try store.report(for: InsightsQuery(kind: .log, since: now.addingTimeInterval(-11 * day), until: now.addingTimeInterval(-9 * day),
+                                                log: filter)).log.map(\.destination)
+        }
+        let web = "com.apple.WebKit.Networking"
+        try store.record([helper("plugin-container", "/Applications/Firefox.app/Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container", "fox.example"),
+                          helper(web, "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/\(web).xpc/Contents/MacOS/\(web)", "page.example"),
+                          helper("sshd", "/usr/sbin/sshd", "caller.example", .incoming)])
+        check(try old(.init(search: "firefox")) == ["fox.example"], "a helper process is found by its app")
+        check(try old(.init(search: "applications")).isEmpty, "the folder an app is in is not its name")
+        var safari = InsightsLogFilter(search: "safari")
+        check(try old(safari).isEmpty, "the web process does not carry Safari's name")
+        safari.searchFindsWebContent = true
+        check(try old(safari) == ["page.example"], "but is found when the app says the search means it")
+        check(try Set(old(.init())) == ["fox.example", "page.example"] && !old(.init(groupedByName: true)).contains("caller.example"),
+              "an incoming connection is not a request")
+
         let groups = try log(.init(groupedByName: true)).log
         check(groups.first?.destination == "ads.example" && groups.first?.count == 3 && groups.first?.decisions.blocked == 3,
               "grouped: the most blocked name first, both kinds counted")
@@ -266,11 +289,14 @@ struct Verify {
         for chunk in 0..<100 {
             try big.recordLookups((0..<2000).map { lookup(Double(200_000 - chunk * 2000 - $0), "h\($0 % 700).example", blocked: $0 % 3 == 0) })
         }
+        for chunk in 0..<100 {
+            try big.record((0..<1000).map { flow(Double(100_000 - chunk * 1000 - $0), "App\($0 % 20)", "c\($0 % 700).example", "192.0.2.\($0 % 250)", .allowed) })
+        }
         for (what, filter) in [("newest", nil), ("rare search", InsightsLogFilter(search: "zzz")), ("grouped", InsightsLogFilter(groupedByName: true))] {
             let start = Date()
             _ = try big.report(for: InsightsQuery(kind: .log, since: now.addingTimeInterval(-7 * day), until: now, log: filter))
             let took = Date().timeIntervalSince(start)
-            check(took < 5, "200,000 lookups, \(what): \(Int(took * 1000)) ms")
+            check(took < 5, "200,000 lookups and 100,000 connections, \(what): \(Int(took * 1000)) ms")
         }
         let size = (try FileManager.default.attributesOfItem(atPath: dir + "/Big/insights.sqlite")[.size] as? Int ?? 0) / 1_048_576
         check(size < 100, "a full log takes \(size) MB")

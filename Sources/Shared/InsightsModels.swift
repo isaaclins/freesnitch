@@ -930,6 +930,10 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
 public struct InsightsLogFilter: Codable, Sendable, Hashable {
     /// Matched anywhere in the name, the address or the app's name.
     public var search: String?
+    /// The search also means Apple's shared web process, which carries
+    /// Safari's traffic but not its name. Only the app knows how that process
+    /// is called on screen, so it says so.
+    public var searchFindsWebContent = false
     public var decision: FlowDecision?
     /// Only what this blocklist blocked, by its name.
     public var blocklist: String?

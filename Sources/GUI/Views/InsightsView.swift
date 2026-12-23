@@ -64,7 +64,7 @@ struct InsightsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete History", role: .destructive) { model.purge() }
         } message: {
-            Text("This removes every recorded connection, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone.")
+            Text("This removes every recorded connection, every name lookup, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone.")
         }
     }
 

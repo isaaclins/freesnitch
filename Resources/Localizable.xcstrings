@@ -13613,12 +13613,12 @@
         }
       }
     },
-    "This removes every recorded connection, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone." : {
+    "This removes every recorded connection, every name lookup, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Будут удалены все записанные соединения, все ответы DNS и все дневные сводки, включая журнал предзаписи базы данных. Это действие нельзя отменить."
+            "value" : "Будут удалены все записанные соединения, все запросы имён, все ответы DNS и все дневные сводки, включая журнал предзаписи базы данных. Это действие нельзя отменить."
           }
         }
       }

@@ -64,7 +64,7 @@ struct InsightsLogView: View {
                 Divider()
                 ForEach(listNames, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
             }
-            .labelsHidden().frame(maxWidth: 200, alignment: .leading)
+            .labelsHidden().frame(maxWidth: 160, alignment: .leading)
             .help("Show only what one blocklist blocked")
             Spacer(minLength: 0)
             Toggle("Group by Name", isOn: $model.filter.groupedByName)
@@ -128,7 +128,8 @@ struct InsightsLogView: View {
                 .lineLimit(1).truncationMode(.middle).help(entry.destination)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if entry.kind != .group {
-                Text(entry.appName ?? String(localized: "Name lookup"))
+                Text(Self.appTitle(entry) ?? String(localized: "Name lookup"))
+                    .help(Self.isWebContent(entry) ? WebContentProcess.explanation : Self.appTitle(entry) ?? "")
                     .font(.callout).foregroundStyle(entry.appName == nil ? .secondary : .primary)
                     .lineLimit(1).frame(width: 130, alignment: .leading)
             }
@@ -177,6 +178,16 @@ struct InsightsLogView: View {
             : time.formatted(.dateTime.day().month(.abbreviated).hour().minute())
     }
 
+    /// The app as the Network Monitor names it: a helper process under its
+    /// app, and Apple's shared web process as web content.
+    static func appTitle(_ entry: InsightsLogEntry) -> String? {
+        entry.appName.map { MonitorAppPresentation.of(processName: $0, path: entry.processPath)?.title ?? $0 }
+    }
+
+    private static func isWebContent(_ entry: InsightsLogEntry) -> Bool {
+        entry.appName != nil && WebContentProcess.matches(processName: entry.appName, path: entry.processPath)
+    }
+
     /// Who decided, short enough for a row. Nil where the icon says it all.
     static func reason(_ entry: InsightsLogEntry) -> String? {
         switch entry.cause {
@@ -201,7 +212,7 @@ struct InsightsLogView: View {
     /// Everything known about the selected line.
     static func details(_ entry: InsightsLogEntry) -> String {
         var parts: [String] = []
-        if entry.kind != .group { parts.append(entry.appName ?? String(localized: "Name lookup")) }
+        if entry.kind != .group { parts.append(appTitle(entry) ?? String(localized: "Name lookup")) }
         let time = entry.time.formatted(date: .abbreviated, time: .standard)
         parts.append(entry.kind == .group ? String(localized: "Last seen \(time)") : time)
         if let ip = entry.remoteIP, ip != entry.destination { parts.append(ip) }
@@ -274,8 +285,13 @@ struct InsightsLogView: View {
                 .help("Add a rule that lets every app reach \(entry.blockedName) anyway.")
         } else if let rule = Self.blockRule(entry, profile: state.activeProfile) {
             Button { onAdd(rule) } label: {
-                if let app = rule.processName { Text("Block for \(app)") } else { Text("Block for every app") }
+                if rule.processName != nil, let app = Self.isWebContent(entry) ? WebContentProcess.inlineName : Self.appTitle(entry) {
+                    Text("Block for \(app)")
+                } else {
+                    Text("Block for every app")
+                }
             }
+            .help(Self.isWebContent(entry) ? WebContentProcess.explanation : "")
             .disabled(!state.helperConnected || Self.hasSameRule(rule, in: state.rules))
         }
     }
@@ -343,6 +359,9 @@ final class InsightsLogModel: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             self.seconds = seconds
             self.loadedFilter = filter
+            if let search = filter.search?.trimmingCharacters(in: .whitespacesAndNewlines), !search.isEmpty {
+                self.loadedFilter.searchFindsWebContent = WebContentProcess.title.localizedCaseInsensitiveContains(search)
+            }
             self.gate.restart()
             self.page(at: 0, helper: helper)
         }
