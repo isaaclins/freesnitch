@@ -280,7 +280,7 @@ do {
     _ = try store!.updateBlocklistURL(id: id, url: "https://example.com/other.txt")
     // Waits its turn, so the clearing has run into the failure after it.
     expect(store!.blocklist(id: id)?.entryCount == 0, "a failure to clear the names does not fail the change")
-    store = nil
+    RuleStore.closeForTesting(&store)
     sql(path, "DROP TRIGGER stuck;")
     expect(number(path, "SELECT COUNT(*) FROM blocklist_entries;") == old.count + 1, "clearing cut short leaves the names on disk")
     store = try RuleStore(path: path)
@@ -290,7 +290,7 @@ do {
     try untilCleared(path)
     expect(number(path, "SELECT COUNT(*) FROM blocklist_entries;") == 1, "the next start clears them")
 
-    store = nil
+    RuleStore.closeForTesting(&store)
     sql(path, "DROP TABLE dropped_blocklist_names; ALTER TABLE blocklists DROP COLUMN names_key;")
     store = try RuleStore(path: path)
     expect(store!.blocklistEntries(blocklistID: kept, search: "", offset: 0, limit: 10).entries == ["kept.example"],

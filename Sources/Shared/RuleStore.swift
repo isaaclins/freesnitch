@@ -329,7 +329,28 @@ public final class RuleStore: @unchecked Sendable {
         if let reason = PrivateFileACL.clear(file) { throw fail(reason) }
     }
 
-    deinit { if db != nil { sqlite3_close(db) } }
+    /// Called once the database is really closed. Only `closeForTesting` sets it.
+    private var closedHookForTesting: (() -> Void)?
+
+    deinit {
+        guard db != nil else { return }
+        if sqlite3_close(db) == SQLITE_OK { closedHookForTesting?() }
+    }
+
+    /// Lets go of `store` and returns once its database is closed. Setting the
+    /// last reference to nil is not enough before opening the same file again:
+    /// a turn running on `queue` holds the store too, and then closes it there,
+    /// so the next open can find the database locked (#924). Stops the harness
+    /// if something else still holds the store.
+    static func closeForTesting(_ store: inout RuleStore?) {
+        guard store != nil else { return }
+        let closed = DispatchSemaphore(value: 0)
+        store?.closedHookForTesting = { closed.signal() }
+        store = nil
+        guard closed.wait(timeout: .now() + 60) == .success else {
+            fatalError("the store did not close: something still holds it")
+        }
+    }
 
     private func setup() throws {
         let ddl = """

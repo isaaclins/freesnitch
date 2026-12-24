@@ -66,7 +66,7 @@ func check(_ ok: Bool, _ what: String) {
         var old: RuleStore? = try RuleStore(path: path)
         let kept = try old!.addLocalBlocklist(name: "Old", domains: ["plain.example"])
         try old!.replaceBlocklistEntries(blocklistID: kept.id, domains: ["plain.example", "*.top", "ads*.example"])
-        old = nil
+        RuleStore.closeForTesting(&old)
         var db: OpaquePointer?
         check(sqlite3_open(path, &db) == SQLITE_OK
               && sqlite3_exec(db, "DELETE FROM settings WHERE key='blocklist_wildcards_reread';", nil, nil, nil) == SQLITE_OK
@@ -79,7 +79,7 @@ func check(_ ok: Bool, _ what: String) {
         check(saved(updated!) == ["plain.example"], "wildcards saved by an earlier version are dropped on update")
         check(updated!.allBlocklists().first { $0.id == kept.id }?.entryCount == 1, "the list's count follows")
         try updated!.replaceBlocklistEntries(blocklistID: kept.id, domains: ["plain.example", "*.good.example"])
-        updated = nil
+        RuleStore.closeForTesting(&updated)
         check(saved(try RuleStore(path: path)) == ["plain.example", "*.good.example"], "wildcards downloaded since stay")
         if failures > 0 { exit(1) }
     }

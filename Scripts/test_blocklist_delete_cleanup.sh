@@ -83,7 +83,8 @@ struct Verify {
         let dir = ProcessInfo.processInfo.environment["HARNESS_DIR"] ?? NSTemporaryDirectory()
         let path = (dir as NSString)
             .appendingPathComponent("freesnitch-bldelete-\(UUID().uuidString).sqlite")
-        guard let store = try? RuleStore(path: path) else {
+        var store: RuleStore! = try? RuleStore(path: path)
+        guard store != nil else {
             FileHandle.standardError.write(Data("blocklist delete harness: FAIL: could not open a RuleStore\n".utf8))
             exit(1)
         }
@@ -157,6 +158,7 @@ struct Verify {
         // 4. What an earlier version left behind is cleared on the next open.
         let ghost = UUID()
         let keepID = store.allBlocklists().first { $0.name == "Keep" }?.id
+        RuleStore.closeForTesting(&store)
         let keepBefore = keepID.map { entries(path, $0) } ?? -1
         expect(sql(path, """
         INSERT INTO blocklist_entries(blocklist_id, domain) VALUES('\(ghost.uuidString)', 'ghost1.example');

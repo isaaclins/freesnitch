@@ -120,7 +120,7 @@ struct Verify {
         check(gate.apply(reconnect) == .idempotent, "helper reconnect: the resend is accepted")
 
         // 3b. The helper restarts: a new session, after more matches.
-        store = nil
+        RuleStore.closeForTesting(&store)
         let restarted = try RuleStore(path: path)
         _ = restarted.beginPolicySession()
         try restarted.recordRuleHits([hit(deny, 1)])
