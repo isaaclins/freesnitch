@@ -1,12 +1,32 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allowed %@ to reach %@ with the rule just remembered for web content from Safari and other apps." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для веб-контента из Safari и других приложений."
+          }
+        }
+      }
+    },
     "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Blocked %@ from reaching %@ with the rule just remembered for web content from Safari and other apps." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для веб-контента из Safari и других приложений."
           }
         }
       }
@@ -98,12 +118,75 @@
         }
       }
     },
+    "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other places in retained history." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other place in retained history."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other places in retained history."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld месту."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "FreeFirewall can't tell which builds these are" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall не может определить, какие это сборки"
+          }
+        }
+      }
+    },
+    "%@ loads web pages through a shared macOS process. A rule for it applies to web pages in Safari, Mail and every other app that uses it." : {
+      "comment" : "Shown on an alert for Apple's shared web process; the value is the app that loads the page",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ загружает веб-страницы через общий процесс macOS. Правило для него действует для веб-страниц в Safari, Mail и всех других приложениях, которые его используют."
           }
         }
       }
@@ -3372,6 +3455,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Allowed %@ to reach %@ without asking, because web content from Safari and other apps already reaches it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён без запроса, так как веб-контент из Safari и других приложений уже обращается к нему."
           }
         }
       }
@@ -7362,6 +7455,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Большинство VPN-приложений при подключении используют собственный DNS, и списки не действуют. Происходит ли это сейчас, видно в разделе «Настройки > DNS»."
+          }
+        }
+      }
+    },
+    "Safari, Mail and other apps load web pages through this shared macOS process. A rule for it applies to web pages in all of them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS. Правило для него действует для веб-страниц во всех этих приложениях."
+          }
+        }
+      }
+    },
+    "Shared web content" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Общий веб-контент"
           }
         }
       }

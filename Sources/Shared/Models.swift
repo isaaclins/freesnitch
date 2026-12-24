@@ -160,6 +160,10 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
     /// connection itself carries only the address (#168). Never a rule target:
     /// rules are written from `remoteHost` and `remoteIP`.
     public var resolvedName: String?
+    /// The bundle path of the app Apple's shared web process made this
+    /// connection for, when the app could find it (#881). For display only and
+    /// never a rule target: a rule for that process covers every app's pages.
+    public var webContentApp: String?
 
     public init(
         id: UUID = UUID(),
@@ -215,6 +219,16 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
 }
 
 extension Connection {
+    /// "Safari" for a `webContentApp` of `/Applications/Safari.app/`.
+    public var webContentAppName: String? {
+        webContentApp.flatMap(Self.appName(ofBundle:))
+    }
+
+    public static func appName(ofBundle path: String) -> String? {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        return name.isEmpty ? nil : name
+    }
+
     /// One row per socket: the latest. The helper saves every open connection
     /// again on each poll, under a new id and with the bytes that socket had
     /// moved by then, so summing saved rows counted one socket once per poll

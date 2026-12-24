@@ -342,6 +342,7 @@ if ! xcrun swiftc -O \
   -o "$TMP/build/dedupe" \
   "$ROOT"/Sources/Shared/*.swift \
   "$ROOT/Sources/GUI/ViewModels/AlertQuestionQueue.swift" \
+  "$ROOT/Sources/GUI/Views/MonitorTree.swift" \
   "$TMP/main.swift" 2>"$TMP/build.log"; then
   cat "$TMP/build.log" >&2
   echo "rule dedupe: FAIL: the harness does not compile against the real sources" >&2

@@ -17,6 +17,9 @@ struct MenubarActivityList: View {
 
     private struct AppRow: Identifiable {
         var stats: AppState.ProcessStats
+        /// Settled when the app is first listed, so its Allow and Deny keep
+        /// deciding the same thing while the panel is open.
+        let monitorRow: MenubarActivityPicks.MonitorRow?
         /// The Monitor's row for the same app: what a rule made here names.
         var node: MonitorAppNode?
         var id: String { stats.id }
@@ -84,10 +87,11 @@ struct MenubarActivityList: View {
 
     private func appRow(_ app: AppRow) -> some View {
         let target = app.node.flatMap { MonitorRuleTarget.app($0) }
-        let subject = String(localized: "every connection from \(app.node?.name ?? app.stats.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\"")
+        let subject = String(localized: "every connection from \(app.node?.ruleSubject ?? app.stats.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\"")
         return MenubarActivityRow(
             title: app.node?.displayName ?? app.stats.name,
-            help: app.node?.displayName == nil ? nil : String(localized: "Connections made by \(app.stats.name)"),
+            subtitle: app.monitorRow?.isSharedWebContent == true ? String(localized: "Shared web content") : nil,
+            help: help(for: app),
             traffic: app.stats.total,
             disclosure: app.node == nil ? nil : MenubarActivityRow.Disclosure(
                 isExpanded: expandedAppID == app.id,
@@ -100,7 +104,7 @@ struct MenubarActivityList: View {
             onDecide: { decide($0, target: target, app: app.node) },
             onClear: { pendingClear = target.map { PendingClear(subject: subject, target: $0) } }
         ) {
-            if app.node?.isWebContent == true {
+            if let node = app.node, node.isWebContent && node.iconPath == nil {
                 Image(systemName: "safari")
                     .foregroundStyle(.secondary)
                     .frame(width: 18, height: 18)
@@ -114,6 +118,12 @@ struct MenubarActivityList: View {
         }
     }
 
+    private func help(for app: AppRow) -> String? {
+        guard let node = app.node, let title = node.displayName else { return nil }
+        guard node.isWebContent else { return String(localized: "Connections made by \(node.name)") }
+        return node.iconPath == nil ? WebContentProcess.explanation : WebContentProcess.explanation(forApp: title)
+    }
+
     private func destinationRow(_ destination: MonitorDestinationNode, in app: MonitorAppNode) -> some View {
         let target = MonitorRuleTarget.destination(destination, in: app)
         return MenubarActivityRow(
@@ -125,10 +135,10 @@ struct MenubarActivityList: View {
             decision: tree.decision(for: target),
             pending: tree.isPending(target),
             addressable: target?.isAddressable ?? false,
-            subject: destination.decisionSubject,
+            subject: app.ruleSubject(for: destination),
             onOpen: openMonitor,
             onDecide: { decide($0, target: target, app: app) },
-            onClear: { pendingClear = target.map { PendingClear(subject: String(localized: "\(app.name) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: $0) } }
+            onClear: { pendingClear = target.map { PendingClear(subject: String(localized: "\(app.ruleSubject) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: $0) } }
         ) {
             Image(systemName: destination.remoteHost == nil ? "number" : "globe")
                 .font(.caption)
@@ -161,8 +171,9 @@ struct MenubarActivityList: View {
         let held = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         apps = MenubarActivityPicks.filling(apps.map(\.id), from: stats.map(\.id)).compactMap { id in
             guard let current = stats.first(where: { $0.id == id }) ?? held[id]?.stats else { return nil }
-            let node = nodes.first { ($0.bundleID ?? $0.path) == id } ?? held[id]?.node
-            return AppRow(stats: current, node: node)
+            let monitorRow = held[id]?.monitorRow ?? current.monitorRow
+            let node = nodes.first { $0.id == monitorRow?.id } ?? held[id]?.node
+            return AppRow(stats: current, monitorRow: monitorRow, node: node)
         }
         refreshDestinations()
     }
@@ -188,8 +199,8 @@ private struct MenubarActivityRow<Icon: View>: View {
     }
 
     let title: String
-    /// The address a rule made here covers, when the title is only a name
-    /// that address was seen under (#168).
+    /// What a rule made here covers when the title alone says less: the
+    /// address behind a seen name (#168), or every app's web content (#881).
     var subtitle: String?
     /// What the row stands for when its title is not the whole answer.
     var help: String?

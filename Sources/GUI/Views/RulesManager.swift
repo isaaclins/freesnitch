@@ -422,7 +422,7 @@ struct RulesManagerView: View {
                 .help(rule.enabled && rule.namesAppOnlyByName
                       ? Rule.nameOnlyWarning
                       : rule.isWebContent
-                        ? WebContentProcess.explanation
+                        ? WebContentProcess.ruleExplanation
                         : rule.processPath ?? rule.displayProcessName)
             }
             .width(min: 104)
@@ -1603,7 +1603,7 @@ struct RuleEditorView: View {
         guard !path.isEmpty else {
             return String(localized: "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
         }
-        if WebContentProcess.matches(processName: nil, path: path) { return WebContentProcess.explanation }
+        if WebContentProcess.matches(processName: nil, path: path) { return WebContentProcess.ruleExplanation }
         let probe = Rule(processPath: path, direction: .any, action: action, scope: .process)
         guard probe.locationCoverage == .insideFolder else {
             return String(localized: "Covers only what is at this path. A copy at another path is not covered.")
