@@ -13,7 +13,7 @@ server=""
 trap '[ -n "$server" ] && kill "$server" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 cat > "$TMP/server.py" <<'PY'
-import http.server, sys, time
+import http.server, os, sys, time
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -28,10 +28,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/titled":
             self.wfile.write(b"! Title: Served\n||a.example^\n"); return
         if self.path == "/trickle":
-            # Never silent for long, so only a total time limit ends it.
+            # Never silent for long, so only a total time limit ends it. It
+            # stays under the 512 bytes macOS collects before it hands over
+            # anything, so a limit checked as bytes arrive comes too late. The
+            # result says who ended it, however fast this machine is.
+            result = "finished"
             try:
-                while True: self.wfile.write(b"# filler\n"); time.sleep(0.1)
-            except OSError: return
+                for _ in range(400): self.wfile.write(b"#"); time.sleep(0.1)
+            except OSError: result = "hung up"
+            with open(sys.argv[3] + ".tmp", "w") as f: f.write(result)
+            os.rename(sys.argv[3] + ".tmp", sys.argv[3]); return
         # An endless list: the client has to hang up by itself.
         self.wfile.write(b"# Title: Endless\n")
         try:
@@ -42,7 +48,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 with open(sys.argv[1] + ".tmp", "w") as f: f.write(str(server.server_port))
-import os; os.rename(sys.argv[1] + ".tmp", sys.argv[1])
+os.rename(sys.argv[1] + ".tmp", sys.argv[1])
 server.serve_forever()
 PY
 
@@ -119,9 +125,15 @@ struct Check {
             failures += 1; print("FAIL the rest of an endless list kept downloading")
         }
 
-        let started = Date()
-        let slow = await BlocklistTitle.fetch(from: URL(string: base + "/trickle")!, timeout: 1)
-        if slow != .unreadable || Date().timeIntervalSince(started) > 10 {
+        let slow = await BlocklistTitle.fetch(from: URL(string: base + "/trickle")!, timeout: 3)
+        // The server writes this when the client hangs up or when it has sent
+        // everything. The count only ends a run whose request never got there.
+        var ending: String?
+        for _ in 0..<1200 where ending == nil {
+            ending = try? String(contentsOfFile: CommandLine.arguments[3], encoding: .utf8)
+            if ending == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        }
+        if slow != .unreadable || ending != "hung up" {
             failures += 1; print("FAIL a list that trickles in is given up on")
         }
 
@@ -132,7 +144,7 @@ struct Check {
 SWIFT
 
 xcrun swiftc -parse-as-library -o "$TMP/run" "$ROOT"/Sources/Shared/*.swift "$TMP/check.swift"
-python3 "$TMP/server.py" "$TMP/port" "$TMP/hung-up" &
+python3 "$TMP/server.py" "$TMP/port" "$TMP/hung-up" "$TMP/trickle-end" &
 server=$!
 for _ in $(seq 100); do [ -s "$TMP/port" ] && break; sleep 0.1; done
-"$TMP/run" "http://127.0.0.1:$(cat "$TMP/port")" "$TMP/hung-up"
+"$TMP/run" "http://127.0.0.1:$(cat "$TMP/port")" "$TMP/hung-up" "$TMP/trickle-end"

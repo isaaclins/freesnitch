@@ -20,6 +20,8 @@ struct RuleDraft: Equatable {
     var remoteHost: String
     var remoteIP: String
     var scope: RuleScope
+    /// Allow or deny when the row it started from suggests one (#888).
+    var action: RuleAction?
 
     /// A name when one is known, the address only when it is not, the same
     /// way Insights' own suggestions are scoped (D7).

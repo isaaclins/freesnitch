@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The DNS proxy must only be reachable from this Mac (issue #205).
 #
-# The harness compiles the shipping helper sources and binds plain listeners
-# with DNSProxy.listenerParameters on a free high port, so it tests exactly
-# the bind the helper uses without starting the proxy itself or touching
-# port 53 or the Mac's DNS settings. It then checks:
+# The harness compiles the shipping helper sources. For the bind checks it
+# starts a plain TCP listener with DNSProxy.listenerParameters and the helper's
+# DNSUDPListener on a free high port, so it tests exactly the bind the helper
+# uses. Other checks start a real DNSProxy, also on a free high port. Nothing
+# touches port 53 or the Mac's DNS settings. It checks:
 #
 #   - 127.0.0.1 and ::1 accept TCP connections and UDP datagrams,
 #   - the same port on every non-loopback address of this Mac does not,
@@ -26,7 +27,10 @@
 #   - overlapping start() and stop() calls from many queues at once end with
 #     exactly one set of listeners: after concurrent starts the proxy runs and
 #     answers, and after the final stop every 127.0.0.1 and ::1 port is free
-#     again, so no start left a set behind that nothing cancels (issue #501).
+#     again, so no start left a set behind that nothing cancels (issue #501),
+#   - 4,000 lookups from ten clients at once, each from an ordinary socket of
+#     its own, all get their answer over 127.0.0.1 and ::1, and so do several
+#     lookups sent from one socket without waiting (issue #903).
 #
 # A runner with no non-loopback IPv4 or IPv6 address skips the LAN half and
 # says so; the loopback and peer checks still run.
@@ -110,12 +114,14 @@ func externalAddresses() -> [NWEndpoint.Host] {
     return hosts
 }
 
-/// Starts a TCP and a UDP listener with `params` builders and waits for ready.
+/// A TCP listener with `tcp` and the helper's UDP listener on `host`, waited
+/// for until both are bound. Without a host, for the wildcard control, only the
+/// TCP one, on every address.
 final class Bound {
-    let listeners: [NWListener]
+    private var cancels: [() -> Void] = []
     var tcpAccepted = 0
     var udpReceived = 0
-    /// isLoopbackPeer of every connection the listener really accepted.
+    /// isLoopbackPeer of every peer the listeners really heard from.
     var peerVerdicts: [Bool] = []
     /// Signalled once per accepted TCP connection and per received datagram,
     /// so the probes wait for an arrival instead of sleeping.
@@ -124,48 +130,48 @@ final class Bound {
     let lock = NSLock()
     let queue = DispatchQueue(label: "harness")
 
-    init(tcp: NWParameters, udp: NWParameters, port: NWEndpoint.Port?) throws {
-        func make(_ p: NWParameters) throws -> NWListener {
-            if let port { return try NWListener(using: p, on: port) }
-            return try NWListener(using: p)
-        }
-        listeners = [try make(tcp), try make(udp)]
+    init(tcp: NWParameters, host: NWEndpoint.Host?, port: NWEndpoint.Port) throws {
         let ready = DispatchSemaphore(value: 0)
         var failed = false
-        for (index, listener) in listeners.enumerated() {
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready: ready.signal()
-                case .failed: failed = true; ready.signal()
-                default: break
-                }
+        let state: (NWListener.State) -> Void = { state in
+            switch state {
+            case .ready: ready.signal()
+            case .failed: failed = true; ready.signal()
+            default: break
             }
-            listener.newConnectionHandler = { [weak self] conn in
-                guard let self else { return }
-                self.lock.lock(); self.peerVerdicts.append(DNSProxy.isLoopbackPeer(conn.endpoint)); self.lock.unlock()
-                conn.start(queue: self.queue)
-                if index == 0 {
-                    self.lock.lock(); self.tcpAccepted += 1; self.lock.unlock()
-                    self.tcpArrival.signal()
-                    conn.cancel()
-                } else {
-                    conn.receiveMessage { data, _, _, _ in
-                        if data != nil {
-                            self.lock.lock(); self.udpReceived += 1; self.lock.unlock()
-                            self.udpArrival.signal()
-                        }
-                        conn.cancel()
-                    }
-                }
-            }
-            listener.start(queue: queue)
         }
-        for _ in listeners { _ = ready.wait(timeout: .now() + 5) }
+        let tcpListener = host == nil ? try NWListener(using: tcp, on: port) : try NWListener(using: tcp)
+        tcpListener.stateUpdateHandler = state
+        tcpListener.newConnectionHandler = { [weak self] conn in
+            guard let self else { return }
+            self.lock.lock()
+            self.peerVerdicts.append(DNSProxy.isLoopbackPeer(conn.endpoint)); self.tcpAccepted += 1
+            self.lock.unlock()
+            conn.start(queue: self.queue)
+            self.tcpArrival.signal()
+            conn.cancel()
+        }
+        tcpListener.start(queue: queue)
+        cancels.append { tcpListener.cancel() }
+        if let host {
+            let udp = DNSUDPListener(host: host, port: port, queue: queue)
+            udp.onState = state
+            udp.onDatagram = { [weak self] _, peer, _ in
+                guard let self else { return }
+                self.lock.lock()
+                self.peerVerdicts.append(DNSProxy.isLoopbackPeer(peer)); self.udpReceived += 1
+                self.lock.unlock()
+                self.udpArrival.signal()
+            }
+            udp.start()
+            cancels.append { udp.cancel() }
+        }
+        for _ in cancels { _ = ready.wait(timeout: .now() + 5) }
         if failed { throw NSError(domain: "harness", code: 1, userInfo: [NSLocalizedDescriptionKey: "listener failed"]) }
     }
     func verdicts() -> [Bool] { lock.lock(); defer { lock.unlock() }; return peerVerdicts }
     func counts() -> (Int, Int) { lock.lock(); defer { lock.unlock() }; return (tcpAccepted, udpReceived) }
-    func cancel() { listeners.forEach { $0.cancel() } }
+    func cancel() { cancels.forEach { $0() } }
 }
 
 /// True when a TCP connection to host:port reaches the ready state.
@@ -200,16 +206,49 @@ func sendUDP(_ host: NWEndpoint.Host, _ port: NWEndpoint.Port) {
     conn.cancel()
 }
 
-/// Squats `proto` on host:port without address reuse; nil if it can't.
+/// Sends one lookup per id from a single ordinary socket, all at once, and
+/// returns how many of them got their own answer. An `NWConnection` would be
+/// too slow to set up to show a lookup lost between two clients (#903).
+func lookups(_ ids: [UInt16], _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> Int {
+    var hints = addrinfo(); hints.ai_socktype = SOCK_DGRAM; hints.ai_flags = AI_NUMERICHOST
+    var found: UnsafeMutablePointer<addrinfo>?
+    guard getaddrinfo("\(host)", "\(port.rawValue)", &hints, &found) == 0, let to = found else { return 0 }
+    defer { freeaddrinfo(found) }
+    let fd = socket(to.pointee.ai_family, SOCK_DGRAM, 0); defer { close(fd) }
+    var patience = timeval(tv_sec: 3, tv_usec: 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+    guard connect(fd, to.pointee.ai_addr, to.pointee.ai_addrlen) == 0 else { return 0 }
+    for id in ids {
+        let query = [UInt8](SystemDNSProbe.query(id: id, name: "burst\(id).example"))
+        _ = Darwin.send(fd, query, query.count, 0)
+    }
+    var missing = Set(ids)
+    var buffer = [UInt8](repeating: 0, count: 512)
+    while !missing.isEmpty {
+        guard recv(fd, &buffer, buffer.count, 0) >= 12 else { break }
+        missing.remove(UInt16(buffer[0]) << 8 | UInt16(buffer[1]))
+    }
+    return ids.count - missing.count
+}
+
+/// Squats `proto` on host:port without address reuse; nil if it can't. A taken
+/// port is reported to the state handler, so that ends the wait at once.
 func squat(_ proto: String, _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> NWListener? {
     let params: NWParameters = proto == "udp" ? .udp : .tcp
     params.requiredLocalEndpoint = .hostPort(host: host, port: port)
     guard let l = try? NWListener(using: params) else { return nil }
-    let ready = DispatchSemaphore(value: 0)
+    let settled = DispatchSemaphore(value: 0)
+    var bound = false
     l.newConnectionHandler = { $0.cancel() }
-    l.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+    l.stateUpdateHandler = { state in
+        switch state {
+        case .ready: bound = true; settled.signal()
+        case .failed: settled.signal()
+        default: break
+        }
+    }
     l.start(queue: DispatchQueue(label: "squat"))
-    guard ready.wait(timeout: .now() + 5) == .success else { l.cancel(); return nil }
+    guard settled.wait(timeout: .now() + 5) == .success, bound else { l.cancel(); return nil }
     return l
 }
 /// Cancels `l` and waits until it has let go of its port.
@@ -302,8 +341,7 @@ struct Main {
         do {
             for host in DNSProxy.loopbackHosts {
                 bound.append(try Bound(tcp: DNSProxy.listenerParameters(.tcp, host: host, port: port),
-                                       udp: DNSProxy.listenerParameters(.udp, host: host, port: port),
-                                       port: nil))
+                                       host: host, port: port))
             }
         } catch {
             checks.expect(false, "binding the helper's loopback listeners on \(port): \(error)")
@@ -344,7 +382,7 @@ struct Main {
         }
         let realPeers = bound.flatMap { $0.verdicts() }
         checks.expect(!realPeers.isEmpty && realPeers.allSatisfy { $0 },
-                      "every connection really accepted over loopback passes isLoopbackPeer (\(realPeers.count) seen)")
+                      "every peer really heard over loopback passes isLoopbackPeer (\(realPeers.count) seen)")
         bound.forEach { $0.cancel() }
 
         if !external.isEmpty {
@@ -352,8 +390,7 @@ struct Main {
             let wildPort = freePort()
             do {
                 let tcp = NWParameters.tcp; tcp.allowLocalEndpointReuse = true
-                let udp = NWParameters.udp; udp.allowLocalEndpointReuse = true
-                let wild = try Bound(tcp: tcp, udp: udp, port: wildPort)
+                let wild = try Bound(tcp: tcp, host: nil, port: wildPort)
                 var reached = 0
                 for host in external where tcpConnects(host, wildPort) {
                     if wild.tcpArrival.wait(timeout: .now() + 5) == .success { reached += 1 }
@@ -390,26 +427,35 @@ struct Main {
                 guard squatReady.wait(timeout: .now() + 5) == .success else {
                     checks.expect(false, "the \(proto) squatter on \(host):\(takenPort) never got ready"); squatter.cancel(); continue
                 }
-                let listener: NWListener
-                do {
-                    listener = try NWListener(using: DNSProxy.listenerParameters(base(), host: host, port: takenPort))
-                    checks.expect(true, "\(proto) on a taken \(host) port is created without a throw")
-                } catch {
-                    checks.expect(false, "\(proto) on a taken \(host) port threw instead of failing later: \(error)")
-                    squatter.cancel(); continue
-                }
                 let failed = DispatchSemaphore(value: 0)
                 let lock = NSLock()
                 var reported: [DNSListenerFailure] = []
                 let helperHandler = DNSProxy.listenerStateHandler(proto, host: host) { failure in
                     lock.lock(); reported.append(failure); lock.unlock()
                 }
-                listener.newConnectionHandler = { $0.cancel() }
-                listener.stateUpdateHandler = { state in
+                let onState: (NWListener.State) -> Void = { state in
                     helperHandler(state)
                     if case .failed = state { failed.signal() }
                 }
-                listener.start(queue: DispatchQueue(label: "taken"))
+                let cancelListener: () -> Void
+                if proto == "udp" {
+                    let listener = DNSUDPListener(host: host, port: takenPort, queue: DispatchQueue(label: "taken"))
+                    listener.onState = onState
+                    listener.start()
+                    cancelListener = { listener.cancel() }
+                } else {
+                    do {
+                        let listener = try NWListener(using: DNSProxy.listenerParameters(.tcp, host: host, port: takenPort))
+                        checks.expect(true, "tcp on a taken \(host) port is created without a throw")
+                        listener.newConnectionHandler = { $0.cancel() }
+                        listener.stateUpdateHandler = onState
+                        listener.start(queue: DispatchQueue(label: "taken"))
+                        cancelListener = { listener.cancel() }
+                    } catch {
+                        checks.expect(false, "tcp on a taken \(host) port threw instead of failing later: \(error)")
+                        squatter.cancel(); continue
+                    }
+                }
                 checks.expect(failed.wait(timeout: .now() + 5) == .success, "\(proto) on a taken \(host) port reports .failed")
                 lock.lock(); let seen = reported; lock.unlock()
                 // #265: every failure is handed on with its transport, its
@@ -424,7 +470,7 @@ struct Main {
                 } else {
                     checks.expect(!DNSProxy.failureStopsProxy(on: host), "a failed \(proto) listener on \(host) leaves the proxy running")
                 }
-                listener.cancel()
+                cancelListener()
                 squatter.cancel()
             }
         }
@@ -559,6 +605,32 @@ struct Main {
             } catch { checks.expect(false, "retry after the held restart threw: \(error)") }
             proxy.stop()
             checks.expect(allFree(holdPort), "stop after the retry frees every port")
+        }
+
+        print("every lookup of a burst is answered (#903)")
+        do {
+            let burstPort = freePort()
+            let proxy = DNSProxy()
+            // Silent Deny answers by itself, so nothing leaves this Mac.
+            proxy.applyPolicy(mode: .silentDeny, rules: [])
+            let outcomes = ListenerOutcomes()
+            proxy.onListenerState = { transport, address, failure in
+                outcomes.record(transport: transport, address: address, ready: failure == nil)
+            }
+            do { try proxy.start(port: burstPort.rawValue) } catch { checks.expect(false, "start before the burst threw: \(error)") }
+            checks.expect(outcomes.waitForAll()?.values.allSatisfy { $0 } == true, "all four listeners are ready before the burst")
+            for host in DNSProxy.loopbackHosts {
+                let lock = NSLock(); var lost = 0
+                DispatchQueue.concurrentPerform(iterations: 10) { client in
+                    for i in 0..<200 where lookups([UInt16(client * 200 + i)], host, burstPort) != 1 {
+                        lock.lock(); lost += 1; lock.unlock()
+                    }
+                }
+                checks.expect(lost == 0, "2,000 lookups from ten clients at once over \(host) all got their answer (\(lost) lost)")
+                let answered = lookups(Array(1...20), host, burstPort)
+                checks.expect(answered == 20, "20 lookups sent from one socket at once over \(host) all got their answer (\(answered))")
+            }
+            proxy.stop()
         }
 
         print("overlapping start and stop calls (#501)")

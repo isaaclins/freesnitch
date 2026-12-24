@@ -40,20 +40,24 @@ public enum BlocklistTitle {
 
     /// Reads the start of the list at `url`. `timeout` also bounds a server
     /// that keeps sending, only very slowly.
-    public static func fetch(from url: URL, session: URLSession = .shared, timeout: TimeInterval = 10) async -> Lookup {
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    public static func fetch(from url: URL, timeout: TimeInterval = 10) async -> Lookup {
+        // The limit for the whole download is the session's: macOS holds back
+        // the first bytes of a list without a content type, so a check made as
+        // bytes arrive would run far too late.
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: configuration)
+        // Leaving early must also stop the rest of the list from arriving.
+        defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
         guard let (bytes, response) = try? await session.bytes(for: request, delegate: SecureRedirects()) else { return .unreadable }
-        // Leaving early must also stop the rest of the list from arriving.
-        defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return .unreadable }
         var data = Data()
         do {
             for try await byte in bytes {
                 data.append(byte)
                 if data.count >= maximumHeaderBytes { break }
-                if ProcessInfo.processInfo.systemUptime > deadline { return .unreadable }
             }
         } catch {
             return .unreadable

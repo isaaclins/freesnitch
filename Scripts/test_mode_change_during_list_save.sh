@@ -15,6 +15,11 @@
 #   3. What the turns must not break, each replayed at an exact turn: a new
 #      address, a deleted list, a reset, a name added or removed by hand, and
 #      a write that fails half way.
+#   4. A new address, a delete and a reset of damaged edits take a big list's
+#      names away at once, and the rows are cleared in short turns that mode
+#      changes get between (issue #864). Clearing that was cut short goes on
+#      at the next start, and a database from an earlier version keeps its
+#      names.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,6 +42,29 @@ func sql(_ path: String, _ text: String) {
         fatalError("harness SQL failed: \(String(cString: sqlite3_errmsg(db)))")
     }
     sqlite3_close(db)
+}
+
+/// One number from the database file, read past the store.
+func number(_ path: String, _ query: String) -> Int {
+    var db: OpaquePointer?
+    var stmt: OpaquePointer?
+    defer { sqlite3_finalize(stmt); sqlite3_close(db) }
+    guard sqlite3_open(path, &db) == SQLITE_OK, sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK,
+          sqlite3_step(stmt) == SQLITE_ROW else { return -1 }
+    return Int(sqlite3_column_int64(stmt, 0))
+}
+
+/// Runs `meanwhile` until the store has cleared every dropped name, and says
+/// how often. The limit only ends a run where the clearing is stuck.
+@discardableResult
+func untilCleared(_ path: String, _ meanwhile: () throws -> Void = { usleep(2_000) }) throws -> Int {
+    var rounds = 0
+    let limit = Date().addingTimeInterval(120)
+    while number(path, "SELECT COUNT(*) FROM dropped_blocklist_names;") > 0, Date() < limit {
+        try meanwhile()
+        rounds += 1
+    }
+    return rounds
 }
 
 let path = CommandLine.arguments[1]
@@ -185,6 +213,7 @@ for turn in [1, 6, 20] {
 
 // A write that fails half way.
 do {
+    try untilCleared(path) // the harness writes to the file itself below
     let (id, stored) = try save("broken", turn: 6) { _ in
         sql(path, "CREATE TRIGGER broken BEFORE INSERT ON blocklist_entries BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;")
     }
@@ -196,6 +225,79 @@ do {
     sql(path, "DROP TRIGGER broken;")
     expect(try store.storeBlocklistDownload(id: id, fromURL: source, sourceDomains: new, at: Date()), "the next download saves")
     expect(try names(id) == new, "and repairs the saved copy")
+}
+
+// 4. Taking a big list's names away.
+do {
+    let big = Set((0..<200_000).map { "host\($0).example" })
+    let changes: [(String, Set<String>, (UUID) throws -> Void)] = [
+        ("new address", ["mine.example"], { _ = try store.updateBlocklistURL(id: $0, url: "https://example.com/other.txt") }),
+        ("delete", [], { try store.deleteBlocklist(id: $0) }),
+        ("reset of damaged edits", [], {
+            sql(path, "UPDATE settings SET value='{broken' WHERE key='blocklist_edits_\($0.uuidString)';")
+            try store.clearBlocklistEdits(id: $0)
+        }),
+    ]
+    let other = try store.addLocalBlocklist(name: "Other", domains: ["other.example"]).id
+    for (what, left, change) in changes {
+        let id = try store.addCustomBlocklist(name: "Emptied", url: source, profileName: nil).id
+        _ = try store.addBlocklistEntries(id: id, domains: ["mine.example"])
+        _ = try store.storeBlocklistDownload(id: id, fromURL: source, sourceDomains: big, at: Date())
+        try untilCleared(path)
+        try change(id)
+        expect(try names(id) == left, "\(what): the old names are gone at once")
+        expect(store.blocklistEntries(blocklistID: id, search: "host", offset: 0, limit: 10).total == 0,
+               "\(what): and are not found in the list")
+        if what != "delete" { expect(store.blocklist(id: id)?.entryCount == left.count, "\(what): the count is right") }
+        var mode = AppMode.alert
+        let turns = try untilCleared(path) {
+            mode = mode == .alert ? .silentDeny : .alert
+            _ = try store.mutateActivePolicy { $0.mode = mode; $0.activeProfileMode = mode }
+        }
+        print("     \(what): \(turns) mode changes while the names were cleared")
+        expect(turns >= 20, "\(what): mode changes go through while the names are cleared")
+        expect(number(path, "SELECT COUNT(*) FROM blocklist_entries WHERE domain LIKE 'host%';") == 0,
+               "\(what): no old name stays in the database")
+        expect(try names(other) == ["other.example"], "\(what): another list keeps its names")
+        if what != "delete" {
+            let url = store.blocklist(id: id)!.url
+            expect(try store.storeBlocklistDownload(id: id, fromURL: url, sourceDomains: ["next.example"], at: Date()),
+                   "\(what): the next download is saved")
+            expect(try names(id) == left.union(["next.example"]), "\(what): and is what the list holds")
+            try store.deleteBlocklist(id: id)
+        }
+    }
+}
+
+// Clearing that was cut short, and a database from an earlier version.
+do {
+    let path = path + "-restart"
+    var store: RuleStore? = try RuleStore(path: path)
+    let id = try store!.addCustomBlocklist(name: "Cut short", url: source, profileName: nil).id
+    _ = try store!.storeBlocklistDownload(id: id, fromURL: source, sourceDomains: old, at: Date())
+    let kept = try store!.addLocalBlocklist(name: "Kept", domains: ["kept.example"]).id
+    sql(path, "CREATE TRIGGER stuck BEFORE DELETE ON blocklist_entries BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;")
+    _ = try store!.updateBlocklistURL(id: id, url: "https://example.com/other.txt")
+    // Waits its turn, so the clearing has run into the failure after it.
+    expect(store!.blocklist(id: id)?.entryCount == 0, "a failure to clear the names does not fail the change")
+    store = nil
+    sql(path, "DROP TRIGGER stuck;")
+    expect(number(path, "SELECT COUNT(*) FROM blocklist_entries;") == old.count + 1, "clearing cut short leaves the names on disk")
+    store = try RuleStore(path: path)
+    var entries = 0
+    try store!.forEachBlocklistEntryPage(id: id) { entries += $0.count }
+    expect(entries == 0, "but the list does not get them back")
+    try untilCleared(path)
+    expect(number(path, "SELECT COUNT(*) FROM blocklist_entries;") == 1, "the next start clears them")
+
+    store = nil
+    sql(path, "DROP TABLE dropped_blocklist_names; ALTER TABLE blocklists DROP COLUMN names_key;")
+    store = try RuleStore(path: path)
+    expect(store!.blocklistEntries(blocklistID: kept, search: "", offset: 0, limit: 10).entries == ["kept.example"],
+           "a database from an earlier version keeps its names")
+    try store!.deleteBlocklist(id: kept)
+    try untilCleared(path)
+    expect(number(path, "SELECT COUNT(*) FROM blocklist_entries;") == 0, "and deleting such a list clears them")
 }
 
 if !failures.isEmpty {
