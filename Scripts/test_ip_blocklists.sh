@@ -351,6 +351,10 @@ struct IPBlocklistHarness {
         let narrowed = "||*.top^$denyallow=good.top\n||*.shop^$third-party\n||*.kept.example^$important\n||*.end.example^|\n||*.bare.example$denyallow=a.bare.example\n"
         checks.expect(BlocklistManager.parse(narrowed, maxEntries: 10) == ["*.kept.example", "*.end.example"],
                       "a wildcard with narrowing options must be skipped")
+        // Options without a "^" must not turn a plain name into an entry either.
+        let bare = BlocklistManager.parse("||plain.example$third-party\n||site.example$removeparam=x\n", maxEntries: 10) ?? []
+        checks.expect(!DNSPolicy.isBlocklisted("plain.example", in: bare) && !DNSPolicy.isBlocklisted("www.site.example", in: bare),
+                      "a name with options and no caret must not block the site")
         // "Allow Anyway" on a wildcard entry opens it, and nothing else.
         let wildAllow = BlocklistDomain.allowAnywayRule(for: "*.example.org", listName: "Wild")
         checks.expect((try? RuleTransportBoundary.validate(rule: wildAllow)) != nil,

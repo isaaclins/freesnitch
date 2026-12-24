@@ -570,11 +570,11 @@ final class BlocklistManager: @unchecked Sendable {
             for name in names {
                 var host = String(name)
                 if host.hasPrefix("||") {
-                    let idx = host.firstIndex { $0 == "^" || $0 == "$" } ?? host.endIndex
+                    let idx = host.firstIndex(of: "^") ?? host.endIndex
                     // Options such as `$denyallow=good.top` narrow a rule. A
                     // wildcard read without them would block more than its
                     // line says, so it is skipped (#866).
-                    if host.hasPrefix("||*."), !["", "^", "^|", "^$important"].contains(host[idx...]) { continue }
+                    if host.hasPrefix("||*."), !["", "^", "^|", "^$important"].contains(host[idx...]) || host[..<idx].contains("$") { continue }
                     host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
                 }
                 // DNSWire.readName omits the root dot from absolute names.
