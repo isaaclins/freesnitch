@@ -132,17 +132,13 @@ final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
 /// A plain DNS server that answers every A question with 1.2.3.4.
 final class FakeUpstream {
-    let listener: NWListener
+    private let listener = standInListener("the stand-in plain DNS server", .udp)
+    private(set) var port: UInt16 = 0
     private let lock = NSLock()
     private var names: [String] = []
     var asked: [String] { lock.lock(); defer { lock.unlock() }; return names }
 
-    init() throws {
-        let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        listener = try NWListener(using: params)
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+    init() {
         listener.newConnectionHandler = { [weak self] conn in
             conn.start(queue: .global())
             conn.receiveMessage { data, _, _, _ in
@@ -151,10 +147,8 @@ final class FakeUpstream {
                 conn.send(content: answer(to: data), completion: .contentProcessed { _ in conn.cancel() })
             }
         }
-        listener.start(queue: .global())
-        _ = ready.wait(timeout: .now() + 5)
+        port = startStandIn("the stand-in plain DNS server", listener, on: .global())
     }
-    var port: UInt16 { listener.port?.rawValue ?? 0 }
 }
 
 /// The question echoed with one A record, 1.2.3.4.
@@ -180,16 +174,6 @@ func ask(_ name: String, port: UInt16) -> (rcode: UInt8, answers: [String])? {
     _ = done.wait(timeout: .now() + 8)
     conn.cancel()
     return result.value.map { (rcode: $0.0, answers: $0.1) }
-}
-
-func freePort() -> UInt16 {
-    let fd = socket(AF_INET, SOCK_DGRAM, 0); defer { close(fd) }
-    var addr = sockaddr_in(); addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    addr.sin_family = sa_family_t(AF_INET); addr.sin_addr.s_addr = inet_addr("127.0.0.1"); addr.sin_port = 0
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
 }
 
 @main
@@ -373,7 +357,7 @@ struct Verify {
 
         print("8. the real proxy")
         do {
-            let upstream = try FakeUpstream()
+            let upstream = FakeUpstream()
             let proxy = DNSProxy()
             let port = freePort()
             proxy.plainDNSPort = upstream.port
@@ -451,7 +435,7 @@ struct Verify {
             checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand) == ["192.168.1.1"],
                           "a connected static-address service set to 127.0.0.1 counts: \(SystemDNSSwitch.handPointedFallback(settings: hand) ?? [])")
 
-            let upstream = try FakeUpstream()
+            let upstream = FakeUpstream()
             let proxy = DNSProxy()
             let port = freePort()
             proxy.plainDNSPort = upstream.port
@@ -657,7 +641,7 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 
 echo "9. the uninstall script"

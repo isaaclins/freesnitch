@@ -75,16 +75,11 @@ final class Zone: @unchecked Sendable {
 let zone = Zone()
 let servers = DispatchQueue(label: "servers")
 
-/// Listens on a port the system picks and returns it.
-func listen(_ params: NWParameters, _ handle: @escaping (NWConnection) -> Void) -> (NWListener, UInt16) {
-    params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-    let listener = try! NWListener(using: params)
-    let ready = DispatchSemaphore(value: 0)
-    listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+/// Starts a stand-in server and returns it with its port.
+func listen(_ what: String, _ params: NWParameters, _ handle: @escaping (NWConnection) -> Void) -> (NWListener, UInt16) {
+    let listener = standInListener(what, params)
     listener.newConnectionHandler = { $0.start(queue: servers); handle($0) }
-    listener.start(queue: servers)
-    guard ready.wait(timeout: .now() + 10) == .success else { print("rebind: FAIL: a stand-in never started"); exit(1) }
-    return (listener, listener.port!.rawValue)
+    return (listener, startStandIn(what, listener, on: servers))
 }
 func serveDoH(_ c: NWConnection, _ acc: Data = Data()) {
     c.receive(minimumIncompleteLength: 1, maximumLength: 65535) { data, _, done, _ in
@@ -115,8 +110,8 @@ struct Verify {
 
     static func main() {
         setvbuf(stdout, nil, _IONBF, 0)
-        let (doh, dohPort) = listen(.tcp) { serveDoH($0) }
-        let (plain, plainPort) = listen(.udp) { c in
+        let (doh, dohPort) = listen("the stand-in DoH server", .tcp) { serveDoH($0) }
+        let (plain, plainPort) = listen("the stand-in plain DNS server", .udp) { c in
             c.receiveMessage { data, _, _, _ in
                 if let data { c.send(content: zone.reply(to: data), completion: .contentProcessed { _ in }) }
             }
@@ -137,7 +132,7 @@ struct Verify {
             if let failure { print("rebind: FAIL: the proxy is not listening: \(failure)"); exit(1) }
             up.signal()
         }
-        let port = UInt16.random(in: 40000...60000)
+        let port = freePort()
         try! proxy.start(port: port)
         guard up.wait(timeout: .now() + 10) == .success else { print("rebind: FAIL: the proxy never listened"); exit(1) }
 
@@ -262,5 +257,5 @@ xcrun swiftc -O -sdk "$SDK" -target arm64-apple-macos13.0 -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"

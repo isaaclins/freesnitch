@@ -42,18 +42,6 @@ final class Checks {
     }
 }
 
-func freePort(_ type: Int32) -> UInt16 {
-    let fd = socket(AF_INET, type, 0)
-    defer { close(fd) }
-    var addr = sockaddr_in()
-    addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) } }
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
-}
-
 func query(id: UInt16, name: String) -> Data {
     var d = Data([UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0])
     for label in name.split(separator: ".") {
@@ -72,29 +60,19 @@ func answer(to q: Data, last: UInt8) -> Data {
 }
 let viaDoH = "192.0.2.1", viaPlain = "192.0.2.2"
 
-func start(_ listener: NWListener, _ queue: DispatchQueue) {
-    let ready = DispatchSemaphore(value: 0)
-    listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-    listener.start(queue: queue)
-    guard ready.wait(timeout: .now() + 10) == .success else { print("  FAIL a stand-in never started"); exit(1) }
-}
-
 /// Plain HTTP/1.1 DoH stand-in. The path or the first label picks the reply.
 final class FakeDoH {
-    let port = freePort(SOCK_STREAM)
-    private let listener: NWListener
+    private(set) var port: UInt16 = 0
+    private let listener = standInListener("the stand-in DoH server", .tcp)
     private let queue = DispatchQueue(label: "fake-doh")
     private var seen: [String: Int] = [:]   // only touched on `queue`
     private var held: [NWConnection] = []   // never answered
-    init() throws {
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
-        listener = try NWListener(using: params)
+    init() {
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { return }
             c.start(queue: self.queue); self.read(c, Data())
         }
-        start(listener, queue)
+        port = startStandIn("the stand-in DoH server", listener, on: queue)
     }
     func asked(_ name: String) -> Int { queue.sync { seen[name] ?? 0 } }
     private func read(_ c: NWConnection, _ acc: Data) {
@@ -131,14 +109,11 @@ final class FakeDoH {
 
 /// Plain DNS stand-in: remembers every name that reached it.
 final class FakePlain {
-    let port = freePort(SOCK_DGRAM)
-    private let listener: NWListener
+    private(set) var port: UInt16 = 0
+    private let listener = standInListener("the stand-in plain DNS server", .udp)
     private let queue = DispatchQueue(label: "fake-plain")
     private var names: [String] = []
-    init() throws {
-        let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
-        listener = try NWListener(using: params)
+    init() {
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { return }
             c.start(queue: self.queue)
@@ -148,7 +123,7 @@ final class FakePlain {
                 c.send(content: answer(to: data, last: 2), completion: .contentProcessed { _ in })
             }
         }
-        start(listener, queue)
+        port = startStandIn("the stand-in plain DNS server", listener, on: queue)
     }
     var asked: [String] { queue.sync { names } }
 }
@@ -165,9 +140,9 @@ final class Clock: @unchecked Sendable {
 /// One proxy with its own stand-ins, so the cases can't disturb each other.
 final class Setup {
     let doh: FakeDoH, plain: FakePlain, proxy = DNSProxy(), clock = Clock()
-    let port = freePort(SOCK_DGRAM)
+    let port = freePort()
     init(path: String = "/dns-query", switchOn: Bool = true) throws {
-        doh = try FakeDoH(); plain = try FakePlain()
+        doh = FakeDoH(); plain = FakePlain()
         proxy.now = clock.now
         proxy.mode = .silentAllow
         proxy.plainDNSPort = plain.port
@@ -324,6 +299,6 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 printf 'dns upstream refusal verification: PASS\n'
