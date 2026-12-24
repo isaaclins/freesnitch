@@ -91,6 +91,11 @@ final class AppState: ObservableObject {
     @Published var rebindProtection: Bool?
     @Published var rebindProtectionChangePending = false
     @Published var rebindProtectionFailure: String?
+    /// The backup DNS over HTTPS server (#899). Nil until a helper that has
+    /// it says so.
+    @Published var dohBackup: DoHBackupStatus?
+    @Published var dohBackupChangePending = false
+    @Published var dohBackupFailure: String?
     /// When lookups last reached the DNS proxy, from the helper's count (#437).
     @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
@@ -319,6 +324,26 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Sets the backup DNS over HTTPS server, or removes it with an empty URL
+    /// (#899). A demo never reaches a helper.
+    func setDoHBackup(_ url: String) {
+        guard var current = dohBackup, !dohBackupChangePending else { return }
+        dohBackupFailure = nil
+        current.url = url.isEmpty ? nil : url
+        if DemoMode.isOn { dohBackup = current; return }
+        dohBackupChangePending = true
+        helper.setDoHBackup(url: url) { [weak self] ok, message in
+            guard let self else { return }
+            self.dohBackupChangePending = false
+            if ok {
+                self.dohBackup = current
+            } else {
+                self.dohBackupFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
     /// Flips DNS rebind protection (#852). The switch shows the new value only
     /// once the helper agreed. A demo never reaches a helper.
     func setRebindProtection(_ enabled: Bool) {
@@ -373,6 +398,7 @@ final class AppState: ObservableObject {
         dnsProxyPort = status.dnsProxyPort
         if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
         if !rebindProtectionChangePending, status.rebindProtection != rebindProtection { rebindProtection = status.rebindProtection }
+        if !dohBackupChangePending, status.dohBackup != dohBackup { dohBackup = status.dohBackup }
         var arrivals = dnsLookupArrivals
         arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
         if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }

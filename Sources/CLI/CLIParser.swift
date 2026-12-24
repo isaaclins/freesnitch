@@ -26,6 +26,7 @@ enum CLICommand {
     case ipFeeds
     case ipFeed(reference: String, enabled: Bool)
     case doh(String)
+    case dohBackup(DoHBackupCommand)
     case enforcement(Bool)
     case pf(PFCommand)
     case flush
@@ -72,6 +73,12 @@ enum MonitorCommand {
     case denied(Int)
 }
 
+enum DoHBackupCommand {
+    case show
+    case set(String)
+    case remove
+}
+
 enum PFCommand {
     case install
     case uninstall
@@ -83,6 +90,7 @@ enum SettingsCommand {
     case enforcement(Bool?)
     case mode(AppMode)
     case doh(String)
+    case dohBackup(DoHBackupCommand)
     case dnsStatus
     case blocklists(refresh: Bool)
     case blocklist(id: String, enabled: Bool)
@@ -187,7 +195,10 @@ enum CLIParser {
         case "ip-feed":
             command = try parseIPFeed(Array(arguments.dropFirst()))
         case "doh":
-            command = .doh(try parseSingleValue(Array(arguments.dropFirst()), context: "doh"))
+            let rest = Array(arguments.dropFirst())
+            command = rest.first == "backup"
+                ? .dohBackup(try parseDoHBackup(Array(rest.dropFirst()), context: "doh backup"))
+                : .doh(try parseSingleValue(rest, context: "doh"))
         case "enforcement":
             command = .enforcement(try parseToggleCommand(Array(arguments.dropFirst()), context: "enforcement"))
         case "pf":
@@ -573,7 +584,11 @@ enum CLIParser {
             if cursor.isAtEnd { return .enforcement(nil) }
             return .enforcement(try parseToggleCommand(cursor.remaining(), context: "settings enforcement"))
         case "mode": return .mode(try parseModeCommand(cursor.remaining(), context: "settings mode"))
-        case "doh": return .doh(try parseSingleValue(cursor.remaining(), context: "settings doh"))
+        case "doh":
+            let rest = cursor.remaining()
+            return rest.first == "backup"
+                ? .dohBackup(try parseDoHBackup(Array(rest.dropFirst()), context: "settings doh backup"))
+                : .doh(try parseSingleValue(rest, context: "settings doh"))
         case "dns":
             guard cursor.next() == "status", cursor.isAtEnd else {
                 throw CLIError(.invalidArgument, message: "settings dns only supports status.", remediation: "Use `settings dns status`.")
@@ -594,6 +609,12 @@ enum CLIParser {
         default:
             throw CLIError(.invalidArgument, message: "unknown settings action `\(subcommand)`.", remediation: "Run `freefirewall settings --help` for the complete list.")
         }
+    }
+
+    private static func parseDoHBackup(_ tokens: [String], context: String) throws -> DoHBackupCommand {
+        if tokens.isEmpty { return .show }
+        let value = try parseSingleValue(tokens, context: context)
+        return value == "off" ? .remove : .set(value)
     }
 
     private static func parseHelperSettings(_ tokens: [String]) throws -> HelperSettingsCommand {
@@ -659,6 +680,7 @@ enum CLIParser {
         case .ipFeeds: return "ip-feeds"
         case .ipFeed: return "ip-feed"
         case .doh: return "doh"
+        case .dohBackup: return "doh backup"
         case .enforcement: return "enforcement"
         case .pf: return "pf"
         case .flush: return "flush"
@@ -676,6 +698,7 @@ enum CLIParser {
             case .enforcement: return "settings enforcement"
             case .mode: return "settings mode"
             case .doh: return "settings doh"
+            case .dohBackup: return "settings doh backup"
             case .dnsStatus: return "settings dns status"
             case .blocklists(let refresh): return refresh ? "settings blocklists refresh" : "settings blocklists"
             case .blocklist: return "settings blocklist"

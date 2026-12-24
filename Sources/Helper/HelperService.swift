@@ -186,6 +186,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private var systemDNSWanted: Bool { store.getSetting(systemDNSSettingKey) == "on" }
     /// DNS rebind protection (#852), off until the user turns it on.
     private let rebindProtectionSettingKey = "dns_rebind_protection"
+    /// The backup DNS over HTTPS server (#899), empty or missing without one.
+    private let dohBackupSettingKey = "doh_backup_url"
     private let netmon = NetMonitor()
     private let recentNames = RecentHostNames()
     private let blocklists: BlocklistManager
@@ -318,6 +320,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
 
         dns.dohURL = Self.restoredDoHUpstream(from: store.getSetting("doh_url"))
+        dns.backupDoHURL = Self.restoredDoHBackup(from: store.getSetting(dohBackupSettingKey))
         dns.rebindProtection = store.getSetting(rebindProtectionSettingKey) == "on"
 
         // One transition, so the DNS path can never observe the restored rules
@@ -494,10 +497,12 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// PFManager treats an empty list as "exempt nothing extra", and the
     /// loopback and DHCP passes are unconditional in either case.
     private func configuredResolverAddresses() -> [String] {
-        let upstream = dns.dohURL
-        guard let host = URL(string: upstream)?.host,
-              PFHostValidator.kind(for: host) != .hostname else { return [] }
-        return [host]
+        let policy = dns.policySnapshot()
+        return [policy.dohURL, policy.backupDoHURL].compactMap { upstream in
+            guard let upstream, let host = URL(string: upstream)?.host,
+                  PFHostValidator.kind(for: host) != .hostname else { return nil }
+            return host
+        }
     }
 
     /// Downloads every enabled list and address feed now, then again once a
@@ -719,6 +724,15 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         return AppConstants.defaultDoHUpstream
     }
 
+    /// A stored backup that would be refused today is left out, never
+    /// replaced by a server the user did not choose.
+    static func restoredDoHBackup(from storedValue: String?) -> String? {
+        guard let storedValue, !storedValue.isEmpty else { return nil }
+        guard let reason = DoHUpstreamValidator.rejectionReason(for: storedValue) else { return storedValue }
+        PSLog.error(PSLog.helper, "Rejected stored DoH backup `\(storedValue)`: \(public: reason). Running without a backup.")
+        return nil
+    }
+
     // MARK: - HelperProtocol
     // Report the build identity, not just the marketing version, so a caller
     // can tell a helper left over from an earlier build of the same release
@@ -918,7 +932,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dnsQueries: dnsStats.queries,
             systemDNS: systemDNSStatus,
             answersRememberRule: true,
-            rebindProtection: dns.rebindProtection
+            rebindProtection: dns.rebindProtection,
+            dohBackup: DoHBackupStatus(url: store.getSetting(dohBackupSettingKey).flatMap { $0.isEmpty ? nil : $0 },
+                                       answeredRecently: dns.backupAnswers.count())
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1442,6 +1458,24 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             reply(true, nil)
         } catch {
             reply(false, "Could not save DoH upstream “\(url)”: \(error.localizedDescription)")
+        }
+    }
+
+    func setDoHBackup(url: String, reply: @escaping (Bool, String?) -> Void) {
+        if !url.isEmpty, let reason = DoHUpstreamValidator.rejectionReason(for: url) {
+            reply(false, "Invalid DoH backup “\(url)”: \(reason). \(DoHUpstreamValidator.remediation)")
+            return
+        }
+        guard url != dns.dohURL else {
+            reply(false, "“\(url)” is already the first DoH server. Choose a different one as the backup.")
+            return
+        }
+        do {
+            try store.setSetting(dohBackupSettingKey, url)
+            dns.backupDoHURL = url.isEmpty ? nil : url
+            reply(true, nil)
+        } catch {
+            reply(false, "Could not save DoH backup “\(url)”: \(error.localizedDescription)")
         }
     }
 

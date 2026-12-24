@@ -1388,9 +1388,15 @@ final class HelperClient: NSObject, ObservableObject {
         setSwitch(enabled, call: { $0.setRebindProtectionEnabled }, completion: completion)
     }
 
-    private typealias SwitchCall = (Bool, @escaping (Bool, String?) -> Void) -> Void
+    /// Sets the backup DNS over HTTPS server, or removes it with an empty URL
+    /// (#899). Answers exactly once.
+    func setDoHBackup(url: String, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        setSwitch(url, call: { $0.setDoHBackup }, completion: completion)
+    }
 
-    private func setSwitch(_ enabled: Bool, call: (HelperProtocol) -> SwitchCall?,
+    private typealias SwitchCall<Value> = (Value, @escaping (Bool, String?) -> Void) -> Void
+
+    private func setSwitch<Value>(_ value: Value, call: (HelperProtocol) -> SwitchCall<Value>?,
                            completion: @MainActor @escaping (Bool, String?) -> Void) {
         let lock = NSLock()
         var finished = false
@@ -1410,7 +1416,7 @@ final class HelperClient: NSObject, ObservableObject {
             finish(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
-        set(enabled) { ok, message in finish(ok, message) }
+        set(value) { ok, message in finish(ok, message) }
     }
 
     /// The helper rolled back, so the UI must not keep claiming enforcement.

@@ -16242,6 +16242,99 @@
         }
       }
     },
+    "Backup" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Резервный"
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Необязательно"
+          }
+        }
+      }
+    },
+    "This is already the first server." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это уже основной сервер."
+          }
+        }
+      }
+    },
+    "The backup server is asked only when the first one can't be reached." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Резервный сервер используется, только когда основной недоступен."
+          }
+        }
+      }
+    },
+    "The backup server answered %lld lookups in the last 10 minutes, because the first server could not be reached." : {
+      "comment" : "The number counts DNS lookups.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The backup server answered %lld lookup in the last 10 minutes, because the first server could not be reached."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The backup server answered %lld lookups in the last 10 minutes, because the first server could not be reached."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запрос, потому что основной сервер был недоступен."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запроса, потому что основной сервер был недоступен."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запросов, потому что основной сервер был недоступен."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запроса, потому что основной сервер был недоступен."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Install Command replaces it with “freefirewall”." : {
       "localizations" : {
         "ru" : {

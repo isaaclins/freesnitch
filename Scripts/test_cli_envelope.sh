@@ -30,6 +30,29 @@ struct Check {
         let bareFailure = CLIError(.internalFailure,
                                    message: "Unexpected state.")
 
+        // The backup DoH server (#899): shown, set and removed under `doh`.
+        func backup(_ arguments: [String]) -> String {
+            guard let command = try? CLIParser.parse(arguments).command else { return "refused" }
+            switch command {
+            case .doh(let url), .settings(.doh(let url)): return "first \(url)"
+            case .dohBackup(let action), .settings(.dohBackup(let action)):
+                switch action {
+                case .show: return "show"
+                case .set(let url): return "set \(url)"
+                case .remove: return "remove"
+                }
+            default: return "other"
+            }
+        }
+        for prefix in [["doh"], ["settings", "doh"]] {
+            for (arguments, wanted) in [(["https://a.example/q"], "first https://a.example/q"), (["backup"], "show"),
+                                        (["backup", "https://b.example/q"], "set https://b.example/q"), (["backup", "off"], "remove"),
+                                        (["backup", "https://b.example/q", "extra"], "refused"), ([], "refused")] {
+                let got = backup(prefix + arguments)
+                expect(got == wanted, "`\((prefix + arguments).joined(separator: " "))` must be \(wanted), got \(got)")
+            }
+        }
+
         // A success: `error` is present and null.
         let success = object(try! CLIJSON.encode(
             CLIEnvelope<AnyEncodable>.success(command: "status", data: AnyEncodable(["filter": "on"]))))

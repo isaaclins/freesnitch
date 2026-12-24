@@ -11,6 +11,11 @@ struct SettingsView: View {
     /// anything to apply.
     @State private var savedDoH = ""
     @State private var dohError: String?
+    /// The optional backup server (#899): the text in the field, and what the
+    /// helper last confirmed.
+    @State private var backup = ""
+    @State private var savedBackup = ""
+    @State private var backupError: String?
     /// Moves on every status refresh while the DNS tab is open, so "lookups
     /// arrived lately" is read again even when the count didn't change (#437).
     @State private var dnsTick = Date()
@@ -66,7 +71,8 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 520, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
-        .onAppear { loadDoHUpstream(); network.refresh() }
+        .onAppear { loadDoHUpstream(); adoptBackup(state.dohBackup?.url); network.refresh() }
+        .onChange(of: state.dohBackup?.url) { adoptBackup($0) }
         .onChange(of: state.helperConnected) { connected in
             if connected { loadDoHUpstream() }
         }
@@ -497,6 +503,12 @@ struct SettingsView: View {
     }
 
     private func loadDoHUpstream() {
+        // A demo has no helper to ask, so it shows the default server.
+        if DemoMode.isOn {
+            doh = AppConstants.defaultDoHUpstream
+            savedDoH = doh
+            return
+        }
         state.helper.getDoHUpstream { value, error in
             Task { @MainActor in
                 if let value {
@@ -531,6 +543,54 @@ struct SettingsView: View {
                     dohError = message ?? String(localized: "The helper refused the DoH upstream.")
                 }
             }
+        }
+    }
+
+    /// Shows the backup server the helper holds, without overwriting an edit
+    /// that was not applied yet.
+    private func adoptBackup(_ url: String?) {
+        let value = url ?? ""
+        if backup == savedBackup { backup = value }
+        savedBackup = value
+    }
+
+    private func saveBackup() {
+        // Empty removes the backup; anything else has to pass the same check
+        // as the first server.
+        if !backup.isEmpty, let rejection = DoHUpstreamValidator.rejection(for: backup) {
+            backupError = Self.message(for: rejection)
+            return
+        }
+        if !backup.isEmpty, backup == savedDoH {
+            backupError = String(localized: "This is already the first server.")
+            return
+        }
+        backupError = nil
+        state.setDoHBackup(backup)
+    }
+
+    /// The optional second server, asked only when the first one can't be
+    /// reached (#899). Shown only with a helper that has it.
+    @ViewBuilder
+    private func backupRows(_ status: DoHBackupStatus) -> some View {
+        HStack {
+            TextField("Backup", text: $backup, prompt: Text("Optional"))
+                .onSubmit { saveBackup() }
+            Button("Apply") { saveBackup() }
+                .disabled(backup == savedBackup)
+        }
+        .disabled(!state.helperConnected || state.dohBackupChangePending)
+        if let error = backupError ?? state.dohBackupFailure, state.helperConnected {
+            Text(error).font(.caption).foregroundColor(.red)
+        }
+        Text("The backup server is asked only when the first one can't be reached.")
+            .font(.caption).foregroundColor(.secondary)
+        if status.url != nil, status.answeredRecently > 0 {
+            Label(String(localized: "The backup server answered \(status.answeredRecently) lookups in the last 10 minutes, because the first server could not be reached.",
+                         comment: "The number counts DNS lookups."),
+                  systemImage: "arrow.triangle.branch")
+                .font(.caption).foregroundColor(.orange)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -581,6 +641,9 @@ struct SettingsView: View {
                      ? "Cloudflare, Quad9 and Google answer at /dns-query on cloudflare-dns.com, dns.quad9.net and dns.google."
                      : "The upstream lives in the privileged helper, so it can be changed once the helper is connected.")
                     .font(.caption).foregroundColor(.secondary)
+                if let dohBackup = state.dohBackup {
+                    backupRows(dohBackup)
+                }
             }
             Section("Local DNS proxy") {
                 LabeledContent("Status") {

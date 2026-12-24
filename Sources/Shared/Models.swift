@@ -476,7 +476,7 @@ public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// `unencryptedWindowMinutes` minutes because the DNS over HTTPS server
     /// could not answer them (#806). Nil from a helper that does not count.
     public var unencryptedRecently: Int?
-    /// The DNS tab's sentence says "10 minutes": change both together.
+    /// The DNS tab's sentences say "10 minutes": change them together.
     public static let unencryptedWindowMinutes = 10
 
     public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil,
@@ -486,6 +486,20 @@ public struct SystemDNSStatus: Codable, Sendable, Equatable {
         self.skipped = skipped
         self.problem = problem
         self.unencryptedRecently = unencryptedRecently
+    }
+}
+
+/// The optional second DNS over HTTPS server (#899).
+public struct DoHBackupStatus: Codable, Sendable, Equatable {
+    /// Its URL, nil when none is set.
+    public var url: String?
+    /// Lookups it answered in the last `SystemDNSStatus.unencryptedWindowMinutes`
+    /// minutes because the first server could not be reached.
+    public var answeredRecently: Int
+
+    public init(url: String? = nil, answeredRecently: Int = 0) {
+        self.url = url
+        self.answeredRecently = answeredRecently
     }
 }
 
@@ -580,7 +594,11 @@ public struct HelperStatus: Codable, Sendable {
     /// Whether DNS rebind protection is on (#852). Nil from a helper that
     /// predates it, so the app can hide the switch there.
     public var rebindProtection: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil, rebindProtection: Bool? = nil) {
+    /// The backup DNS over HTTPS server (#899). Nil from a helper that
+    /// predates it, so the app can hide the field there.
+    public var dohBackup: DoHBackupStatus?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil, rebindProtection: Bool? = nil, dohBackup: DoHBackupStatus? = nil) {
+        self.dohBackup = dohBackup
         self.rebindProtection = rebindProtection
         self.answersRememberRule = answersRememberRule
         self.systemDNS = systemDNS

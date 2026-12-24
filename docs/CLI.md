@@ -230,6 +230,8 @@ freefirewall settings alerts-all-spaces on
 freefirewall settings enforcement on
 freefirewall settings enforcement off --yes
 freefirewall settings doh https://cloudflare-dns.com/dns-query
+freefirewall settings doh backup https://dns.quad9.net/dns-query
+freefirewall settings doh backup off
 freefirewall settings dns status
 ```
 
