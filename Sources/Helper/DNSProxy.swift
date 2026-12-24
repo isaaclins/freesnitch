@@ -235,7 +235,8 @@ struct DNSPolicy: Sendable {
             let candidate = parts.joined(separator: ".")
             if blocklist.contains(candidate) { return candidate }
             parts.removeFirst()
-            if blocklist.contains("*." + parts.joined(separator: ".")) { return true }
+            let wildcard = "*." + parts.joined(separator: ".")
+            if blocklist.contains(wildcard) { return wildcard }
         }
         return nil
     }
@@ -243,8 +244,10 @@ struct DNSPolicy: Sendable {
     /// Every entry that would cover `domain`, nearest first.
     static func coveringEntries(of domain: String) -> [String] {
         let parts = domain.split(separator: ".")
-        return [domain] + parts.indices.dropFirst().filter { parts.count - $0 >= 2 }
-            .map { parts[$0...].joined(separator: ".") }
+        return [domain] + parts.indices.dropFirst().flatMap { start -> [String] in
+            let parent = parts[start...].joined(separator: ".")
+            return parts.count - start >= 2 ? ["*." + parent, parent] : ["*." + parent]
+        }
     }
 }
 

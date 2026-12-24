@@ -530,8 +530,8 @@ public final class RuleStore: @unchecked Sendable {
         do {
             try exec("""
             UPDATE blocklists SET entry_count=(SELECT COUNT(*) FROM blocklist_entries
-                WHERE blocklist_id=blocklists.id AND instr(domain, '*')=0)
-                WHERE id IN (SELECT blocklist_id FROM blocklist_entries WHERE instr(domain, '*')>0);
+                WHERE blocklist_id=COALESCE(blocklists.names_key, blocklists.id) AND instr(domain, '*')=0)
+                WHERE COALESCE(names_key, id) IN (SELECT blocklist_id FROM blocklist_entries WHERE instr(domain, '*')>0);
             """)
             try exec("DELETE FROM blocklist_entries WHERE instr(domain, '*')>0;")
             try setSettingLocked("blocklist_wildcards_reread", "1")
@@ -1543,7 +1543,7 @@ public final class RuleStore: @unchecked Sendable {
             var stmt: OpaquePointer?
             defer { if stmt != nil { sqlite3_finalize(stmt) } }
             let marks = Array(repeating: "?", count: entries.count).joined(separator: ",")
-            guard sqlite3_prepare_v2(db, "SELECT DISTINCT blocklist_id FROM blocklist_entries WHERE domain IN (\(marks));",
+            guard sqlite3_prepare_v2(db, "SELECT id FROM blocklists WHERE COALESCE(names_key, id) IN (SELECT blocklist_id FROM blocklist_entries WHERE domain IN (\(marks)));",
                                      -1, &stmt, nil) == SQLITE_OK else { return [] }
             for (index, entry) in entries.enumerated() {
                 sqlite3_bind_text(stmt, Int32(index + 1), entry, -1, SQLITE_TRANSIENT)
