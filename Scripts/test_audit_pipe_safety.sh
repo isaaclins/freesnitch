@@ -69,6 +69,33 @@ fi
 # sed -n 1p instead of head -1, or read_all_then.
 early_readers() {
   perl -ne '
+    # Hides |, &, ; and ) inside quotes, where they are part of an awk program
+    # or a pattern and not the end of the command. A "$(...)" is shell again.
+    sub hide_quoted {
+      my ($text) = @_;
+      my $out = "";
+      my @in = ("shell");
+      my $hide = sub { (my $part = shift) =~ tr/|&;)/,/; $out .= $part };
+      while (1) {
+        my $quoted = $in[-1] eq "quotes";
+        if (!$quoted && $text =~ /\G(\x27[^\x27]*\x27)/gc) { $hide->($1) }
+        elsif ($text =~ /\G(\\.)/gc) { $hide->($1) }
+        elsif ($text =~ /\G"/gc) {
+          if ($quoted) { pop @in } else { push @in, "quotes" }
+          $out .= "\"";
+        }
+        elsif ($text =~ /\G(\$\()/gc || (!$quoted && $text =~ /\G(\()/gc)) {
+          push @in, "shell";
+          $out .= $1;
+        }
+        elsif (!$quoted && $text =~ /\G\)/gc) {
+          pop @in if @in > 1;
+          $out .= ")";
+        }
+        elsif ($text =~ /\G(.)/gcs) { if ($quoted) { $hide->($1) } else { $out .= $1 } }
+        else { return $out }
+      }
+    }
     sub check {
       my $line = $text; $text = "";
       return if $line =~ /^\s*#/;
@@ -77,22 +104,27 @@ early_readers() {
       # scripts only quote it.
       $line =~ s{/usr/bin/readlink /usr/local/bin/\w+ [|] /usr/bin/grep -qxF}{}g;
       $line =~ s/END\s*\{[^}]*\}//g;
-      my $pipe = qr/(?:^|[^|])\|&?\s*(?:\w+=\S*\s+|command\s+)*(?:\/\S*\/)?/;
+      # As written too, which finds a pipeline inside quotes, as in bash -c.
+      print "$ARGV:$start: $shown\n" if reads_early($line) || reads_early(hide_quoted($line));
+    }
+    sub reads_early {
+      my ($line) = @_;
+      my $pipe = qr/(?:^|[^|])\|&?\s*(?:[({]\s*)*(?:\w+=\S*\s+|command\s+)*(?:\/\S*\/)?/;
       my $grep = qr/$pipe(?:[efz]?grep|rg)\b[^|&;)]*?\s/;
       my $status = $line =~ /$grep-[A-Za-z0-9]*q/ || $line =~ /$grep--(?:quiet|silent)/;
       my $output = $line =~ /$grep(?:-[A-Za-z0-9]*m|--max-count)/
         || $line =~ /${pipe}head\b/
-        || $line =~ /${pipe}sed\b[^|]*[0-9\/;{ ]q\b/
+        || $line =~ /${pipe}sed\b[^|]*[0-9\/;,{ ]q\b/
         || $line =~ /${pipe}awk\b[^|]*\bexit\b/;
-      print "$ARGV:$start: $shown\n" if $status || ($output && $line !~ /\|\|\s*true/);
+      return $status || ($output && $line !~ /\|\|\s*true/);
     }
     chomp;
     check() if $text ne "" && !$more && !/^\s*\|(?!\|)/;
     $start = $. if $text eq "";
     $text .= $_;
     # An awk program goes on until its single quote closes.
-    my $awk = $text =~ /.*[^|]\|&?\s*awk\b(.*)/ ? $1 : "";
-    $more = $text !~ /^\s*#/ && ($text =~ s/\\$/ / || $text =~ /(?:^|[^|])\|&?\s*$/
+    my $awk = $text =~ /.*[^|]\|&?\s*(?:[({]\s*)*awk\b(.*)/ ? $1 : "";
+    $more = $text !~ /^\s*#/ && ($text =~ s/\\$/ / || $text =~ /(?:^|[^|])\|&?\s*[({]?\s*$/
       || ($awk =~ tr/\x27//) % 2);
     if (eof) { check() if $text ne ""; $more = 0; close ARGV }
   ' "$@"
@@ -122,6 +154,22 @@ expect_found yes $'awk 1 "$f" PIPE awk \'\n  /needle/ { print; exit }\n\''
 expect_found yes 'awk 1 "$f" PIPE grep -e needle -q'
 expect_found yes 'awk 1 "$f" PIPE grep -A 3 -q needle'
 expect_found yes 'awk 1 "$f" PIPE grep needle -q'
+# A | inside an awk program or a pattern does not end the command (#887).
+expect_found yes $'awk 1 "$f" PIPE awk \'/(case PIPE})/ {exit} {print}\''
+expect_found yes $'awk 1 "$f" PIPE awk \'a PIPEPIPE b {exit} {print}\''
+expect_found yes $'awk 1 "$f" PIPE awk \'\n  a PIPEPIPE /b PIPE c/ { print; exit }\n\''
+expect_found yes $'body="$(awk 1 "$f" PIPE awk \'/(a PIPE b)/ {exit} {print}\')"'
+expect_found yes 'awk 1 "$f" PIPE awk "/a PIPE b/ {exit} {print}"'
+expect_found yes $'awk 1 "$f" PIPE grep -E \'aPIPEb\' -q'
+expect_found yes 'awk 1 "$f" PIPE grep -E "(a;b)&" -q'
+expect_found yes 'awk 1 "$f" PIPE { grep -q needle; }'
+expect_found yes 'awk 1 "$f" PIPE (grep -q needle)'
+expect_found yes $'awk 1 "$f" PIPE {\n  grep -q needle\n}'
+expect_found yes $'bash -c \'awk 1 "$f" PIPE grep -q needle\''
+expect_found no $'awk 1 "$f" PIPE awk \'/a PIPE b/ { n++ } END { exit !(n PIPEPIPE m) }\''
+expect_found no $'awk 1 "$f" PIPE awk \'/a PIPE b/ {print}\' PIPEPIPE exit 1'
+expect_found no $'awk 1 "$f" PIPE read_all_then awk \'/(case PIPE})/ {exit} {print}\''
+expect_found no $'awk 1 "$f" PIPE grep -E \'aPIPEb\' >"$out"; grep -q other "$out"'
 expect_found no 'grep -q needle <<<"$body"'
 expect_found no 'awk 1 "$f" PIPE grep needle >"$out" && grep -q other "$out"'
 expect_found no $'awk 1 "$f" PIPE awk \'\n  /needle/ { found = 1 }\n  END { exit !found }\n\''
