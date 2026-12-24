@@ -64,6 +64,23 @@ struct Checks {
     mutating func expect(_ ok: Bool, _ message: String) {
         if ok { print("  ok   \(message)") } else { print("  FAIL \(message)"); failures += 1 }
     }
+    /// A lookup's reply code, and whatever else has to hold once it is there.
+    /// A failure says what came back.
+    mutating func expect(_ reply: Reply, rcode: UInt8, and rest: @autoclosure () -> Bool = true, _ message: String) {
+        let ok = reply.rcode == rcode && rest()
+        expect(ok, ok ? message : "\(message) (wanted rcode \(rcode), got \(reply))")
+    }
+}
+
+/// What one lookup got back, and how many the proxy counted while it ran:
+/// 0 means the lookup never reached it.
+struct Reply: CustomStringConvertible {
+    let rcode: UInt8?
+    let answers: [String]
+    let counted: Int
+    var description: String {
+        "\(rcode.map { "rcode \($0)" } ?? "no reply"), answers \(answers), lookups the proxy counted meanwhile: \(counted)"
+    }
 }
 
 struct FakeFailure: Error {}
@@ -201,15 +218,16 @@ final class NoReplies {
     private let lock = NSLock()
     private var names: [String] = []
     var count: Int { lock.lock(); defer { lock.unlock() }; return names.count }
-    func add(_ name: String) {
+    func add(_ name: String, counted: Int) {
         lock.lock(); names.append(name); lock.unlock()
-        print("  FAIL no reply to the lookup of \(name) within 8 s")
+        print("  FAIL no reply to the lookup of \(name) within 8 s, lookups the proxy counted meanwhile: \(counted)")
     }
 }
 let noReplies = NoReplies()
 
-/// One UDP lookup against the proxy; the reply's rcode, or nil on no reply.
-func ask(_ name: String, port: UInt16) -> (rcode: UInt8, answers: [String])? {
+/// One UDP lookup against the proxy; the reply's rcode is nil on no reply.
+func ask(_ name: String, _ proxy: DNSProxy, port: UInt16) -> Reply {
+    let before = proxy.statistics.queries
     let conn = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .udp)
     let done = DispatchSemaphore(value: 0)
     let result = Box<(UInt8, [String])?>(nil)
@@ -221,8 +239,9 @@ func ask(_ name: String, port: UInt16) -> (rcode: UInt8, answers: [String])? {
     }
     _ = done.wait(timeout: .now() + 8)
     conn.cancel()
-    if result.value == nil { noReplies.add(name) }
-    return result.value.map { (rcode: $0.0, answers: $0.1) }
+    let reply = Reply(rcode: result.value?.0, answers: result.value?.1 ?? [], counted: proxy.statistics.queries - before)
+    if reply.rcode == nil { noReplies.add(name, counted: reply.counted) }
+    return reply
 }
 
 /// A UDP port nothing holds on 127.0.0.1. Below 49152, where the ports start
@@ -436,28 +455,28 @@ struct Verify {
             checks.expect(SystemDNSProbe.answers(name: DNSProxy.probeName, port: port), "the proxy answers the watchdog")
             checks.expect(proxy.statistics.queries == before, "the watchdog's lookup is not counted")
 
-            checks.expect(ask("site.example", port: port)?.rcode == 3, "switch off: Silent Deny still refuses an unnamed lookup")
+            checks.expect(ask("site.example", proxy, port: port), rcode: 3, "switch off: Silent Deny still refuses an unnamed lookup")
             proxy.mode = .silentAllow
-            checks.expect(ask("site.example", port: port)?.rcode == 2 && upstream.asked.isEmpty,
+            checks.expect(ask("site.example", proxy, port: port), rcode: 2, and: upstream.asked.isEmpty,
                           "switch off: nothing goes to plain DNS, a DoH failure is SERVFAIL")
             checks.expect(proxy.plainFallbacks.count() == 0, "switch off: nothing is counted as unencrypted")
             proxy.mode = .silentDeny
 
             proxy.systemFallback = ["127.0.0.1"]
-            let viaFallback = ask("site.example", port: port)
-            checks.expect(viaFallback?.rcode == 0 && viaFallback?.answers == ["1.2.3.4"],
+            let viaFallback = ask("site.example", proxy, port: port)
+            checks.expect(viaFallback, rcode: 0, and: viaFallback.answers == ["1.2.3.4"],
                           "switch on: an unnamed lookup is answered, through plain DNS when DoH fails")
             checks.expect(proxy.plainFallbacks.count() == 1,
                           "the lookup that fell back is counted as unencrypted: \(proxy.plainFallbacks.count())")
-            checks.expect(ask("ads.example", port: port)?.rcode == 3, "switch on: the blocklist still refuses")
+            checks.expect(ask("ads.example", proxy, port: port), rcode: 3, "switch on: the blocklist still refuses")
             proxy.applyPolicy(mode: .silentDeny, rules: [Rule(remoteHost: "denied.example", action: .deny)])
-            checks.expect(ask("denied.example", port: port)?.rcode == 3, "switch on: a deny rule naming the host still refuses")
+            checks.expect(ask("denied.example", proxy, port: port), rcode: 3, "switch on: a deny rule naming the host still refuses")
             checks.expect(proxy.plainFallbacks.count() == 1, "refused lookups never leave, so they are not counted")
 
             proxy.dohURL = "https://doh.example/dns-query"
             let started = Date()
-            let host = ask("doh.example", port: port)
-            checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
+            let host = ask("doh.example", proxy, port: port)
+            checks.expect(host, rcode: 0, and: upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "switch on: the DoH server's own name goes straight to plain DNS")
             checks.expect(proxy.plainFallbacks.count() == 1,
                           "the DoH server's own name is not counted: it says nothing about DoH working")
@@ -523,7 +542,7 @@ struct Verify {
             try startListening(proxy, port: port)
             defer { proxy.stop() }
 
-            _ = ask("before.example", port: port)
+            _ = ask("before.example", proxy, port: port)
             checks.expect(asked.value == ["before.example"], "not pointed: Alert mode asks about a lookup as before: \(asked.value)")
 
             // The user points the Mac at the proxy. The very next lookups are
@@ -531,20 +550,20 @@ struct Verify {
             pointed.value = ["127.0.0.1"]
             clock.value += proxy.handPointedRefresh
             let started = Date()
-            let host = ask("doh.example", port: port)
-            checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
+            let host = ask("doh.example", proxy, port: port)
+            checks.expect(host, rcode: 0, and: upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "pointed: the DoH server's hostname goes straight to plain DNS, no deadlock")
             checks.expect(asked.value == ["before.example"], "pointed: Alert mode does not ask about lookups as dns: \(asked.value)")
-            let site = ask("example.com", port: port)
-            checks.expect(site?.rcode == 2 && !upstream.asked.contains("example.com"),
+            let site = ask("example.com", proxy, port: port)
+            checks.expect(site, rcode: 2, and: !upstream.asked.contains("example.com"),
                           "pointed by hand: a lookup DoH can't answer stays off plain DNS, as before")
             checks.expect(proxy.plainFallbacks.count() == 0, "pointed by hand: nothing went out unencrypted")
             checks.expect(asked.value == ["before.example"], "and is not asked about: \(asked.value)")
-            checks.expect(ask("ads.example", port: port)?.rcode == 3, "pointed: the blocklist still refuses")
+            checks.expect(ask("ads.example", proxy, port: port), rcode: 3, "pointed: the blocklist still refuses")
             proxy.applyPolicy(mode: .alert, rules: [Rule(remoteHost: "denied.example", action: .deny)])
-            checks.expect(ask("denied.example", port: port)?.rcode == 3, "pointed: a deny rule naming the host still refuses")
+            checks.expect(ask("denied.example", proxy, port: port), rcode: 3, "pointed: a deny rule naming the host still refuses")
             proxy.applyPolicy(mode: .alert, rules: [Rule(remoteHost: "asked.example", action: .ask)])
-            _ = ask("asked.example", port: port)
+            _ = ask("asked.example", proxy, port: port)
             checks.expect(asked.value == ["before.example", "asked.example"], "pointed: an ask rule naming the host still asks: \(asked.value)")
 
             proxy.systemFallback = ["127.0.0.1"]
@@ -554,7 +573,7 @@ struct Verify {
             proxy.systemFallback = nil
 
             clock.value += proxy.handPointedRefresh
-            _ = ask("after.example", port: port)
+            _ = ask("after.example", proxy, port: port)
             checks.expect(asked.value.last == "after.example", "set back: the next lookup is asked about again: \(asked.value)")
 
             // A settings read that hangs: a burst of lookups arriving during it
@@ -564,7 +583,7 @@ struct Verify {
             proxy.handPointed = { reads.value += 1; release.wait(); return nil }
             clock.value += proxy.handPointedRefresh
             let burstStart = Date()
-            DispatchQueue.concurrentPerform(iterations: 20) { i in _ = ask("burst\(i).example", port: port) }
+            DispatchQueue.concurrentPerform(iterations: 20) { i in _ = ask("burst\(i).example", proxy, port: port) }
             let burst = Date().timeIntervalSince(burstStart)
             checks.expect(burst < 1.5, "20 lookups during a hanging settings read take one short wait, not one each: \(burst) s")
             checks.expect(reads.value == 1, "and only one read runs: \(reads.value)")
