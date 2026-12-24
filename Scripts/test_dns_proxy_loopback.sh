@@ -231,16 +231,24 @@ func lookups(_ ids: [UInt16], _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) 
     return ids.count - missing.count
 }
 
-/// Squats `proto` on host:port without address reuse; nil if it can't.
+/// Squats `proto` on host:port without address reuse; nil if it can't. A taken
+/// port is reported to the state handler, so that ends the wait at once.
 func squat(_ proto: String, _ host: NWEndpoint.Host, _ port: NWEndpoint.Port) -> NWListener? {
     let params: NWParameters = proto == "udp" ? .udp : .tcp
     params.requiredLocalEndpoint = .hostPort(host: host, port: port)
     guard let l = try? NWListener(using: params) else { return nil }
-    let ready = DispatchSemaphore(value: 0)
+    let settled = DispatchSemaphore(value: 0)
+    var bound = false
     l.newConnectionHandler = { $0.cancel() }
-    l.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+    l.stateUpdateHandler = { state in
+        switch state {
+        case .ready: bound = true; settled.signal()
+        case .failed: settled.signal()
+        default: break
+        }
+    }
     l.start(queue: DispatchQueue(label: "squat"))
-    guard ready.wait(timeout: .now() + 5) == .success else { l.cancel(); return nil }
+    guard settled.wait(timeout: .now() + 5) == .success, bound else { l.cancel(); return nil }
     return l
 }
 /// Cancels `l` and waits until it has let go of its port.
