@@ -281,6 +281,15 @@ enum WebContentProcess {
         return String(path[..<app.upperBound])
     }
 
+    /// What a connection's app is called wherever rows and log lines name it:
+    /// the app a page is for, the general title when that is unknown, else the
+    /// process. Nil when the process has no name.
+    static func appName(for connection: Connection) -> String? {
+        if let app = connection.webContentAppName { return app }
+        if matches(processName: connection.processName, path: connection.processPath) { return title }
+        return connection.processName.isEmpty ? nil : connection.processName
+    }
+
     /// Where macOS keeps WebKit: the system frameworks, the cryptex Safari
     /// and the OS are updated through, and the staged copy older macOS
     /// versions load a newer Safari's WebKit from. A process with the same

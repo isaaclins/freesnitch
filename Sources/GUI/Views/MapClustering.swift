@@ -126,7 +126,7 @@ enum MapClusterEngine {
             hasher.combine(connection.remoteHost)
             hasher.combine(connection.remoteIP)
             hasher.combine(connection.processName)
-            hasher.combine(connection.webContentAppName)
+            hasher.combine(connection.webContentApp)
             hasher.combine(connection.bytesIn)
             hasher.combine(connection.bytesOut)
             hasher.combine(connection.lastSeen)
@@ -313,8 +313,7 @@ enum MapClusterEngine {
             hasher.combine(Int((latitude * 1000).rounded()))
             hasher.combine(Int((longitude * 1000).rounded()))
             locations.insert(hasher.finalize())
-            let app = connection.webContentAppName
-                ?? (connection.processName.isEmpty ? String(localized: "Unknown app") : connection.processName)
+            let app = WebContentProcess.appName(for: connection) ?? String(localized: "Unknown app")
             apps[app, default: 0] &+= traffic
 
             // The node sits on a real endpoint estimate, not on a moving

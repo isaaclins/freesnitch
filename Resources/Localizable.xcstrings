@@ -1,12 +1,32 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allowed %@ to reach %@ with the rule just remembered for web content from Safari and other apps." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для веб-контента из Safari и других приложений."
+          }
+        }
+      }
+    },
     "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Blocked %@ from reaching %@ with the rule just remembered for web content from Safari and other apps." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для веб-контента из Safari и других приложений."
           }
         }
       }
@@ -3435,6 +3455,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Allowed %@ to reach %@ without asking, because web content from Safari and other apps already reaches it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён без запроса, так как веб-контент из Safari и других приложений уже обращается к нему."
           }
         }
       }
