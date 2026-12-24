@@ -33,11 +33,9 @@ fail() { printf 'blocklist failure reaches app: FAIL: %s\n' "$*" >&2; exit 1; }
 # 4. The two ends of the signal, in the shipping sources.
 HS="$ROOT/Sources/Helper/HelperService.swift"
 HC="$ROOT/Sources/GUI/App/HelperClient.swift"
-awk '/blocklists.onDomainRefreshFinished = /{on=1} on{print} on&&/^        }$/{exit}' "$HS" \
-  | grep -q 'notifyLog(level: "info", message: AppConstants.blocklistsDownloadedLogMessage)' \
+grep -q 'notifyLog(level: "info", message: AppConstants.blocklistsDownloadedLogMessage)' <<<"$(awk '/blocklists.onDomainRefreshFinished = /{on=1} on{print} on&&/^        }$/{exit}' "$HS")" \
   || fail "HelperService no longer sends the end-of-round signal from onDomainRefreshFinished"
-awk '/func notifyLog\(level: String, message: String\)/{on=1} on{print} on&&/appendLog/{exit}' "$HC" \
-  | grep -q 'if ProfileClient.shared.takeBlocklistDownloadSignal(message) { return }' \
+grep -q 'if ProfileClient.shared.takeBlocklistDownloadSignal(message) { return }' <<<"$(awk '/func notifyLog\(level: String, message: String\)/{on=1} on{print} on&&/appendLog/{exit}' "$HC")" \
   || fail "HelperEventReceiver.notifyLog no longer hands the signal to ProfileClient before the activity log"
 
 cat > "$TMP/verify.swift" <<'SWIFT'
@@ -235,5 +233,5 @@ xcrun swiftc -parse-as-library \
   "$ROOT/Sources/GUI/App/DemoMode.swift" \
   "$ROOT/Sources/GUI/App/BlocklistEntriesDemo.swift" \
   "$TMP/verify.swift" \
-  -lsqlite3 -o "$TMP/verify" 2>"$TMP/build.log" || { grep -E "error" "$TMP/build.log" | head -20 >&2; fail "the harness did not compile"; }
+  -lsqlite3 -o "$TMP/verify" 2>"$TMP/build.log" || { grep -E "error" "$TMP/build.log" | sed -n 1,20p >&2 || true; fail "the harness did not compile"; }
 "$TMP/verify"

@@ -203,7 +203,7 @@ if grep -q 'case .noticeAndReread' <<<"$set_body" && grep -q 'self.errorMessage 
 else
   fail "setRecording no longer reports and re-reads after a lost answer"
 fi
-if grep -q 'onChange(of: state.helperConnected)' "$VIEW" && grep -A2 'onChange(of: state.helperConnected)' "$VIEW" | grep -q 'refreshRecordingSetting'; then
+if grep -q 'onChange(of: state.helperConnected)' "$VIEW" && grep -q 'refreshRecordingSetting' <<<"$(grep -A2 'onChange(of: state.helperConnected)' "$VIEW")"; then
   pass "a reconnected helper is asked for the setting again"
 else
   fail "Insights no longer re-reads the setting when the helper reconnects"

@@ -517,22 +517,22 @@ echo "install location: PASS: the move never deletes the installed copy"
 grep -q 'versionState, installState != .wrongLocation' "$ROOT/Sources/GUI/Views/HelperBanner.swift" \
   || { echo "install location: FAIL: a helper mismatch can hide the Move banner of a copy outside Applications" >&2; exit 1; }
 echo "install location: PASS: a copy outside Applications shows Move before Repair Helper"
-grep -B1 'let info = BannerInfo(helperOtherCopy:' "$ROOT/Sources/GUI/Views/HelperBanner.swift" | grep -q 'helperInstallState != .wrongLocation' \
+grep -q 'helperInstallState != .wrongLocation' <<<"$(grep -B1 'let info = BannerInfo(helperOtherCopy:' "$ROOT/Sources/GUI/Views/HelperBanner.swift")" \
   || { echo "install location: FAIL: the other-copy warning can hide the Move banner" >&2; exit 1; }
 echo "install location: PASS: a copy outside Applications shows Move before the other-copy warning"
 helper_swift="$ROOT/Sources/GUI/App/HelperClient.swift"
 awk '/func reregisterAfterCopy/ { inside = 1 } inside && /unregister/ { bad = 1 } inside && /^    }$/ { inside = 0 } END { exit bad ? 1 : 0 }' "$helper_swift" \
   && grep -q 'if isInUserApplications(original) {' "$ROOT/Sources/GUI/App/InstallLocation.swift" \
-  && grep -A4 'let reregister = InstallLocation.takeReregisterRequest()' "$helper_swift" | grep -q 'case .alreadyEnabled:' \
+  && grep -q 'case .alreadyEnabled:' <<<"$(grep -A4 'let reregister = InstallLocation.takeReregisterRequest()' "$helper_swift")" \
   || { echo "install location: FAIL: the copy out of ~/Applications doesn't hand the helper over, or the handover can unregister" >&2; exit 1; }
 echo "install location: PASS: a copy out of ~/Applications registers the helper again from /Applications, without unregistering"
 awk '/func reregisterLoginItem/ { inside = 1 } inside && /unregister/ { bad = 1 } inside && /^    }$/ { inside = 0 } END { exit bad ? 1 : 0 }' "$helper_swift" \
-  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -q 'InstallLocation.needsRenameHandover()' \
-  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -q 'let helperMoved = reregisterAfterCopy(service)' \
-  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -q 'let loginItemMoved = reregisterLoginItem()' \
-  && grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -A1 'if helperMoved && loginItemMoved {' | grep -q 'InstallLocation.markRenameHandoverDone()' \
+  && grep -q 'InstallLocation.needsRenameHandover()' <<<"$(grep -A16 'case .alreadyEnabled:' "$helper_swift")" \
+  && grep -q 'let helperMoved = reregisterAfterCopy(service)' <<<"$(grep -A16 'case .alreadyEnabled:' "$helper_swift")" \
+  && grep -q 'let loginItemMoved = reregisterLoginItem()' <<<"$(grep -A16 'case .alreadyEnabled:' "$helper_swift")" \
+  && grep -q 'InstallLocation.markRenameHandoverDone()' <<<"$(grep -A16 'case .alreadyEnabled:' "$helper_swift" | grep -A1 'if helperMoved && loginItemMoved {')" \
   && awk '/private func reregisterLoginItem/ { inside = 1 } inside && /catch/ { c = 1 } c && /return false/ { ok = 1 } inside && /^    }$/ { inside = 0 } END { exit ok ? 0 : 1 }' "$helper_swift" \
-  && grep -B2 'if InstallLocation.renameLegacyBundleAtLaunch() { return }' "$ROOT/Sources/GUI/App/FreeSnitchApp.swift" | grep -q 'An update from FreeSnitch' \
+  && grep -q 'An update from FreeSnitch' <<<"$(grep -B2 'if InstallLocation.renameLegacyBundleAtLaunch() { return }' "$ROOT/Sources/GUI/App/FreeSnitchApp.swift")" \
   || { echo "install location: FAIL: the first launch as FreeFirewall.app doesn't hand the helper and login item over, or can unregister them" >&2; exit 1; }
 echo "install location: PASS: the first launch as FreeFirewall.app registers the helper and login item again, without unregistering, and keeps trying until both registered"
 app_swift="$ROOT/Sources/GUI/App/FreeSnitchApp.swift"

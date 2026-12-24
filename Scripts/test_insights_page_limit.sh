@@ -71,7 +71,7 @@ fi
 for pair in hasMoreApps:apps.count hasMoreUnresolved:unresolved.count hasMoreFindings:findings.count \
             hasMoreProposals:proposalsCursor.nextOffset; do
   has="${pair%%:*}"; length="${pair##*:}"; list="${length%%.*}"; list="${list%Cursor}"
-  if grep -A1 "listFooter(hasMore: model\.$has," "$VIEW" | grep -qF "loaded: model.$length"; then
+  if grep -qF "loaded: model.$length" <<<"$(grep -A1 "listFooter(hasMore: model\.$has," "$VIEW")"; then
     pass "the $list footer judges its own list"
   else
     fail "the $list footer does not pass its own list length"

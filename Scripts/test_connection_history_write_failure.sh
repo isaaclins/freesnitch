@@ -201,8 +201,8 @@ xcrun swiftc -parse-as-library \
 # read the rows, so a failure that starts in between is not missed.
 for fn in 'func connections(' 'func blocked(' 'func denied(' 'func summary('; do
   body="$(awk -v f="$fn" 'index($0, f) {p=1} p {print} p && /^    }$/ {exit}' "$ROOT/Sources/CLI/CLIRunner.swift")"
-  rows_line="$(grep -n 'try await helper\.\(connections\|recentBlocked\|recentDenied\)' <<<"$body" | head -1 | cut -d: -f1)"
-  warn_line="$(grep -n 'savedRowsWarning(' <<<"$body" | head -1 | cut -d: -f1)"
+  rows_line="$(grep -n 'try await helper\.\(connections\|recentBlocked\|recentDenied\)' <<<"$body" | sed -n 1p | cut -d: -f1)"
+  warn_line="$(grep -n 'savedRowsWarning(' <<<"$body" | sed -n 1p | cut -d: -f1)"
   if [ -z "$rows_line" ] || [ -z "$warn_line" ] || [ "$warn_line" -le "$rows_line" ]; then
     echo "connection history harness: FAIL: CLI $fn must read the save warning after the rows" >&2
     exit 1

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The firewall safety audit must not fail because grep -q stopped reading early.
+# The safety audit and the harnesses must not fail because grep -q stopped reading early.
 #
 # grep -q exits at its first match. When its input comes through a pipe whose
 # writer is still sending, that writer dies of SIGPIPE, and under pipefail the
 # check fails although the text it looks for is there. On a loaded CI runner
 # this failed the audit at random (#411). This replays that failure with a body
 # big enough to make it certain, checks the audit's way of matching survives
-# it, and keeps the audit free of checks that read a pipe with grep -q.
+# it, and keeps every script here free of checks that read a pipe with grep -q.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,7 +27,9 @@ eval "$helper"
 body="needle"$'\n'"$(awk 'BEGIN { for (i = 0; i < 200000; i++) print "filler line " i " of a long Swift function body" }')"
 
 # The old form: this is the failure the audit hit, made certain by the size.
-if (printf '%s\n' "$body" | grep -Fq 'needle') 2>/dev/null; then
+# The reader sits in an array so the search below does not report this line.
+stops_early=(grep -Fq 'needle')
+if (printf '%s\n' "$body" | "${stops_early[@]}") 2>/dev/null; then
   fail "the replay did not reproduce the broken pipe, so it proves nothing"
 fi
 
@@ -58,24 +60,85 @@ if (cd "$ROOT" && printf '' | read_all_then rg -q 'read_all_then'); then
   fail "read_all_then made rg search the current directory on empty input"
 fi
 
-# No check in the audit may read a pipe with a reader that can stop early
-# (grep -q, grep -m, rg -q, head, an awk program that exits before END), unless
-# read_all_then drains the pipe for it or the result is thrown away with || true.
-offenders="$(perl -ne '
-  next if /\|\|\s*true/;
-  my $line = $_;
-  $line =~ s/END\s*\{[^}]*\}//g;
-  my $pipe = qr/(?:^|[^|])\|\s*/;
-  if ($line =~ /$pipe(?:grep|rg)(?:\s+-[A-Za-z0-9]+)*\s+-[A-Za-z]*[qm]/
-      || $line =~ /$pipe(?:head|tail\s+-[A-Za-z]*q)\b/
-      || $line =~ /$pipe(?:grep|rg)(?:\s+-[A-Za-z0-9]+)*\s+--(?:quiet|max-count)/
-      || $line =~ /$pipe(?:awk)\b[^|]*\bexit\b/) {
-    print "$.: $_";
-  }
-' "$AUDIT")"
+# No script that sets pipefail may read a pipe with a reader that can stop early
+# (grep -q, grep -m, rg -q, head, sed with q, an awk program that exits before
+# END), unless read_all_then drains the pipe for it. Outside grep -q, whose exit
+# status is the whole answer, a result kept with || true is fine too. A pipeline
+# split over several lines counts as one. Other harnesses had the same random
+# failure as the audit (#884). Use a here-string (grep -q x <<<"$text"),
+# sed -n 1p instead of head -1, or read_all_then.
+early_readers() {
+  perl -ne '
+    sub check {
+      my $line = $text; $text = "";
+      return if $line =~ /^\s*#/;
+      my $shown = $line;
+      # The command the app installs runs under plain sh, without pipefail; the
+      # scripts only quote it.
+      $line =~ s{/usr/bin/readlink /usr/local/bin/\w+ [|] /usr/bin/grep -qxF}{}g;
+      $line =~ s/END\s*\{[^}]*\}//g;
+      my $pipe = qr/(?:^|[^|])\|&?\s*(?:\w+=\S*\s+|command\s+)*(?:\/\S*\/)?/;
+      my $grep = qr/$pipe(?:[efz]?grep|rg)\b[^|&;)]*?\s/;
+      my $status = $line =~ /$grep-[A-Za-z0-9]*q/ || $line =~ /$grep--(?:quiet|silent)/;
+      my $output = $line =~ /$grep(?:-[A-Za-z0-9]*m|--max-count)/
+        || $line =~ /${pipe}head\b/
+        || $line =~ /${pipe}sed\b[^|]*[0-9\/;{ ]q\b/
+        || $line =~ /${pipe}awk\b[^|]*\bexit\b/;
+      print "$ARGV:$start: $shown\n" if $status || ($output && $line !~ /\|\|\s*true/);
+    }
+    chomp;
+    check() if $text ne "" && !$more && !/^\s*\|(?!\|)/;
+    $start = $. if $text eq "";
+    $text .= $_;
+    # An awk program goes on until its single quote closes.
+    my $awk = $text =~ /.*[^|]\|&?\s*awk\b(.*)/ ? $1 : "";
+    $more = $text !~ /^\s*#/ && ($text =~ s/\\$/ / || $text =~ /(?:^|[^|])\|&?\s*$/
+      || ($awk =~ tr/\x27//) % 2);
+    if (eof) { check() if $text ne ""; $more = 0; close ARGV }
+  ' "$@"
+}
+
+# The search has to find the forms it forbids and leave the safe ones alone.
+# PIPE stands for | so that these samples are not findings themselves.
+samples="$(mktemp -d)"
+trap 'rm -rf "$samples"' EXIT
+expect_found() {  # expect_found <yes|no> <shell text>
+  local found=no
+  printf '%s\n' "${2//PIPE/|}" >"$samples/sample.sh"
+  [ -z "$(early_readers "$samples/sample.sh")" ] || found=yes
+  [ "$found" = "$1" ] || fail "the search for early readers should say $1 to: $2"
+}
+expect_found yes 'printf "%s\n" "$body" PIPE grep -q needle'
+expect_found yes 'if awk 1 "$f" PIPE grep -A1 -Fq needle; then'
+expect_found yes 'awk 1 "$f" PIPE /usr/bin/grep --quiet needle'
+expect_found yes 'awk 1 "$f" PIPE grep -q needle PIPEPIPE true'
+expect_found yes $'awk 1 "$f" \\\n  PIPE grep -q needle'
+expect_found yes $'awk 1 "$f" PIPE\n  grep -q needle'
+expect_found yes $'awk 1 "$f"   \\\n  && awk 2 "$f" \\\n  PIPE grep -q needle'
+expect_found yes 'line="$(grep -n needle "$f" PIPE head -1)"'
+expect_found yes 'awk 1 "$f" PIPE sed 1q'
+expect_found yes 'awk 1 "$f" PIPE awk "/needle/ { print; exit }"'
+expect_found yes $'awk 1 "$f" PIPE awk \'\n  /needle/ { print; exit }\n\''
+expect_found yes 'awk 1 "$f" PIPE grep -e needle -q'
+expect_found yes 'awk 1 "$f" PIPE grep -A 3 -q needle'
+expect_found yes 'awk 1 "$f" PIPE grep needle -q'
+expect_found no 'grep -q needle <<<"$body"'
+expect_found no 'awk 1 "$f" PIPE grep needle >"$out" && grep -q other "$out"'
+expect_found no $'awk 1 "$f" PIPE awk \'\n  /needle/ { found = 1 }\n  END { exit !found }\n\''
+expect_found no 'grep -q needle "$f" PIPEPIPE grep -q other "$f"'
+expect_found no 'awk 1 "$f" PIPE read_all_then grep -q needle'
+expect_found no 'line="$(grep -n needle "$f" PIPE head -1 PIPEPIPE true)"'
+expect_found no 'awk 1 "$f" PIPE awk "/needle/ { found = 1 } END { exit !found }"'
+expect_found no 'line="$(grep -n needle "$f" PIPE sed -n 1p)"'
+expect_found no '# awk 1 "$f" PIPE grep -q needle'
+
+scripts=()
+while IFS= read -r script; do scripts+=("$script"); done < <(grep -l pipefail "$ROOT"/Scripts/*.sh)
+[ "${#scripts[@]}" -gt 100 ] || fail "found only ${#scripts[@]} scripts with pipefail to search"
+offenders="$(early_readers "${scripts[@]}")"
 if [ -n "$offenders" ]; then
   printf '%s\n' "$offenders" >&2
-  fail "these audit checks can still fail when a reader stops early; use a here-string or read_all_then"
+  fail "these checks can fail at random when a reader stops early; use a here-string, sed -n 1p or read_all_then"
 fi
 
-echo "Audit pipe safety test passed."
+echo "Audit pipe safety test passed (${#scripts[@]} scripts searched)."

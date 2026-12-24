@@ -1076,7 +1076,7 @@ require_text "$ROOT/Sources/GUI/Views/ConnectionAlert.swift" ".onChange(of: aler
   "the alert ignores answers for a moment after the question on screen changes"
 require_text "$ROOT/Sources/GUI/Views/ConnectionAlert.swift" ".disabled(!answerable)" \
   "the Allow and Deny buttons are off while answers are held"
-if grep -A3 -F "case .unanswered:" "$APP_STATE" | grep -Fq "expireUnansweredAlert(id: id)"; then
+if grep -Fq "expireUnansweredAlert(id: id)" <<<"$(grep -A3 -F "case .unanswered:" "$APP_STATE")"; then
   pass "the registry's expiry closes the question in the app too"
 else
   fail "the registry's expiry closes the question in the app too"
