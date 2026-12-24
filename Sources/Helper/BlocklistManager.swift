@@ -580,8 +580,13 @@ final class BlocklistManager: @unchecked Sendable {
                 if host.last == "." { host.removeLast() }
                 host = host.lowercased()
                 if host.contains("/") { continue }
-                if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
-                if host.isEmpty { continue }
+                // "*.example.org" keeps its "*.", which `DNSPolicy` reads as
+                // the names below example.org (#866). A "*" anywhere else
+                // could never match a lookup, so it is not an entry.
+                let base = host.hasPrefix("*.") ? String(host.dropFirst(2)) : host
+                if base.contains("*") { continue }
+                if base == "localhost" || base == "0.0.0.0" || base == "broadcasthost" { continue }
+                if base.isEmpty { continue }
                 if cancels { cancelled.insert(host) } else { out.insert(host) }
                 if max(out.count, cancelled.count) > maxEntries { overLimit = true; return false }
             }

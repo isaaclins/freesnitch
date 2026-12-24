@@ -219,7 +219,9 @@ struct DNSPolicy: Sendable {
         PreparedRuleSet(rules: rules.filter(namesHostForEveryone))
     }
 
-    /// True when `domain`, or a parent domain of it, is on the blocklist.
+    /// True when `domain`, or a parent domain of it, is on the blocklist. A
+    /// `*.example.org` entry covers the names below example.org, never
+    /// example.org itself (#866).
     static func isBlocklisted(_ domain: String, in blocklist: Set<String>) -> Bool {
         blocklistEntry(for: domain, in: blocklist) != nil
     }
@@ -233,6 +235,8 @@ struct DNSPolicy: Sendable {
             let candidate = parts.joined(separator: ".")
             if blocklist.contains(candidate) { return candidate }
             parts.removeFirst()
+            let wildcard = "*." + parts.joined(separator: ".")
+            if blocklist.contains(wildcard) { return wildcard }
         }
         return nil
     }
@@ -240,8 +244,10 @@ struct DNSPolicy: Sendable {
     /// Every entry that would cover `domain`, nearest first.
     static func coveringEntries(of domain: String) -> [String] {
         let parts = domain.split(separator: ".")
-        return [domain] + parts.indices.dropFirst().filter { parts.count - $0 >= 2 }
-            .map { parts[$0...].joined(separator: ".") }
+        return [domain] + parts.indices.dropFirst().flatMap { start -> [String] in
+            let parent = parts[start...].joined(separator: ".")
+            return parts.count - start >= 2 ? ["*." + parent, parent] : ["*." + parent]
+        }
     }
 }
 

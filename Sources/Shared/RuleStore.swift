@@ -456,6 +456,7 @@ public final class RuleStore: @unchecked Sendable {
         try seedDefaultProfileBlocklists()
         try removeOrphanedBlocklistDataOnce()
         try moveDeadBundledBlocklistURLsOnce()
+        try dropUnreadWildcardEntriesOnce()
         try normalizeActiveProfile()
     }
 
@@ -510,6 +511,30 @@ public final class RuleStore: @unchecked Sendable {
                 }
             }
             try setSettingLocked("blocklist_dead_urls_moved", "1")
+            try exec("COMMIT;")
+        } catch {
+            try? exec("ROLLBACK;")
+            throw error
+        }
+    }
+
+    /// Earlier versions saved names with a `*` that never matched a lookup,
+    /// without the options that narrowed them: `||*.top^$denyallow=good.top`
+    /// was saved as `*.top`. Now that `*.top` blocks everything below top,
+    /// such a leftover would block more than its line says until the next
+    /// good download, so they go once (#866). None of them blocked anything,
+    /// and the next download brings back the ones that should.
+    private func dropUnreadWildcardEntriesOnce() throws {
+        guard try readSettingLocked("blocklist_wildcards_reread") == nil else { return }
+        try exec("BEGIN IMMEDIATE;")
+        do {
+            try exec("""
+            UPDATE blocklists SET entry_count=(SELECT COUNT(*) FROM blocklist_entries
+                WHERE blocklist_id=COALESCE(blocklists.names_key, blocklists.id) AND instr(domain, '*')=0)
+                WHERE COALESCE(names_key, id) IN (SELECT blocklist_id FROM blocklist_entries WHERE instr(domain, '*')>0);
+            """)
+            try exec("DELETE FROM blocklist_entries WHERE instr(domain, '*')>0;")
+            try setSettingLocked("blocklist_wildcards_reread", "1")
             try exec("COMMIT;")
         } catch {
             try? exec("ROLLBACK;")
@@ -1518,7 +1543,7 @@ public final class RuleStore: @unchecked Sendable {
             var stmt: OpaquePointer?
             defer { if stmt != nil { sqlite3_finalize(stmt) } }
             let marks = Array(repeating: "?", count: entries.count).joined(separator: ",")
-            guard sqlite3_prepare_v2(db, "SELECT DISTINCT blocklist_id FROM blocklist_entries WHERE domain IN (\(marks));",
+            guard sqlite3_prepare_v2(db, "SELECT id FROM blocklists WHERE COALESCE(names_key, id) IN (SELECT blocklist_id FROM blocklist_entries WHERE domain IN (\(marks)));",
                                      -1, &stmt, nil) == SQLITE_OK else { return [] }
             for (index, entry) in entries.enumerated() {
                 sqlite3_bind_text(stmt, Int32(index + 1), entry, -1, SQLITE_TRANSIENT)

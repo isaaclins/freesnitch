@@ -81,10 +81,15 @@ struct Verify {
         check(deny.aliasRefusal("x.ads.example")?.detail == "ads.example", "a listed target names its entry")
         check(deny.aliasRefusal("cname.example")?.kind == .rule, "a denied target names the rule")
         check(deny.aliasRefusal("fine.example") == nil && !deny.refusesAliasTarget("fine.example"), "the mode never refuses a target")
-        check(DNSPolicy.coveringEntries(of: "a.b.c.example") == ["a.b.c.example", "b.c.example", "c.example"],
-              "every entry that would cover a name, never a bare top level")
+        check(DNSPolicy.coveringEntries(of: "a.b.c.example") == ["a.b.c.example", "*.b.c.example", "b.c.example", "*.c.example", "c.example", "*.example"],
+              "every entry that would cover a name, wildcards too, never a bare top level")
+        let wild = DNSPolicy(mode: .silentAllow, blocklist: ["*.wild.example"])
+        check(wild.judge("a.b.wild.example").cause?.detail == "*.wild.example", "a wildcard entry is named as it is listed")
+        check(wild.aliasRefusal("x.wild.example")?.detail == "*.wild.example", "a target a wildcard covers names it")
+        check(wild.judge("wild.example").cause == nil, "a wildcard says nothing about its own name")
         for name in ["a.b.c.example", "example", "x.example", "."] {
-            for entry in ["a.b.c.example", "b.c.example", "c.example", "example", "x.example"] {
+            for entry in ["a.b.c.example", "b.c.example", "c.example", "example", "x.example",
+                          "*.a.b.c.example", "*.b.c.example", "*.c.example", "*.example", "*.x.example", "*"] {
                 check(DNSPolicy.isBlocklisted(name, in: [entry]) == DNSPolicy.coveringEntries(of: name).contains(entry),
                       "coverage of \(name) by \(entry) is judged alike")
             }
@@ -159,6 +164,9 @@ struct Verify {
         check(batch.count == 3 && batch[1].blocklists.isEmpty, "an allowed lookup names no list")
         log.add(DNSLookup(domain: "fine.example", blocked: false))
         check(saved.wait(timeout: .now() + 10) == .success && batches.count == 2, "the next round is written too")
+        try rules.replaceBlocklistEntries(blocklistID: lists[1].id, domains: ["*.wild.example"])
+        check(rules.blocklistNames(carrying: DNSPolicy.coveringEntries(of: "a.b.wild.example")) == [lists[1].name],
+              "a list that covers the name with a wildcard is named")
         check(rules.blocklistNames(carrying: ["' OR 1=1 --"]).isEmpty, "a hostile name matches no list")
     }
 

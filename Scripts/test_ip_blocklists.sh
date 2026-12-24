@@ -326,10 +326,44 @@ struct IPBlocklistHarness {
             checks.expect(notedPolicy.verdict(forName: name) == .deny, "DNS must block \(name)")
             checks.expect(notedPolicy.verdict(forName: "sub." + name) == .deny, "DNS must block subdomains of \(name)")
         }
-        for name in ["wildcard.example", "sub.wildcard.example"] {
-            checks.expect(notedPolicy.verdict(forName: name) == .allow,
-                          "a wildcard line has no effect; if it does now, change the sheet's note (\(name))")
+        checks.expect(notedPolicy.verdict(forName: "sub.wildcard.example") == .deny, "DNS must block what a wildcard line names")
+        checks.expect(notedPolicy.verdict(forName: "wildcard.example") == .allow,
+                      "a wildcard line must leave its own name reachable; if it does not now, change the sheet's note")
+        // Wildcards and exceptions in every spelling a list uses (#866).
+        let wild = "*.Example.org.\n0.0.0.0 *.hosts.example\n||*.adblock.example^\n*.both.example\nboth.example\n"
+                 + "*\n*.\n||*^\nads*.example\n*ads.example\n||ads.*.example^\n*.ads.*\n*.*.example\n*.localhost\n"
+                 + "@@||excepted.example^\n@@||excepted.example^|\n@@plain.example\n"
+        let wildNames: Set<String> = ["*.example.org", "*.hosts.example", "*.adblock.example", "*.both.example", "both.example"]
+        let parsedWild = BlocklistManager.parse(wild, maxEntries: wildNames.count)
+        checks.expect(parsedWild == wildNames,
+                      "only leading wildcards may count as entries, got \(String(describing: parsedWild))")
+        let wildPolicy = DNSPolicy(mode: .silentAllow, blocklist: parsedWild ?? [])
+        for name in ["ads.example.org", "a.b.example.org", "x.hosts.example", "x.adblock.example", "both.example", "x.both.example"] {
+            checks.expect(wildPolicy.verdict(forName: name) == .deny, "DNS must block \(name)")
         }
+        for name in ["example.org", "org", "badexample.org", "hosts.example", "adblock.example",
+                     "excepted.example", "x.excepted.example", "plain.example", "ads1.example"] {
+            checks.expect(wildPolicy.verdict(forName: name) == .allow, "DNS must not block \(name)")
+        }
+        checks.expect(wildPolicy.refusesAliasTarget("ads.example.org") && !wildPolicy.refusesAliasTarget("example.org"),
+                      "a wildcard must judge a CNAME target like a lookup")
+        // A wildcard whose options narrow it must not block everything below it.
+        let narrowed = "||*.top^$denyallow=good.top\n||*.shop^$third-party\n||*.kept.example^$important\n||*.end.example^|\n||*.bare.example$denyallow=a.bare.example\n"
+        checks.expect(BlocklistManager.parse(narrowed, maxEntries: 10) == ["*.kept.example", "*.end.example"],
+                      "a wildcard with narrowing options must be skipped")
+        checks.expect(BlocklistManager.parse("||*.off.example^\n||*.off.example^$badfilter\n||off.example^\n", maxEntries: 10) == ["off.example"],
+                      "$badfilter must switch off a wildcard rule, and only that one")
+        // Options without a "^" must not turn a plain name into an entry either.
+        let bare = BlocklistManager.parse("||plain.example$third-party\n||site.example$removeparam=x\n", maxEntries: 10) ?? []
+        checks.expect(!DNSPolicy.isBlocklisted("plain.example", in: bare) && !DNSPolicy.isBlocklisted("www.site.example", in: bare),
+                      "a name with options and no caret must not block the site")
+        // "Allow Anyway" on a wildcard entry opens it, and nothing else.
+        let wildAllow = BlocklistDomain.allowAnywayRule(for: "*.example.org", listName: "Wild")
+        checks.expect((try? RuleTransportBoundary.validate(rule: wildAllow)) != nil,
+                      "the helper must accept the rule Allow Anyway writes for a wildcard")
+        let wildAllowed = DNSPolicy(mode: .silentAllow, rules: [wildAllow], blocklist: parsedWild ?? [])
+        checks.expect(wildAllowed.verdict(forName: "ads.example.org") == .allow, "Allow Anyway must open a wildcard entry")
+        checks.expect(wildAllowed.verdict(forName: "x.hosts.example") == .deny, "Allow Anyway must leave other wildcards alone")
         // Adblock rules that cover less than the whole name block nothing;
         // options that change nothing for DNS keep the name (#872).
         let narrowing = ["denyallow=cdn.example", "third-party", "3p", "~third-party", "script,image", "popup",
