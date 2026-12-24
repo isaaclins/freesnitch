@@ -99,11 +99,15 @@ struct EnforcementRow: View {
         // The width has to be set before fixedSize, or the text is measured
         // unwrapped and the popover clips its last lines.
         .popover(isPresented: $showingHelp, arrowEdge: .bottom) {
-            Text(Self.blocklistExplanation)
-                .font(.callout)
-                .frame(width: 250, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(Self.blocklistExplanation)
+                Text("They only see lookups that go through FreeFirewall, so turn on Use FreeFirewall for this Mac's DNS in Settings > DNS. A listed name is then refused without an alert.")
+                Text("Most VPN apps use their own DNS while connected, which skips the lists. Settings > DNS shows whether that is happening.")
+            }
+            .font(.callout)
+            .frame(width: 250, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(14)
         }
     }
 }
