@@ -933,7 +933,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             systemDNS: systemDNSStatus,
             answersRememberRule: true,
             rebindProtection: dns.rebindProtection,
-            dohBackup: DoHBackupStatus(url: store.getSetting(dohBackupSettingKey).flatMap { $0.isEmpty ? nil : $0 },
+            dohBackup: DoHBackupStatus(url: dns.backupDoHURL,
                                        answeredRecently: dns.backupAnswers.count())
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
@@ -1450,6 +1450,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     func setDoHUpstream(url: String, reply: @escaping (Bool, String?) -> Void) {
         if let reason = DoHUpstreamValidator.rejectionReason(for: url) {
             reply(false, "Invalid DoH upstream “\(url)”: \(reason). \(DoHUpstreamValidator.remediation)")
+            return
+        }
+        guard url != dns.backupDoHURL else {
+            reply(false, "“\(url)” is already the backup DoH server. Remove the backup first, or choose a different server.")
             return
         }
         do {
