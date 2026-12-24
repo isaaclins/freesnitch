@@ -4201,6 +4201,26 @@
         }
       }
     },
+    "Block App" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Блокировка приложения"
+          }
+        }
+      }
+    },
+    "Block App…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировать приложение…"
+          }
+        }
+      }
+    },
     "Block for %@" : {
       "localizations" : {
         "ru" : {
@@ -4562,6 +4582,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выбрать приложение"
+          }
+        }
+      }
+    },
+    "Choose an app to block, even one that has never connected." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите приложение для блокировки, даже если оно ещё ни разу не подключалось."
           }
         }
       }
@@ -6085,6 +6115,16 @@
         }
       }
     },
+    "Firewall filtering with the previous rules. The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файрвол фильтрует по прежним правилам. Последнее изменение ещё не применено"
+          }
+        }
+      }
+    },
     "Firewall not filtering" : {
       "localizations" : {
         "ru" : {
@@ -6585,6 +6625,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
+          }
+        }
+      }
+    },
+    "FreeFirewall keeps filtering with the previous rules." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall продолжает фильтровать по прежним правилам."
           }
         }
       }
@@ -10153,6 +10203,16 @@
         }
       }
     },
+    "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. Wildcards like *.example.org have no effect." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подходят списки с одним именем на строку, файлы hosts и строки ||example.org^ (AdBlock). Поддомены тоже блокируются. Подстановочные знаки вида *.example.org не действуют."
+          }
+        }
+      }
+    },
     "Refreshing re-downloads this source. Your own additions and removals are kept." : {
       "localizations" : {
         "ru" : {
@@ -11983,6 +12043,16 @@
         }
       }
     },
+    "The helper is slow to answer. FreeFirewall tries again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба отвечает медленно. FreeFirewall повторит попытку автоматически."
+          }
+        }
+      }
+    },
     "The helper is still registered. Do not unregister it; run: %@" : {
       "localizations" : {
         "ru" : {
@@ -12371,6 +12441,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Описание службы в этой копии FreeFirewall отсутствует или не читается. Загрузите подписанный выпуск заново и замените эту копию."
+          }
+        }
+      }
+    },
+    "The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последнее изменение ещё не применено"
           }
         }
       }
@@ -16591,6 +16671,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Скрыть адреса назначения"
+          }
+        }
+      }
+    },
+    "Reading the list's title…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение заголовка списка…"
+          }
+        }
+      }
+    },
+    "This list doesn't say what it's called. Type a name for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом списке не указано его название. Введите имя."
+          }
+        }
+      }
+    },
+    "From the list's title" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Из заголовка списка"
+          }
+        }
+      }
+    },
+    "This address couldn't be read. Check it, or type a name to add the list anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать этот адрес. Проверьте его или введите имя, чтобы всё равно добавить список."
           }
         }
       }

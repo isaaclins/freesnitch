@@ -737,7 +737,8 @@ fi
 # off (#309).
 for writer in 'private func flushPersistence()' 'private func disableFilter()' \
               'private func removeFilterConfiguration(' 'private func restartFilterProvider()' \
-              'private func refreshFilterOffState()' 'private func reportAbandonedSettingsTurnOn('; do
+              'private func refreshFilterOffState()' 'private func reportAbandonedSettingsTurnOn(' \
+              'private func connectIfFilterIsOn()'; do
   writer_body="$(awk -v w="$writer" 'index($0, w) {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
   grep -Fq 'filterPreferences.run {' <<<"$writer_body" \
     || fail "${writer} changes the content filter preferences without waiting for the other writers"
@@ -745,7 +746,7 @@ done
 outside_writers="$(awk '
   /^    (private )?func / { fn = $0 }
   /NEFilterManager\.shared\(\)/ {
-    if (fn !~ /func (disableFilter|removeFilterConfiguration|runPersistenceCycle|runFilterRestart|refreshFilterOffState|reportAbandonedSettingsTurnOn)\(/) print NR
+    if (fn !~ /func (disableFilter|removeFilterConfiguration|runPersistenceCycle|runFilterRestart|refreshFilterOffState|reportAbandonedSettingsTurnOn|connectIfFilterIsOn)\(/) print NR
   }' "$SYSTEM_EXTENSION_MANAGER")"
 [[ -z "$outside_writers" ]] \
   || fail "NEFilterManager is used outside the serialized writers (line ${outside_writers//$'\n'/, })"

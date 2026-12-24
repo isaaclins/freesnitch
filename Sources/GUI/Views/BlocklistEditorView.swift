@@ -31,6 +31,17 @@ struct BlocklistEditorView: View {
     /// that only the Profiles page renders, behind whatever is open on top of
     /// it (#135).
     @State private var isSaving = false
+    /// The name the list at `url` gives itself (#856). It fills the Name field
+    /// only while that field is empty or still holds the last one filled in,
+    /// so a name the user typed is never replaced.
+    @State private var filledName = ""
+    @State private var titleLookup: Task<Void, Never>?
+    @State private var isReadingTitle = false
+    /// The last address read, so leaving its field doesn't read it again.
+    @State private var readSource: URL?
+    @FocusState private var focusedField: Field?
+
+    private enum Field { case name, url }
 
     enum SourceKind: String, CaseIterable, Identifiable {
         case url
@@ -51,8 +62,10 @@ struct BlocklistEditorView: View {
             Text(isCreating ? "Add Blocklist" : "Edit \(blocklist?.name ?? String(localized: "Blocklist"))")
                 .font(.headline)
             Form {
-                Section {
-                    TextField("Name", text: $name)
+                if !isCreating {
+                    Section {
+                        TextField("Name", text: $name)
+                    }
                 }
                 if isCreating {
                     Section {
@@ -67,10 +80,23 @@ struct BlocklistEditorView: View {
                             // sample address as the field's name, as a link.
                             TextField("URL", text: $url,
                                       prompt: Text(verbatim: "https://example.org/hosts.txt"))
+                                .focused($focusedField, equals: .url)
+                            // Has to match what `BlocklistManager.parse` reads (#857).
+                            // A plain String, so the samples are not read as Markdown.
+                            Text(String(localized: "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. Wildcards like *.example.org have no effect."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             entriesEditor(text: $entryText,
                                           caption: "One name per line. FreeFirewall keeps these itself; nothing is downloaded.")
                         }
+                    }
+                    // Below the source, because the source can fill it in.
+                    Section {
+                        TextField("Name", text: $name,
+                                  prompt: sourceKind == .url && errorMessage == nil ? Text("From the list's title") : nil)
+                            .focused($focusedField, equals: .name)
                     }
                 } else {
                     Section {
@@ -106,7 +132,13 @@ struct BlocklistEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                if isSaving {
+                if isReadingTitle {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Reading the list's title\u{2026}")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if isSaving {
                     ProgressView()
                         .controlSize(.small)
                     Text("Waiting for the helper\u{2026}")
@@ -125,12 +157,28 @@ struct BlocklistEditorView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(isSaving
                               || !profileClient.isAvailable
-                              || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                              || (cleanName.isEmpty && !canReadTitle))
             }
         }
         .padding(20)
         .frame(width: 460)
         .onAppear { load() }
+        .onDisappear { titleLookup?.cancel() }
+        .onChange(of: url) { [url] newURL in urlChanged(from: url, to: newURL) }
+        .onChange(of: focusedField) { [focusedField] newField in
+            if focusedField == .url, newField != .url { readTitle() }
+        }
+        .onChange(of: sourceKind) { _ in
+            errorMessage = nil
+            forgetFilledName()
+        }
+        .onChange(of: name) { newName in
+            // The user is typing a name after all: they finish it and press
+            // Add themselves, so a lookup must not add the list halfway.
+            if isReadingTitle, !newName.isEmpty { stopReadingTitle() }
+            // A message asking for a name is answered by typing one.
+            if isCreating { errorMessage = nil }
+        }
         .confirmationDialog("Reset \(blocklist?.name ?? String(localized: "this list"))?",
                             isPresented: $showingResetConfirmation,
                             titleVisibility: .visible) {
@@ -145,6 +193,15 @@ struct BlocklistEditorView: View {
         } message: {
             Text("Your additions and removals for this list are forgotten. The list goes back to exactly what its source says.")
         }
+    }
+
+    private var cleanName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whether Add can still get a name when the field is empty.
+    private var canReadTitle: Bool {
+        isCreating && sourceKind == .url && !url.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     private var hasSource: Bool {
@@ -173,13 +230,70 @@ struct BlocklistEditorView: View {
         url = blocklist.url
     }
 
+    /// A pasted address arrives in one step and is complete, so it is read at
+    /// once. A typed one is read when the user leaves the field or presses
+    /// Add, so no half-typed host is ever contacted.
+    private func urlChanged(from old: String, to new: String) {
+        guard isCreating else { return }
+        errorMessage = nil
+        forgetFilledName()
+        if BlocklistTitle.isPaste(from: old, to: new) { readTitle() }
+    }
+
+    private func stopReadingTitle() {
+        titleLookup?.cancel()
+        titleLookup = nil
+        isReadingTitle = false
+    }
+
+    /// Stops a running lookup and takes back a name that came from another
+    /// address.
+    private func forgetFilledName() {
+        stopReadingTitle()
+        readSource = nil
+        if !filledName.isEmpty, name == filledName { name = "" }
+        filledName = ""
+    }
+
+    /// Reads the list's title into an empty Name field, or says why there is
+    /// none. `thenAdd` is Add waiting for that name.
+    private func readTitle(thenAdd: Bool = false) {
+        guard isCreating, sourceKind == .url, !isSaving, cleanName.isEmpty,
+              let source = try? BlocklistURLValidator.validate(url.trimmingCharacters(in: .whitespaces)) else { return }
+        // Leaving the field asks for what is already here or on its way. Add
+        // asks again, because the first try may have failed.
+        if !thenAdd, titleLookup != nil || readSource == source { return }
+        titleLookup?.cancel()
+        isReadingTitle = true
+        titleLookup = Task { @MainActor in
+            let result = await BlocklistTitle.fetch(from: source)
+            guard !Task.isCancelled else { return }
+            titleLookup = nil
+            isReadingTitle = false
+            readSource = source
+            switch result {
+            case .title(let title):
+                if cleanName.isEmpty {
+                    name = title
+                    filledName = title
+                }
+                if thenAdd { create(named: cleanName) }
+            case .untitled:
+                errorMessage = String(localized: "This list doesn't say what it's called. Type a name for it.")
+                // After a paste the user may still be in the address.
+                if thenAdd { focusedField = .name }
+            case .unreadable:
+                errorMessage = String(localized: "This address couldn't be read. Check it, or type a name to add the list anyway.")
+            }
+        }
+    }
+
     /// One request per change, each waiting for the helper before the next one
     /// is sent, and the sheet stays up until the last of them answers.
     private typealias Step = (@escaping (Bool, String?) -> Void) -> Void
 
     private func save() {
         errorMessage = nil
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let blocklist {
             saveEdits(to: blocklist, named: cleanName)
         } else {
@@ -197,6 +311,11 @@ struct BlocklistEditorView: View {
                 errorMessage = error.localizedDescription
                 return
             }
+            guard !cleanName.isEmpty else {
+                readTitle(thenAdd: true)
+                return
+            }
+            stopReadingTitle()
             isSaving = true
             profileClient.addCustomBlocklist(name: cleanName, url: trimmedURL, profileName: nil) { ok, message in
                 finish(ok, message)

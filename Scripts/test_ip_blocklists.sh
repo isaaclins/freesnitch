@@ -319,6 +319,17 @@ struct IPBlocklistHarness {
                       "a spaced comment that starts like element hiding must keep the name, got \(String(describing: spacedHash))")
         checks.expect(BlocklistManager.parse("||Dotted.example.^\n", maxEntries: 1) == ["dotted.example"],
                       "an Adblock name with a root dot must match the wire spelling")
+        // What the note in the Add Blocklist sheet promises (#857).
+        let noted = "plain.example\n0.0.0.0 hosts.example\n||adblock.example^\n*.wildcard.example\n"
+        let notedPolicy = DNSPolicy(mode: .silentAllow, blocklist: BlocklistManager.parse(noted, maxEntries: 10) ?? [])
+        for name in ["plain.example", "hosts.example", "adblock.example"] {
+            checks.expect(notedPolicy.verdict(forName: name) == .deny, "DNS must block \(name)")
+            checks.expect(notedPolicy.verdict(forName: "sub." + name) == .deny, "DNS must block subdomains of \(name)")
+        }
+        for name in ["wildcard.example", "sub.wildcard.example"] {
+            checks.expect(notedPolicy.verdict(forName: name) == .allow,
+                          "a wildcard line has no effect; if it does now, change the sheet's note (\(name))")
+        }
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
                       "dotted and dotless plain-domain spellings must count as one entry")
 

@@ -73,6 +73,8 @@ grep -Fq 'EnforcedModeSync.decide(' <<<"$adopt_body" \
   || fail "adoptHelperStatus no longer uses EnforcedModeSync"
 grep -Fq 'if sync.fetchSnapshot { syncSharedRules() }' <<<"$adopt_body" \
   || fail "adoptHelperStatus no longer fetches the snapshot when the decision says so"
+grep -Fq 'snapshotGeneration: lastSnapshotFailure == nil ? authoritativeSnapshotGeneration : nil,' <<<"$adopt_body" \
+  || fail "after a failed fetch the app does not fetch again when the generation is one it already has (#863)"
 grep -Fq 'fetchInFlight: snapshotFetchInFlight' <<<"$adopt_body" \
   || fail "adoptHelperStatus no longer tells the decision that a fetch is running"
 sync_body="$(function_body "$APPSTATE" 'func syncSharedRules(')"
@@ -206,12 +208,13 @@ struct App {
     var shown: AppMode = .silentAllow
     var snapshotGeneration: UInt64? = nil
     var inFlight = false
+    var lastFetchFailed = false
     var fetches = 0
     /// One status ping. A fetch it starts answers before the next ping,
     /// unless `answersBeforeNextPing` is false (a slow helper).
     mutating func ping(mode: AppMode, generation: UInt64?, fetchWorks: Bool, answersBeforeNextPing: Bool = true) {
         let sync = EnforcedModeSync.decide(statusMode: mode, statusGeneration: generation,
-                                           shownMode: shown, snapshotGeneration: snapshotGeneration,
+                                           shownMode: shown, snapshotGeneration: lastFetchFailed ? nil : snapshotGeneration,
                                            fetchInFlight: inFlight)
         if let m = sync.showMode { shown = m }
         guard sync.fetchSnapshot else { return }
@@ -221,6 +224,7 @@ struct App {
     }
     mutating func answer(mode: AppMode, generation: UInt64?, works: Bool) {
         inFlight = false
+        lastFetchFailed = !works
         if works { shown = mode; snapshotGeneration = generation }
     }
 }
@@ -242,6 +246,16 @@ pass("once the current snapshot arrived, pings stop fetching it")
 app.ping(mode: .alert, generation: 8, fetchWorks: true)
 guard app.fetches == 5, app.snapshotGeneration == 8 else { fail("a new generation with the same mode did not fetch the snapshot") }
 pass("a new policy generation with the same mode still fetches the snapshot")
+
+// The helper failed to answer a refresh that changed nothing (#863). The
+// generation is one the app already has, but it must ask again, or it keeps
+// saying the last change is not applied.
+app.fetches += 1
+app.answer(mode: .alert, generation: 8, works: false)
+app.ping(mode: .alert, generation: 8, fetchWorks: true)
+app.ping(mode: .alert, generation: 8, fetchWorks: true)
+guard app.fetches == 7 else { fail("after a failed refresh the app fetched \(app.fetches - 6) more times, expected 1") }
+pass("a failed refresh with an unchanged generation is fetched again once the helper answers")
 
 // A slow helper: the fetch takes longer than one ping. The next ping must not
 // start a second fetch, which would drop the first one's answer.

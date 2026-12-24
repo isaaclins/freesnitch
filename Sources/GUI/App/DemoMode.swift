@@ -45,6 +45,10 @@ enum DemoMode {
     /// from before an update and FreeFirewall's automatic restart is under way,
     /// for reviewing what the helper banner says then (#547).
     static let showsHelperUpdateRestart = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_RESTART"] == "1"
+    /// `FREESNITCH_DEMO_HELPER_SLOW=1`: the helper did not return the rules in
+    /// time while the network extension filters with the ones it has, for
+    /// reviewing what the banner and the menu bar say then (#863).
+    static let showsSlowHelper = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_SLOW"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
                                      dnsServers: ["100.100.100.100", "fd7a:115c:a1e0::53"],
                                      matchDomains: [], handlesAllLookups: true)
