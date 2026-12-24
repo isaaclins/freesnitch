@@ -10573,12 +10573,32 @@
         }
       }
     },
+    "Resize the app list" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер списка приложений"
+          }
+        }
+      }
+    },
     "Resize the sidebar" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Изменить размер боковой панели"
+          }
+        }
+      }
+    },
+    "Resize the summary" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер сводки"
           }
         }
       }
@@ -16691,6 +16711,157 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось прочитать этот адрес. Проверьте его или введите имя, чтобы всё равно добавить список."
+          }
+        }
+      }
+    },
+    "Update lists" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлять"
+          }
+        }
+      }
+    },
+    "Blocklist updates" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновление списков блокировки"
+          }
+        }
+      }
+    },
+    "How often FreeFirewall downloads your blocklists again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как часто FreeFirewall сам заново скачивает списки блокировки."
+          }
+        }
+      }
+    },
+    "Every hour" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый час"
+          }
+        }
+      }
+    },
+    "Every 2 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 2 часа"
+          }
+        }
+      }
+    },
+    "Every 4 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 4 часа"
+          }
+        }
+      }
+    },
+    "Every 6 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 6 часов"
+          }
+        }
+      }
+    },
+    "Every 12 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 12 часов"
+          }
+        }
+      }
+    },
+    "Every day" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый день"
+          }
+        }
+      }
+    },
+    "Every 2 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 2 дня"
+          }
+        }
+      }
+    },
+    "Every 3 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 3 дня"
+          }
+        }
+      }
+    },
+    "Every 7 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 7 дней"
+          }
+        }
+      }
+    },
+    "Updating now…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновляются…"
+          }
+        }
+      }
+    },
+    "Next update in less than a minute" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее обновление меньше чем через минуту"
+          }
+        }
+      }
+    },
+    "Next update %@" : {
+      "comment" : "The value is a relative time such as “in 5 hours”.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее обновление %@"
           }
         }
       }

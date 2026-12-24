@@ -72,7 +72,7 @@ private struct EndpointAddressDetails: View {
                     LabeledContent("Network") { CopyableValue(value: organization) }
                 }
                 LabeledContent("ASN") { CopyableValue(value: network.asnText) }
-                LabeledContent("Address range") { CopyableValue(value: network.rangeText) }
+                rangeRow("Address range", network.rangeText)
             } else {
                 note(networkMissingText)
             }
@@ -91,6 +91,20 @@ private struct EndpointAddressDetails: View {
     /// its result can be reviewed in a screenshot.
     private var demoRunsLookup: Bool {
         DemoMode.isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_MONITOR_LOOKUP"] == "1"
+    }
+
+    /// Beside its label a range has too little room in a narrow summary and
+    /// broke inside a number, which reads as another address. Below the label
+    /// it has the whole width and breaks between the two ends.
+    private func rangeRow(_ label: LocalizedStringKey, _ range: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            LabeledContent(label) { CopyableValue(value: range).fixedSize() }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                CopyableValue(value: range)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
     }
 
     // MARK: Offline data
@@ -166,7 +180,7 @@ private struct EndpointAddressDetails: View {
                     LabeledContent("Registered to") { CopyableValue(value: owner) }
                 }
                 if let range = record.rangeText {
-                    LabeledContent("Registered range") { CopyableValue(value: range) }
+                    rangeRow("Registered range", range)
                 }
                 if let country = record.country {
                     LabeledContent("Registry country") {

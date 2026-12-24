@@ -1920,6 +1920,63 @@ struct IPBlocklistHarness {
         advance(-7 * BlocklistManager.scheduledRefreshInterval)
         checks.expect(await scheduled.refreshIfDue(), "a clock set back must not stall the schedule")
 
+        // The user picks how often (#869). Each interval downloads when it is
+        // over and not before, and the time the app shows is that moment.
+        checks.expect(scheduled.schedule.everyHours == 24, "without a choice the lists must update once a day")
+        for hours in BlocklistSchedule.choices {
+            try? scheduled.setRefreshInterval(hours: hours)
+            await scheduled.refreshAll()
+            let interval = TimeInterval(hours) * 60 * 60
+            checks.expect(scheduled.schedule == BlocklistSchedule(everyHours: hours, next: scheduled.clock().addingTimeInterval(interval)),
+                          "every \(hours) h: the next update must be one interval after a clean download")
+            advance(interval - 60)
+            checks.expect(!(await scheduled.refreshIfDue()), "every \(hours) h: nothing must download before the interval is over")
+            advance(60)
+            checks.expect(await scheduled.refreshIfDue(), "every \(hours) h: the lists must download once the interval is over")
+        }
+        // A shorter interval counts from the last download, so it can be due.
+        advance(3 * 60 * 60)
+        checks.expect(!(await scheduled.refreshIfDue()), "three hours into a week nothing is due")
+        try? scheduled.setRefreshInterval(hours: 2)
+        checks.expect(scheduled.schedule.next == scheduled.clock(), "a shorter interval that is already over must read as due now")
+        checks.expect(await scheduled.refreshIfDue(), "a shorter interval that is already over must download at once")
+        // Switching a feed on whose download fails brings the retry forward,
+        // and the app is told so it can show the new time.
+        try? scheduled.setRefreshInterval(hours: 24)
+        await scheduled.refreshAll()
+        let workingFetcher = scheduled.ipFeedFetcher
+        scheduled.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        let scheduleSignals = DownloadCounter()
+        scheduled.onScheduleChanged = { scheduleSignals.bump() }
+        _ = await scheduled.toggleIPFeedAndRefresh(idString: feedID, enabled: true)
+        checks.expect(scheduled.schedule.next == scheduled.clock().addingTimeInterval(BlocklistManager.failedRefreshRetryInterval),
+                      "a switched feed that fails to download must show its retry in an hour")
+        checks.expect(scheduleSignals.count > 0, "switching a feed must tell the app that the next update moved")
+        scheduled.onScheduleChanged = nil
+        scheduled.ipFeedFetcher = workingFetcher
+        try? scheduled.setRefreshInterval(hours: 2)
+        // After a sleep the first tick waits for the network, the next downloads.
+        await scheduled.refreshAll()
+        await scheduled.scheduledTick()
+        advance(8 * 60 * 60)
+        checks.expect(!(await scheduled.scheduledTick()), "the first tick after a sleep must not download before the network is back")
+        advance(BlocklistManager.tickInterval)
+        checks.expect(await scheduled.scheduledTick(), "the second tick after a sleep must download what is due")
+        // The choice outlives the helper; a stored value that is no choice doesn't count.
+        checks.expect(BlocklistManager(store: store).schedule.everyHours == 2, "a restarted helper must keep the chosen interval")
+        try? store.setSetting(BlocklistManager.refreshHoursSettingKey, "0")
+        checks.expect(BlocklistManager(store: store).schedule.everyHours == 24, "an unusable saved interval must fall back to a day")
+        // Failures are retried on a weekly schedule too, at least once a day,
+        // and never later than a short interval would download anyway.
+        let hour = BlocklistManager.failedRefreshRetryInterval
+        checks.expect(BlocklistManager.scheduledWait(afterFailuresInARow: 1, interval: 168 * hour) == hour
+                        && BlocklistManager.scheduledWait(afterFailuresInARow: 40, interval: 168 * hour) == 24 * hour,
+                      "a weekly schedule must retry a failure after an hour and at least daily")
+        checks.expect(BlocklistManager.scheduledWait(afterFailuresInARow: 40, interval: 2 * hour) == 2 * hour,
+                      "a failure must not stretch a two hour schedule")
+        try? scheduled.setRefreshInterval(hours: 24)
+        await scheduled.refreshAll()
+
         // 8. Size and time. A feed of this size is ordinary for this data.
         // Wall-clock limits only apply in the opt-in benchmark (issue #356):
         // timing depends on the machine's load, not on the code.

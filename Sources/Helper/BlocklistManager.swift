@@ -61,15 +61,20 @@ final class BlocklistManager: @unchecked Sendable {
     var ipFeedFetcher: (@Sendable (IPBlocklistFeed) async -> IPFeedFetchResult)?
 
     /// How long the helper waits before downloading every enabled list and
-    /// address feed again (#491). Without this a helper that runs for weeks
-    /// keeps whatever it fetched at start.
-    static let scheduledRefreshInterval: TimeInterval = 24 * 60 * 60
+    /// address feed again (#491), unless the user picked another interval
+    /// (#869). Without this a helper that runs for weeks keeps whatever it
+    /// fetched at start.
+    static let scheduledRefreshInterval = TimeInterval(BlocklistSchedule.defaultHours) * 60 * 60
+    static let refreshHoursSettingKey = "blocklist_refresh_hours"
+    /// The user's choice. Guarded by `queue`.
+    private var refreshHours = BlocklistSchedule.defaultHours
     /// How soon a scheduled download that failed is tried again. A feed that
     /// fails before its first good download enforces nothing (fail open), and
     /// one that fails later enforces an ageing copy (#525), so waiting a whole
     /// day to recover from a network that was briefly down would leave the
     /// user unprotected or out of date for it.
-    /// The wait doubles with every failure in a row, up to the normal day, so
+    /// The wait doubles with every failure in a row, up to a day or the chosen
+    /// interval, whichever is shorter, so
     /// one source that is gone for good does not make the helper download
     /// everything every hour. Domain lists and address feeds keep their own
     /// count, so a dead domain list never stretches a feed's retry.
@@ -83,13 +88,17 @@ final class BlocklistManager: @unchecked Sendable {
         var failuresInARow = 0
         var running = false
 
-        func isDue(at now: Date) -> Bool {
+        func wait(everyHours hours: Int) -> TimeInterval {
+            BlocklistManager.scheduledWait(afterFailuresInARow: failuresInARow, interval: TimeInterval(hours) * 60 * 60)
+        }
+
+        func isDue(at now: Date, everyHours hours: Int) -> Bool {
             guard !running else { return false }
             guard let last else { return true }
             let elapsed = now.timeIntervalSince(last)
             // A clock set back makes `elapsed` negative; that is treated as
             // due rather than as "wait until the clock catches up".
-            return elapsed < 0 || elapsed >= BlocklistManager.scheduledWait(afterFailuresInARow: failuresInARow)
+            return elapsed < 0 || elapsed >= wait(everyHours: hours)
         }
 
         mutating func record(at now: Date, succeeded: Bool) {
@@ -100,14 +109,43 @@ final class BlocklistManager: @unchecked Sendable {
     private var domainSchedule = DownloadSchedule()
     private var feedSchedule = DownloadSchedule()
 
-    static func scheduledWait(afterFailuresInARow failures: Int) -> TimeInterval {
-        guard failures > 0 else { return scheduledRefreshInterval }
+    static func scheduledWait(afterFailuresInARow failures: Int,
+                              interval: TimeInterval = scheduledRefreshInterval) -> TimeInterval {
+        guard failures > 0 else { return interval }
         let doubled = failedRefreshRetryInterval * pow(2, Double(min(failures - 1, 16)))
-        return min(doubled, scheduledRefreshInterval)
+        // A weekly schedule still retries a failure at least once a day.
+        return min(doubled, interval, scheduledRefreshInterval)
+    }
+
+    /// The chosen interval and when the next download is due (#869): the
+    /// earlier of the two kinds, since a kind that failed is retried sooner.
+    var schedule: BlocklistSchedule {
+        let now = clock()
+        return queue.sync {
+            let kinds = [domainSchedule, feedSchedule]
+            guard !kinds.contains(where: \.running) else { return BlocklistSchedule(everyHours: refreshHours) }
+            let next = kinds.map { kind in
+                kind.isDue(at: now, everyHours: refreshHours)
+                    ? now : (kind.last ?? now).addingTimeInterval(kind.wait(everyHours: refreshHours))
+            }.min()
+            return BlocklistSchedule(everyHours: refreshHours, next: next)
+        }
+    }
+
+    /// Saves how often the lists are downloaded. It counts from the last
+    /// download, so a shorter interval can make one due at once; the caller
+    /// asks `refreshIfDue()` next.
+    func setRefreshInterval(hours: Int) throws {
+        try store.setSetting(Self.refreshHoursSettingKey, String(hours))
+        queue.sync { refreshHours = hours }
     }
 
     init(store: RuleStore) {
         self.store = store
+        if let saved = store.getSetting(Self.refreshHoursSettingKey).flatMap({ Int($0) }),
+           BlocklistSchedule.choices.contains(saved) {
+            refreshHours = saved
+        }
         // Only copies of feeds that are on, at the address they came from:
         // a copy whose removal at switch-off didn't reach the disk must not
         // come back with the helper.
@@ -165,9 +203,10 @@ final class BlocklistManager: @unchecked Sendable {
         return result
     }
 
-    /// Downloads whichever kind is due: a day after its last clean download,
-    /// an hour after a first failure and twice as long after each further
-    /// one, never longer than a day. Meant to be called on a short tick;
+    /// Downloads whichever kind is due: the chosen interval (a day unless the
+    /// user changed it) after its last clean download, an hour after a first
+    /// failure and twice as long after each further one, never longer than a
+    /// day. Meant to be called on a short tick;
     /// wall-clock time is compared rather than a timer relied on, because a
     /// timer does not count while the Mac sleeps. Returns whether anything
     /// was downloaded.
@@ -176,7 +215,8 @@ final class BlocklistManager: @unchecked Sendable {
         let now = clock()
         // Checked and claimed in one step, so two ticks can't both start.
         let (domainsDue, feedsDue): (Bool, Bool) = queue.sync {
-            let due = (domainSchedule.isDue(at: now), feedSchedule.isDue(at: now))
+            let due = (domainSchedule.isDue(at: now, everyHours: refreshHours),
+                       feedSchedule.isDue(at: now, everyHours: refreshHours))
             if due.0 { domainSchedule.running = true }
             if due.1 { feedSchedule.running = true }
             return due
@@ -184,6 +224,22 @@ final class BlocklistManager: @unchecked Sendable {
         guard domainsDue || feedsDue else { return false }
         await refresh(domains: domainsDue, feeds: feedsDue)
         return true
+    }
+
+    static let tickInterval: TimeInterval = 60
+    private var lastTick: Date?
+
+    /// `refreshIfDue()` for the repeating timer. The first tick after a sleep
+    /// only notes the time: Wi-Fi is often not back yet, and a download that
+    /// fails for that would mark every list as failed and wait an hour (#869).
+    @discardableResult
+    func scheduledTick() async -> Bool {
+        let now = clock()
+        let slept: Bool = queue.sync {
+            defer { lastTick = now }
+            return lastTick.map { now.timeIntervalSince($0) > 2 * Self.tickInterval } ?? false
+        }
+        return slept ? false : await refreshIfDue()
     }
 
     @discardableResult
@@ -205,6 +261,7 @@ final class BlocklistManager: @unchecked Sendable {
             // applyIPEntries; one a toggle overtook leaves that to the newer one.
             if feeds { feedSchedule.running = false }
         }
+        onScheduleChanged?()
         let overtaken = feedsDone.flatMap { $0.published ? nil : $0.generation }
         return (domainDone, feedsDone?.failed ?? [], overtaken, feedsDone?.saved ?? true)
     }
@@ -316,6 +373,12 @@ final class BlocklistManager: @unchecked Sendable {
     /// Called after every domain list download round, whoever started it, so
     /// the app can read the lists' new counts and failures (#513).
     var onDomainRefreshFinished: (() -> Void)?
+
+    /// Called once a download is over and the next one is scheduled, also
+    /// after switching an address feed, so the app can show when that is
+    /// (#869). `onDomainRefreshFinished` comes
+    /// before that, while the download still counts as running.
+    var onScheduleChanged: (() -> Void)?
 
     /// Two rounds can overlap (switching a list on during a scheduled one).
     /// Each round gets the next number. A failure is saved only when no
@@ -823,6 +886,7 @@ final class BlocklistManager: @unchecked Sendable {
         // save is known, so feed settings that could not be saved are retried
         // after an hour like a failed download (#628).
         queue.sync { feedSchedule.record(at: finished, succeeded: failed.isEmpty && saved) }
+        onScheduleChanged?()
         saveIPFeedCopies(published.copiesToSave, of: published.feeds, from: lastGood)
         onIPBlocklistUpdate?(set, published.feeds)
         // Released once pf has the set, so a waiting toggle answers with what
