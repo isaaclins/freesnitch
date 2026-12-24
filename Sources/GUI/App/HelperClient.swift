@@ -793,6 +793,10 @@ final class HelperClient: NSObject, ObservableObject {
         proxy.getDoHUpstream?(reply: { finish($0, nil) })
     }
 
+    nonisolated static var snapshotTimeoutMessage: String {
+        String(localized: "The helper did not return an authoritative rule snapshot within 5 seconds. Run “\(AppConstants.helperKickstartCommand)”, then retry.")
+    }
+
     func authoritativeSnapshot(completion: @MainActor @escaping (SharedRuleBridge.Snapshot?, String?) -> Void) {
         let lock = NSLock()
         var finished = false
@@ -809,7 +813,7 @@ final class HelperClient: NSObject, ObservableObject {
             Task { @MainActor in completion(snapshot, error) }
         }
         let work = DispatchWorkItem {
-            finish(nil, String(localized: "The helper did not return an authoritative rule snapshot within 5 seconds. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
+            finish(nil, Self.snapshotTimeoutMessage)
         }
         timeoutWork = work
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: work)

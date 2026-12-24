@@ -134,6 +134,10 @@ final class AppState: ObservableObject {
     @Published var filterSnapshotStatus = SharedRuleBridge.SnapshotStatus.unavailable(
         String(localized: "Network extension IPC is not connected.")
     )
+    /// What the network extension last said about the rules it holds. A helper
+    /// that can't be read doesn't change it: the extension keeps filtering
+    /// with those rules (#863).
+    @Published private(set) var extensionRules = ExtensionRulesHeld()
     @Published var authoritativeSnapshotGeneration: UInt64?
     /// The helper session the last authoritative snapshot came from. Shown
     /// beside the generation because only the pair explains an ordering
@@ -264,6 +268,13 @@ final class AppState: ObservableObject {
         helperRepairState = .manualRequired(HelperRecovery.restartingMessage(helper: helper, app: installed))
         helperNeedsRepair = true
         helperUpdateRestartRunning = true
+    }
+
+    /// The extension filters with the rules it has while the helper did not
+    /// return the current ones (#863).
+    func showDemoSlowHelper() {
+        extensionRules.answered(SharedRuleBridge.SnapshotStatus(state: .ready))
+        filterSnapshotStatus = .unavailable(HelperClient.snapshotTimeoutMessage)
     }
 
     /// pf holds the rules but the DNS proxy lost a 127.0.0.1 listener, so
@@ -661,7 +672,11 @@ final class AppState: ObservableObject {
             }
             IPCConnection.shared.sendSnapshot(data) { [weak self] status in
                 Task { @MainActor in
-                    guard let self, request == self.snapshotRequestSequence else { return }
+                    guard let self else { return }
+                    // Also when a newer request is running: the extension has
+                    // these rules whatever becomes of that one.
+                    self.extensionRules.answered(status)
+                    guard request == self.snapshotRequestSequence else { return }
                     self.publishFilterSnapshotStatus(status)
                 }
             }
@@ -691,6 +706,18 @@ final class AppState: ObservableObject {
     func adoptDemoRulesInEveryProfile(_ every: [Rule]) {
         everyProfileReads.finishRead(everyProfileReads.beginRead(), with: every)
         rulesInEveryProfile = everyProfileReads.rules
+    }
+
+    /// The extension's answer when the app connects to it. It can hold rules
+    /// from its last start before the helper has answered anything.
+    func extensionRegistered(_ status: SharedRuleBridge.SnapshotStatus) {
+        extensionRules.answered(status)
+        filterSnapshotStatus = status
+    }
+
+    /// The link to the extension dropped, or its filter was stopped.
+    func extensionRulesLost() {
+        extensionRules.lost()
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {
@@ -762,11 +789,14 @@ final class AppState: ObservableObject {
     /// enforced (#452). The snapshot is fetched again on every ping until the
     /// app holds the one for the status's generation, because that snapshot is
     /// what the extension enforces.
+    /// After a failed fetch it is also fetched again for a generation the app
+    /// already has, or the app would keep saying the rules are not applied
+    /// after the helper is back (#863).
     func adoptHelperStatus(mode statusMode: AppMode, generation: UInt64?) {
         let sync = EnforcedModeSync.decide(statusMode: statusMode,
                                            statusGeneration: generation,
                                            shownMode: mode,
-                                           snapshotGeneration: authoritativeSnapshotGeneration,
+                                           snapshotGeneration: lastSnapshotFailure == nil ? authoritativeSnapshotGeneration : nil,
                                            fetchInFlight: snapshotFetchInFlight)
         if let shown = sync.showMode {
             mode = shown

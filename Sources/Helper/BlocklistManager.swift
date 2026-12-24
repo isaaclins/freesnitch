@@ -325,8 +325,8 @@ final class BlocklistManager: @unchecked Sendable {
                 // without anyone holding one in memory (#79). Hand edits are
                 // reapplied after every download, which is the whole reason
                 // they are stored apart from the entries (#97). The store
-                // reads them in the same transaction that saves the download,
-                // so a name added by hand while this one finishes is in the
+                // reads them again in every turn that saves the download, so
+                // a name added by hand while this one finishes is in the
                 // saved copy (#535). A list deleted meanwhile, or whose
                 // address changed while this downloaded the old one, keeps
                 // nothing of this download (#529). A download that could not
@@ -446,18 +446,15 @@ final class BlocklistManager: @unchecked Sendable {
         onUpdate?(merged.count)
     }
 
-    /// Everything stored for one list, read in bounded pages.
+    /// Everything stored for one list, read in short turns. What was read
+    /// before a page that fails still counts, as it is saved and wanted.
     private func storedEntries(of list: BlocklistInfo) -> Set<String> {
         var entries: Set<String> = []
-        var offset = 0
-        while true {
-            let page = store.blocklistEntries(blocklistID: list.id,
-                                              search: "",
-                                              offset: offset,
-                                              limit: BlocklistEntryQuery.maximumLimit)
-            entries.formUnion(page.entries)
-            offset += page.entries.count
-            if page.entries.isEmpty || offset >= page.total { break }
+        do {
+            try store.forEachBlocklistEntryPage(id: list.id) { entries.formUnion($0) }
+        } catch {
+            PSLog.error(PSLog.helper,
+                        "the saved entries of blocklist \(list.name) could not all be read: \(error: error)")
         }
         return entries
     }

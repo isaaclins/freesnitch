@@ -32,7 +32,8 @@ struct HelperBanner: View {
                 banner(info)
             }
             if let info = BannerInfo(extensionStatus: systemExtension.status,
-                                     snapshotStatus: state.filterSnapshotStatus) {
+                                     snapshotStatus: state.filterSnapshotStatus,
+                                     extensionHoldsRules: state.extensionRules.holdsRules) {
                 banner(info)
             }
             // A firewall that will not come back after a restart looked exactly
@@ -307,7 +308,8 @@ private struct BannerInfo {
     }
 
     init?(extensionStatus: SystemExtensionManager.Status,
-          snapshotStatus: SharedRuleBridge.SnapshotStatus) {
+          snapshotStatus: SharedRuleBridge.SnapshotStatus,
+          extensionHoldsRules: Bool) {
         switch extensionStatus {
         case .idle:
             return nil
@@ -337,6 +339,21 @@ private struct BannerInfo {
             title = String(localized: "FreeFirewall is not filtering traffic")
             detail = String(localized: "The network extension failed: \(message)")
             action = nil
+        case .active where !snapshotStatus.isReady && extensionHoldsRules:
+            // The helper could not be read, or the extension refused the new
+            // rules: it still enforces the ones it has (#863).
+            icon = "clock.arrow.circlepath"
+            tint = Color.orange
+            title = String(localized: "The last change is not applied yet")
+            // Only a helper that could not be read is `.unavailable` here; its
+            // technical reason is in the log, and every status ping retries.
+            let reason = snapshotStatus.state == .unavailable
+                ? String(localized: "The helper is slow to answer. FreeFirewall tries again by itself.")
+                : snapshotStatus.message
+            detail = [String(localized: "FreeFirewall keeps filtering with the previous rules."), reason]
+                .compactMap { $0?.isEmpty == false ? $0 : nil }
+                .joined(separator: " ")
+            action = BannerAction(title: String(localized: "Send Rules Again")) { state, _ in state.syncSharedRules() }
         case .active:
             switch snapshotStatus.state {
             case .ready:
