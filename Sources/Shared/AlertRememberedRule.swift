@@ -128,4 +128,23 @@ extension Connection {
             expiresAt: expiresAt
         )
     }
+
+    /// The remembered rule at the priority to store it with. Allowing an app
+    /// everywhere is Silent Allow for that one app (#880): it answers only what
+    /// the user's other rules leave open, so it goes just below them. At their
+    /// priority the newer rule would win, and lift every deny made for the app
+    /// before.
+    ///
+    /// The question may itself come from an ask rule. A rule below that one
+    /// would never answer it, and the app would keep asking, so the rule then
+    /// keeps its place.
+    public func placingBelowOtherRules(_ rule: Rule, stored: [Rule]) -> Rule {
+        guard rule.action == .allow, rule.scope == .process else { return rule }
+        var below = rule
+        below.priority -= 1
+        let decided = RuleMatcher().explainedDecision(for: self,
+                                                      prepared: PreparedRuleSet(rules: stored + [below]),
+                                                      defaultMode: .alert)
+        return decided.action == .ask ? rule : below
+    }
 }
