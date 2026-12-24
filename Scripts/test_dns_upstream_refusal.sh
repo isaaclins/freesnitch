@@ -16,7 +16,9 @@
 #   4. a lookup that times out while the server answers others, or shortly after
 #      it did, is SERVFAIL, and goes to plain DNS when the server answers
 #      nothing,
-#   5. a dropped connection is tried again over DoH,
+#   5. a dropped connection is tried again over DoH, and when that is dropped too
+#      the lookup is SERVFAIL if the server answered another one since it was
+#      first sent, and goes to plain DNS if the last answer is older (#883),
 #   6. a blocklist naming the DoH server doesn't cut the proxy off from it,
 #      while other listed names and a deny rule for the server still apply.
 #
@@ -86,6 +88,7 @@ final class FakeDoH {
     private let queue = DispatchQueue(label: "fake-doh")
     private var seen: [String: Int] = [:]   // only touched on `queue`
     private var held: [NWConnection] = []   // never answered
+    private var firstTries: [String: () -> Void] = [:]   // wait for `endFirstTry`
     init() throws {
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
@@ -97,6 +100,15 @@ final class FakeDoH {
         start(listener, queue)
     }
     func asked(_ name: String) -> Int { queue.sync { seen[name] ?? 0 } }
+    /// Ends the first try of a "lost" (dropped) or "flaky" (HTTP 429) lookup.
+    func endFirstTry(_ name: String) { queue.sync { firstTries.removeValue(forKey: name)?() } }
+    /// From here on a connection to the server is refused.
+    func stop() {
+        let gone = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .cancelled = $0 { gone.signal() } }
+        listener.cancel()
+        guard gone.wait(timeout: .now() + 10) == .success else { print("  FAIL the DoH stand-in never stopped"); exit(1) }
+    }
     private func read(_ c: NWConnection, _ acc: Data) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65535) { data, _, done, _ in
             var buf = acc; if let data { buf.append(data) }
@@ -122,6 +134,17 @@ final class FakeDoH {
         if name.hasPrefix("refused") { status = "429 Too Many Requests" }
         if name.hasPrefix("slow") { held.append(c); return }
         if name.hasPrefix("dropped") && count == 1 { c.cancel(); return }
+        if name.hasPrefix("gone") { c.cancel(); return }
+        if name.hasPrefix("lost") || name.hasPrefix("flaky") {
+            guard count == 1 else { c.cancel(); return }
+            firstTries[name] = {
+                if name.hasPrefix("lost") { c.cancel() } else { self.send(c, "429 Too Many Requests", q) }
+            }
+            return
+        }
+        send(c, status, q)
+    }
+    private func send(_ c: NWConnection, _ status: String, _ q: Data) {
         let body = status == "200 OK" ? answer(to: q, last: 1) : Data("no".utf8)
         var out = Data("HTTP/1.1 \(status)\r\nContent-Type: application/dns-message\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
         out.append(body)
@@ -306,6 +329,36 @@ struct Verify {
         do {
             let s = try Setup()
             checks.expect(s.ask("dropped.example") == viaDoH && s.plain.asked.isEmpty, "is tried again over DoH")
+
+            // Another lookup is answered during the first try, and every later
+            // try is dropped. The clock moves on before the second try starts.
+            for (name, first, tries) in [("lost.example", "dropped", 2), ("flaky.example", "refused", 3)] {
+                let s = try Setup()
+                var result = ""
+                let group = DispatchGroup()
+                group.enter()
+                Thread.detachNewThread { result = s.ask(name); group.leave() }
+                let by = Date().addingTimeInterval(4)
+                while s.doh.asked(name) == 0, Date() < by { usleep(10_000) }
+                checks.expect(s.ask("other.example") == viaDoH, "another lookup is answered while the first try waits")
+                s.clock.advance(1)
+                s.doh.endFirstTry(name)
+                group.wait()
+                checks.expect(result == "servfail" && s.plain.asked.isEmpty,
+                              "first try \(first), then dropped: SERVFAIL, not plain DNS: \(result)")
+                checks.expect(s.doh.asked(name) == tries, "after \(tries) tries: \(s.doh.asked(name))")
+            }
+
+            // An answer from before the lookup says nothing about the network
+            // the Mac is on now, so a sign-in page loads right away.
+            let moved = try Setup()
+            _ = moved.ask("warm.example")
+            moved.clock.advance(3)
+            checks.expect(moved.ask("gone.example") == viaPlain, "dropped twice, last answer 3 seconds before: plain DNS")
+            checks.expect(moved.doh.asked("gone.example") == 2, "after a single retry: \(moved.doh.asked("gone.example"))")
+            moved.doh.stop()
+            checks.expect(moved.ask("hotel.example") == viaPlain, "no connection, last answer 3 seconds before: plain DNS")
+            checks.expect(moved.doh.asked("hotel.example") == 0, "without reaching the server")
         }
 
         print("6. a blocklist that names the DoH server")
