@@ -100,7 +100,7 @@ struct MonitorAppNode: Identifiable, Hashable, Sendable {
     /// Rolled up over every connection of this app, including destinations
     /// that were not given a row.
     let traffic: MonitorTrafficTotals
-    let destinations: [MonitorDestinationNode]
+    var destinations: [MonitorDestinationNode]
     /// Tracked destinations that did not fit `maxDestinationsPerApp`.
     let hiddenDestinationCount: Int
     /// Connections past `trackedDestinationsPerApp`: counted and rolled up,
@@ -132,6 +132,63 @@ struct MonitorTreeSnapshot: Sendable {
 
     var isEmpty: Bool { apps.isEmpty }
     var destinationCount: Int { apps.reduce(0) { $0 + $1.destinationCount } }
+}
+
+// MARK: - Filtering
+
+/// Search over an already-built snapshot. Bounded by the snapshot's own caps,
+/// and never changes the order rows are in.
+enum MonitorTreeFilter {
+    struct Result {
+        let apps: [MonitorAppNode]
+        let hiddenAppCount: Int
+
+        /// Finds a destination row and the app it belongs to. Row ids are
+        /// unique across the tree, so one id identifies exactly one row.
+        func destinationRow(withID id: String) -> (MonitorAppNode, MonitorDestinationNode)? {
+            for app in apps {
+                if let destination = app.destinations.first(where: { $0.id == id }) {
+                    return (app, destination)
+                }
+            }
+            return nil
+        }
+    }
+
+    static func apply(query: String,
+                      deniedOnly: Bool = false,
+                      to snapshot: MonitorTreeSnapshot) -> Result {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || deniedOnly else {
+            return Result(apps: snapshot.apps, hiddenAppCount: snapshot.hiddenAppCount)
+        }
+        let needle = trimmed.lowercased()
+        let apps: [MonitorAppNode] = snapshot.apps.compactMap { app in
+            // "Denied" narrows to the rows the menu bar badge counted, so the
+            // badge lands on the list it promised (#138).
+            if deniedOnly && app.deniedCount == 0 { return nil }
+            let nameMatches = needle.isEmpty
+                || app.name.lowercased().contains(needle)
+                || app.displayName?.lowercased().contains(needle) == true
+            if nameMatches && !deniedOnly { return app }
+            let matches = app.destinations.filter { destination in
+                let textMatches = needle.isEmpty
+                    || nameMatches
+                    || destination.label.lowercased().contains(needle)
+                    || destination.remoteIP?.lowercased().contains(needle) == true
+                    || destination.remoteHost?.lowercased().contains(needle) == true
+                let verdictMatches = !deniedOnly || destination.deniedCount > 0
+                return textMatches && verdictMatches
+            }
+            guard !matches.isEmpty else { return nil }
+            // Copied whole, so a filtered row keeps everything a rule made
+            // from it needs, like the signing team (#885).
+            var row = app
+            row.destinations = matches
+            return row
+        }
+        return Result(apps: apps, hiddenAppCount: 0)
+    }
 }
 
 // MARK: - Ordering
