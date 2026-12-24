@@ -151,6 +151,11 @@ Alert mode can show a decision window for a new connection, with Allow or Deny, 
 ### DNS over HTTPS
 Built-in DoH client with example upstreams for Cloudflare, Quad9, and Google, plus support for a custom DoH endpoint. When Enforcement is enabled, the helper can run a local DNS proxy on `127.0.0.1:53` and filter queries sent to that proxy before forwarding allowed queries over DoH.
 
+Two parts of the connection to the DoH server come from macOS, with nothing to turn on:
+
+- **Post-quantum encryption** needs macOS 26 or later and a server that supports it, as Cloudflare, Quad9 and Google do. On macOS 13 to 15, the connection to the DoH server is still encrypted, without the post-quantum part.
+- **HTTP/3** needs a server that offers it. macOS decides when to use it, and may stay on HTTP/2 even then.
+
 DNS rebind protection, in **Settings > DNS** and off by default, refuses a public name that resolves to a private address such as `192.168.1.1`, so a web page cannot reach your router through its own name. Local names and names with an allow rule still resolve. Like blocklists, it covers only lookups that go through this proxy.
 
 ### Blocklist Library
