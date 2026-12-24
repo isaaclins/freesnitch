@@ -566,27 +566,24 @@ final class BlocklistManager: @unchecked Sendable {
                 // contain spaces (`||site^$csp=script-src 'self'`). Such a
                 // rule rewrites or restricts a page, so it must not block
                 // the whole site.
-                if first.hasPrefix("||") && words.count > 1 { return true }
+                if hasAdblockSyntax(first) && words.count > 1 { return true }
                 names = [first]
             }
             for name in names {
                 var host = String(name)
                 var cancels = false
-                if host.hasPrefix("||") {
-                    guard let rule = adblockRule(host.dropFirst(2)) else { continue }
+                if hasAdblockSyntax(name) {
+                    guard let rule = adblockRule(name) else { continue }
                     (host, cancels) = rule
                 }
                 // DNSWire.readName omits the root dot from absolute names.
                 if host.last == "." { host.removeLast() }
                 host = host.lowercased()
-                if host.contains("/") { continue }
                 // "*.example.org" keeps its "*.", which `DNSPolicy` reads as
-                // the names below example.org (#866). A "*" anywhere else
-                // could never match a lookup, so it is not an entry.
+                // the names below example.org (#866).
                 let base = host.hasPrefix("*.") ? String(host.dropFirst(2)) : host
-                if base.contains("*") { continue }
                 if base == "localhost" || base == "0.0.0.0" || base == "broadcasthost" { continue }
-                if base.isEmpty { continue }
+                guard canBeLookedUp(base) else { continue }
                 if cancels { cancelled.insert(host) } else { out.insert(host) }
                 if max(out.count, cancelled.count) > maxEntries { overLimit = true; return false }
             }
@@ -600,17 +597,59 @@ final class BlocklistManager: @unchecked Sendable {
     /// site must not open at all.
     private static let wholeSiteOptions: Set<Substring> = ["important", "all", "document", "doc"]
 
-    /// The name an Adblock rule (without its `||`) blocks, or `nil` when the
-    /// rule covers less than the whole name. DNS can only block a name whole,
+    /// Whether a word is written as an Adblock rule, with or without the `||`
+    /// in front (`example.org^`, #912). None of these characters is ever part
+    /// of a plain name.
+    private static func hasAdblockSyntax(_ word: Substring) -> Bool {
+        word.utf8.contains { $0 == UInt8(ascii: "^") || $0 == UInt8(ascii: "|") || $0 == UInt8(ascii: "$") }
+    }
+
+    /// Whether a lookup can ever ask for this name, given without a leading
+    /// `*.`. A `*`, a port, a path or an empty label (`ads*.example.org`,
+    /// `.example.org`) never comes up in one, and neither does an address
+    /// (`192.0.2.1^`), so it would count as an entry and block nothing (#912).
+    /// Names outside ASCII are left as they are.
+    private static func canBeLookedUp(_ host: String) -> Bool {
+        var labelIsEmpty = true
+        for byte in host.utf8 {
+            switch byte {
+            case UInt8(ascii: "."):
+                if labelIsEmpty { return false }
+                labelIsEmpty = true
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+                 UInt8(ascii: "-"), UInt8(ascii: "_"), 0x80...:
+                labelIsEmpty = false
+            default:
+                return false
+            }
+        }
+        if labelIsEmpty { return false }
+        // Only a name ending in a digit can be an address, which spares the
+        // check for nearly every line of a large list.
+        guard let last = host.utf8.last, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(last) else { return true }
+        return IPBlocklistAddress.ipv4(host) == nil
+    }
+
+    /// The name an Adblock rule blocks, or `nil` when the rule covers less
+    /// than the whole name. DNS can only block a name whole,
     /// so a rule for one path (`||site^*/ad.js`) or with a narrowing option
     /// (`$denyallow=`, `$third-party`, `$script`) is left out, like any option
     /// not known here (#872). `cancels` marks a `$badfilter` rule, which
     /// switches the same rule off elsewhere in the list.
-    private static func adblockRule(_ rule: Substring) -> (host: String, cancels: Bool)? {
+    ///
+    /// Without the `||` a rule matches any address that contains its text, so
+    /// `example.org^` always covers example.org and its subdomains, and those
+    /// are what it blocks. `*.example.org^` covers the subdomains only. Text
+    /// without a dot (`banner^`) is a piece of an address rather than a site
+    /// and is left out.
+    private static func adblockRule(_ text: Substring) -> (host: String, cancels: Bool)? {
+        let isAnchored = text.hasPrefix("||")
+        let rule = isAnchored ? text.dropFirst(2) : text
         let optionsStart = rule.firstIndex(of: "$") ?? rule.endIndex
         let pattern = rule[..<optionsStart]
         let hostEnd = pattern.firstIndex { $0 == "^" || $0 == "|" } ?? pattern.endIndex
         guard ["", "^", "|", "^|"].contains(pattern[hostEnd...]) else { return nil }
+        guard isAnchored || pattern[..<hostEnd].dropLast().contains(".") else { return nil }
         var cancels = false
         for option in rule[optionsStart...].dropFirst().lowercased().split(separator: ",") {
             if option == "badfilter" {

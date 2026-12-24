@@ -381,6 +381,50 @@ struct IPBlocklistHarness {
             checks.expect(BlocklistManager.parse("||Whole.example\(tail)\n", maxEntries: 10) == ["whole.example"],
                           "an Adblock rule ending in '\(tail)' must block the name")
         }
+        // The same rules written without the `||` (#912): they block the name
+        // they spell out, or nothing, and never count as a dead entry.
+        for tail in ["^", "|", "^|", "$all", "^$important", "^$document,important", "^ # note"] {
+            let bare = BlocklistManager.parse("Bare.example\(tail)\n", maxEntries: 10)
+            checks.expect(bare == ["bare.example"],
+                          "'Bare.example\(tail)' must block the name, got \(String(describing: bare))")
+            let policy = DNSPolicy(mode: .silentAllow, blocklist: bare ?? [])
+            checks.expect(policy.verdict(forName: "bare.example") == .deny && policy.verdict(forName: "sub.bare.example") == .deny,
+                          "DNS must block bare.example and its subdomains for '\(tail)'")
+            checks.expect(policy.verdict(forName: "example") == .allow && policy.verdict(forName: "notbare.example") == .allow,
+                          "'Bare.example\(tail)' must block nothing outside bare.example")
+        }
+        for option in narrowing {
+            for name in ["narrow.example", "*.narrow.example"] {
+                checks.expect(BlocklistManager.parse("\(name)^$\(option)\nkept.example\n", maxEntries: 10) == ["kept.example"],
+                              "\(name)^ with $\(option) must not block or count")
+            }
+        }
+        // With a leading "*." they block the names below, never the name itself.
+        for tail in ["", "^", "|", "^|", "$all", "^$important"] {
+            let below = BlocklistManager.parse("*.Below.example\(tail)\n", maxEntries: 10)
+            checks.expect(below == ["*.below.example"],
+                          "'*.Below.example\(tail)' must keep its wildcard, got \(String(describing: below))")
+            let policy = DNSPolicy(mode: .silentAllow, blocklist: below ?? [])
+            checks.expect(policy.verdict(forName: "sub.below.example") == .deny && policy.verdict(forName: "below.example") == .allow,
+                          "'*.Below.example\(tail)' must block the subdomains only")
+        }
+        checks.expect(BlocklistManager.parse("*.off.example^\n||*.off.example^\noff.example^\n*.off.example^$badfilter\n", maxEntries: 10)
+                        == ["off.example"],
+                      "$badfilter without the || must switch off the wildcard, and only that")
+        for dead in ["*.192.0.2.1^", "*..example.org^", "*.example.org:8080^", "||ads*.example.org^", "*example.org^",
+                     ".example.org^", ".example.org", "|example.org^", "|https://example.org^", "example.org^*/ads.js",
+                     "example.org:8080^", "||example.org:8080^", "banner^", "com^", "example.org^$csp=script-src 'self'",
+                     "example.org^$important other", "*.example.org^$badfilter", "0.0.0.0 ads*.example.org", "ads..example.org",
+                     "192.0.2.1^", "||192.0.2.1^", "192.0.2.1"] {
+            let parsed = BlocklistManager.parse(dead + "\nkept.example\n", maxEntries: 1)
+            checks.expect(parsed == ["kept.example"],
+                          "'\(dead)' must not block or count, got \(String(describing: parsed))")
+        }
+        checks.expect(BlocklistManager.parse("_dmarc.my-site.example\nm\u{FC}ller.example\nzip\n", maxEntries: 3)
+                        == ["_dmarc.my-site.example", "m\u{FC}ller.example", "zip"],
+                      "plain names must stay as they are")
+        checks.expect(BlocklistManager.parse("off.example^\noff.example^$badfilter\n", maxEntries: 10) == [],
+                      "$badfilter must also switch off a rule without the ||")
         // `$badfilter` switches off its own rule, wherever it stands.
         let switchedOff = "||early.example^$badfilter\n||early.example^\n||late.example^$important\n"
                         + "||late.example.^$important,badfilter\n||sub.late.example^\n||alone.example^$badfilter\n"
