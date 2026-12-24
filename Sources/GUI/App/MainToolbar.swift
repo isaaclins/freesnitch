@@ -67,16 +67,6 @@ final class MainToolbarController: NSObject, NSToolbarDelegate, NSSearchFieldDel
             .receive(on: RunLoop.main)
             .sink { [weak self] page in self?.apply(page) }
             .store(in: &cancellables)
-        // A page that carries its own search field takes the toolbar's away,
-        // so the window never shows two fields searching different things
-        // (#96).
-        model.$contentOwnsSearch
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.apply(self.model.page)
-            }
-            .store(in: &cancellables)
         model.$isMonitorMapVisible
             .receive(on: RunLoop.main)
             .sink { [weak self] visible in self?.updateMapItem(visible: visible) }

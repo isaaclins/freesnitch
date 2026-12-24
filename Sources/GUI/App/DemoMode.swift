@@ -45,6 +45,10 @@ enum DemoMode {
     /// from before an update and FreeFirewall's automatic restart is under way,
     /// for reviewing what the helper banner says then (#547).
     static let showsHelperUpdateRestart = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_RESTART"] == "1"
+    /// `FREESNITCH_DEMO_HELPER_SLOW=1`: the helper did not return the rules in
+    /// time while the network extension filters with the ones it has, for
+    /// reviewing what the banner and the menu bar say then (#863).
+    static let showsSlowHelper = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_SLOW"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
                                      dnsServers: ["100.100.100.100", "fd7a:115c:a1e0::53"],
                                      matchDomains: [], handlesAllLookups: true)
@@ -104,7 +108,7 @@ enum DemoMode {
 
     /// `FREESNITCH_DEMO_REFUSE_LIST_EDITS=1`: taking a name off a list is
     /// refused the way the helper refuses it once the list holds as many hand
-    /// edits as it can keep, for reviewing what the Rules page says (#221).
+    /// edits as it can keep, for reviewing what an open list says (#221).
     static var refusesListEdits: Bool {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REFUSE_LIST_EDITS"] == "1"
     }
@@ -128,14 +132,14 @@ enum DemoMode {
 
     /// `FREESNITCH_DEMO_PF_RESTART=1`: enforcement is on, but pf only attaches
     /// FreeFirewall's anchor after the next restart, for reviewing what Settings
-    /// and the Rules sidebar say about it (#485).
+    /// and the switch on Profiles say about it (#485).
     static var pfWaitsForRestart: Bool {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_RESTART"] == "1"
     }
 
     /// `FREESNITCH_DEMO_DNS_LISTENER_LOST=1`: pf holds the rules, but the
     /// DNS proxy's TCP listener on 127.0.0.1 failed, for reviewing what
-    /// Settings and the Rules sidebar say about it (#500).
+    /// Settings and the switch on Profiles say about it (#500).
     static var dnsListenerLost: [DNSListenerFailure] {
         guard isOn, ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DNS_LISTENER_LOST"] == "1" else { return [] }
         return [DNSListenerFailure(transport: "tcp", address: "127.0.0.1", reason: "POSIXErrorCode(rawValue: 48): Address already in use")]

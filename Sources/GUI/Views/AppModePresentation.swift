@@ -51,6 +51,9 @@ extension AppMode {
 enum EnforcementControl {
     static let title = String(localized: "Enforce rules and blocklists")
 
+    /// What off means, the same sentence on Profiles and Rules.
+    static let offExplanation = String(localized: "Blocklists do nothing while it is off, and rules only apply to new connections.")
+
     static let help = String(localized: "Loads the pf firewall anchor and runs the local DNS proxy, so rules and blocklists take effect.")
 
     /// Shown while the toggle reads on only because a helper start could not

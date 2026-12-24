@@ -20,8 +20,8 @@
 #      down it reads as not running and says names cannot be looked up. The
 #      restart advice is always off and on again, and this answer comes
 #      before the pane's one for a proxy that was stopped.
-#   5. Settings, the DNS pane and the Rules sidebar read the state, and every
-#      message is in the String Catalog with a translation.
+#   5. Settings, the DNS pane, the switch on Profiles and the notice on Rules
+#      read the state, and every message is in the String Catalog with a translation.
 #
 # Nothing here starts a helper, binds a port or touches pf or DNS.
 set -euo pipefail
@@ -156,8 +156,10 @@ grep -qF 'dnsProxyActive: dnsState.running,' "$ROOT/Sources/Helper/HelperService
   || fail "the helper status no longer reports the proxy's running flag and failures together"
 [ "$(grep -c 'EnforcementControl.showsDNSProxyLost(state)' "$ROOT/Sources/GUI/Views/SettingsView.swift")" -ge 4 ] \
   || fail "Settings no longer shows the lost listener in General, the DNS status and the DNS usage"
-[ "$(grep -c 'EnforcementControl.showsDNSProxyLost(state)' "$ROOT/Sources/GUI/Views/RulesManager.swift")" -ge 2 ] \
-  || fail "the Rules sidebar no longer shows the lost listener"
+[ "$(grep -c 'EnforcementControl.showsDNSProxyLost(state)' "$ROOT/Sources/GUI/Views/EnforcementRow.swift")" -ge 2 ] \
+  && grep -qF 'EnforcementRow(' "$ROOT/Sources/GUI/Views/ProfilesSettings.swift" \
+  && grep -qF 'EnforcementNotice {' "$ROOT/Sources/GUI/Views/RulesManager.swift" \
+  || fail "the switch on Profiles or the notice on Rules no longer shows the lost listener"
 
 python3 - "$ROOT/Resources/Localizable.xcstrings" <<'PY'
 import json, sys
