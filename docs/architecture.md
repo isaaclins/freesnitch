@@ -67,6 +67,10 @@ An answer is checked before it goes back to the app. If it leads through a CNAME
 
 Both UDP and TCP DNS are handled. DoH is `application/dns-message` POST to a single configurable upstream. With "Use FreeFirewall for this Mac's DNS" on, a lookup goes to the network's own DNS servers unencrypted when the DoH server can't be reached: the connection fails, the reply isn't DNS, or the lookup is refused or times out and the server has answered nothing in the last 10 seconds. While the server answers others, a refused lookup (a rate limit) is retried over DoH, and one that still gets no answer fails instead of going out unencrypted. Blocklists don't apply to the DoH server's own name while the Mac's DNS points at the proxy. Blocklists are enforced only in this helper DNS proxy, and only when Enforcement is enabled. They filter DNS names sent to `127.0.0.1:53`; they do not stop hardcoded IP connections or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH. Blocklist entries are not sent to the Network Extension or written to the pfctl anchor.
 
+### The log
+
+The proxy reports every settled lookup with what decided it: a blocklist entry, a rule, Silent Deny, an alert answer, DNS rebind protection, or nothing. `DNSLookupLog` collects these for a second off the DNS path, counts lookups of one name with one outcome as one (a visit asks for IPv4, IPv6 and HTTPS records at once), looks up which enabled blocklists have the name, and writes them to `dns_lookups` in the Insights store. **Insights > Log** reads them together with the recorded outgoing connections; incoming ones are left out, as nothing on this Mac asked for them. Lookups follow the same recording switch, 14-day limit and Delete History as connections, and at most 200,000 are kept. They carry no app, because the proxy never sees which one asked.
+
 ## pfctl path
 
 FreeFirewall maintains the established anchor named `puresnitch` referenced from `/etc/pf.conf`:

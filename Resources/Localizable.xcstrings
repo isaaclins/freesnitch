@@ -13441,16 +13441,6 @@
         }
       }
     },
-    "This removes every recorded connection, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Будут удалены все записанные соединения, все ответы DNS и все дневные сводки, включая журнал предзаписи базы данных. Это действие нельзя отменить."
-          }
-        }
-      }
-    },
     "This row has no destination a rule can name, so nothing was changed." : {
       "localizations" : {
         "ru" : {
@@ -16902,6 +16892,328 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Следующее обновление %@"
+          }
+        }
+      }
+    },
+    "Add a rule that lets every app reach %@ anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить правило, которое всё равно разрешит всем приложениям доступ к %@."
+          }
+        }
+      }
+    },
+    "Any blocklist" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Любой список блокировки"
+          }
+        }
+      }
+    },
+    "Blocked by" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кем заблокировано"
+          }
+        }
+      }
+    },
+    "Blocked by %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировано: %@"
+          }
+        }
+      }
+    },
+    "Denied in an alert" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрещено в уведомлении"
+          }
+        }
+      }
+    },
+    "Everything" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё"
+          }
+        }
+      }
+    },
+    "%@ and %lld more" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ и ещё %2$lld"
+          }
+        }
+      }
+    },
+    "%lld requests" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld request"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld requests"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запрос"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Group by Name" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группировать по имени"
+          }
+        }
+      }
+    },
+    "Last seen %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последний раз %@"
+          }
+        }
+      }
+    },
+    "Leads to %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ведёт к %@"
+          }
+        }
+      }
+    },
+    "Listed as %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В списке как %@"
+          }
+        }
+      }
+    },
+    "Load more" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузить ещё"
+          }
+        }
+      }
+    },
+    "Log" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал"
+          }
+        }
+      }
+    },
+    "Make a rule for the selected name, already filled in." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать правило для выбранного имени с уже заполненными полями."
+          }
+        }
+      }
+    },
+    "Name lookup" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос имени"
+          }
+        }
+      }
+    },
+    "No answer" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет ответа"
+          }
+        }
+      }
+    },
+    "Nothing in the log matches." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В журнале нет совпадений."
+          }
+        }
+      }
+    },
+    "One row per name, the most blocked first" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одна строка на имя, сначала чаще всего блокируемые"
+          }
+        }
+      }
+    },
+    "Points to %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Указывает на %@"
+          }
+        }
+      }
+    },
+    "Search names and apps" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск имён и приложений"
+          }
+        }
+      }
+    },
+    "Select a line first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите строку."
+          }
+        }
+      }
+    },
+    "Select a line to see why it was blocked, or to allow or block it. The log goes back 14 days." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите строку, чтобы узнать, почему она заблокирована, либо разрешить или заблокировать её. Журнал хранится 14 дней."
+          }
+        }
+      }
+    },
+    "Show only what one blocklist blocked" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать только заблокированное одним списком"
+          }
+        }
+      }
+    },
+    "This is as far as one screen goes. Search or filter to find older ones." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше на одном экране не показать. Более старые записи можно найти поиском или фильтром."
+          }
+        }
+      }
+    },
+    "This removes every recorded connection, every name lookup, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Будут удалены все записанные соединения, все запросы имён, все ответы DNS и все дневные сводки, включая журнал предзаписи базы данных. Это действие нельзя отменить."
+          }
+        }
+      }
+    },
+    "Your rule" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше правило"
+          }
+        }
+      }
+    },
+    "Your rule %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше правило %@"
           }
         }
       }

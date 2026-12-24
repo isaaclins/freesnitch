@@ -162,6 +162,17 @@ final class Clock: @unchecked Sendable {
     func now() -> Date { lock.lock(); defer { lock.unlock() }; return time }
 }
 
+/// What the proxy reports for the Insights log. It reports before it replies.
+final class LookupLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lookups: [DNSLookup] = []
+    func add(_ lookup: DNSLookup) { lock.lock(); lookups.append(lookup); lock.unlock() }
+    func causes(of name: String) -> [DNSLookupCause?] {
+        lock.lock(); defer { lock.unlock() }
+        return lookups.filter { $0.domain == name }.map(\.cause)
+    }
+}
+
 /// One proxy with its own stand-ins, so the cases can't disturb each other.
 final class Setup {
     let doh: FakeDoH, plain: FakePlain, proxy = DNSProxy(), clock = Clock()
@@ -241,6 +252,8 @@ struct Verify {
         print("2. one lookup the server keeps refusing")
         do {
             let s = try Setup()
+            let log = LookupLog()
+            s.proxy.onLookup = log.add
             _ = s.ask("warm.example")
             checks.expect(s.ask("refused.example") == "servfail", "SERVFAIL while the server answers others")
             checks.expect(s.doh.asked("refused.example") == 4, "after three more tries: \(s.doh.asked("refused.example"))")
@@ -248,6 +261,8 @@ struct Verify {
             s.clock.advance(60)
             checks.expect(s.ask("refused2.example") == viaPlain, "a server that answered nothing for a minute: plain DNS keeps the Mac online")
             checks.expect(s.doh.asked("refused2.example") == 2, "after one more try: \(s.doh.asked("refused2.example"))")
+            checks.expect(log.causes(of: "refused.example") == [.unanswered], "the log has the refused lookup once, as unanswered")
+            checks.expect(log.causes(of: "refused2.example") == [nil], "and the one plain DNS answered once, as answered")
             _ = s.ask("warm2.example")
             s.clock.advance(-3600)
             checks.expect(s.ask("refused3.example") == viaPlain, "a clock set back doesn't hold lookups off plain DNS")

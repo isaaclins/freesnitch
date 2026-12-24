@@ -1691,6 +1691,7 @@ struct RuleEditorView: View {
         remoteHost = draft.remoteHost
         remoteIP = draft.remoteIP
         scope = draft.scope
+        if let suggested = draft.action { action = suggested }
         if let path = draft.appFilePath,
            let loaded = RuleApplication(url: URL(fileURLWithPath: path)) {
             pick(loaded)
