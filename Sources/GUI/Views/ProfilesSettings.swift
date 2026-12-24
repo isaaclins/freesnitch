@@ -442,6 +442,14 @@ struct ProfilesSettingsView: View {
             BlocklistRefreshStatus(state: profileClient.blocklistRefresh)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
+            HStack(spacing: 8) {
+                BlocklistScheduleControl()
+                    .controlSize(.small)
+                    .font(.callout)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
             captionText("Deny lists stack and filter DNS names only.", tint: .secondary)
         }
     }
