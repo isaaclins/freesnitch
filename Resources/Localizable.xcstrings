@@ -6115,6 +6115,16 @@
         }
       }
     },
+    "Firewall filtering with the previous rules. The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файрвол фильтрует по прежним правилам. Последнее изменение ещё не применено"
+          }
+        }
+      }
+    },
     "Firewall not filtering" : {
       "localizations" : {
         "ru" : {
@@ -6615,6 +6625,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
+          }
+        }
+      }
+    },
+    "FreeFirewall keeps filtering with the previous rules." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall продолжает фильтровать по прежним правилам."
           }
         }
       }
@@ -12023,6 +12043,16 @@
         }
       }
     },
+    "The helper is slow to answer. FreeFirewall tries again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба отвечает медленно. FreeFirewall повторит попытку автоматически."
+          }
+        }
+      }
+    },
     "The helper is still registered. Do not unregister it; run: %@" : {
       "localizations" : {
         "ru" : {
@@ -12411,6 +12441,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Описание службы в этой копии FreeFirewall отсутствует или не читается. Загрузите подписанный выпуск заново и замените эту копию."
+          }
+        }
+      }
+    },
+    "The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последнее изменение ещё не применено"
           }
         }
       }

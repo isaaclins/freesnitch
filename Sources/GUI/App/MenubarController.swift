@@ -56,6 +56,7 @@ final class MenubarController {
             state.$helperConnected.map { _ in () }.eraseToAnyPublisher(),
             state.$helperInstallState.map { _ in () }.eraseToAnyPublisher(),
             state.$filterSnapshotStatus.map { _ in () }.eraseToAnyPublisher(),
+            state.$extensionRules.map { _ in () }.eraseToAnyPublisher(),
             systemExtension.$status.map { _ in () }.eraseToAnyPublisher(),
             state.$showSpeedsInMenuBar.map { _ in () }.eraseToAnyPublisher()
         )
@@ -181,7 +182,7 @@ final class MenubarController {
     }
 
     private var isFilterReady: Bool {
-        systemExtension.status == .active && state.filterSnapshotStatus.state == .ready
+        systemExtension.status == .active && (state.filterSnapshotStatus.isReady || state.extensionRules.holdsRules)
     }
 
     private var tooltip: String {
@@ -210,6 +211,9 @@ final class MenubarController {
                 return String(localized: "Firewall not filtering")
             }
             return String(localized: "Firewall not filtering")
+        }
+        if !state.filterSnapshotStatus.isReady {
+            return String(localized: "Firewall filtering with the previous rules. The last change is not applied yet")
         }
         if !state.helperConnected {
             return String(localized: "Firewall filtering is active. Traffic monitor helper is not connected")
