@@ -303,11 +303,19 @@ struct Verify {
 
         // Speed on a full log. A page must stay far under the app's 10 second limit.
         let big = try InsightsStore(path: dir + "/Big/insights.sqlite", expectedUID: getuid())
+        // Typed step by step: as one expression each, older Xcodes give up on them.
         for chunk in 0..<100 {
-            try big.recordLookups((0..<2000).map { lookup(Double(200_000 - chunk * 2000 - $0), "h\($0 % 700).example", blocked: $0 % 3 == 0) })
+            try big.recordLookups((0..<2000).map { (i: Int) -> DNSLookup in
+                let ago: Int = 200_000 - chunk * 2000 - i
+                let blocked: Bool = i % 3 == 0
+                return lookup(TimeInterval(ago), "h\(i % 700).example", blocked: blocked)
+            })
         }
         for chunk in 0..<100 {
-            try big.record((0..<1000).map { flow(Double(100_000 - chunk * 1000 - $0), "App\($0 % 20)", "c\($0 % 700).example", "192.0.2.\($0 % 250)", .allowed) })
+            try big.record((0..<1000).map { (i: Int) -> FlowObservation in
+                let ago: Int = 100_000 - chunk * 1000 - i
+                return flow(TimeInterval(ago), "App\(i % 20)", "c\(i % 700).example", "192.0.2.\(i % 250)", .allowed)
+            })
         }
         for (what, filter) in [("newest", nil), ("rare search", InsightsLogFilter(search: "zzz")), ("grouped", InsightsLogFilter(groupedByName: true))] {
             let start = Date()
