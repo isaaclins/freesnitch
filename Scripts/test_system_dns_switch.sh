@@ -130,31 +130,60 @@ func services() -> [NetworkServiceDNS] {
 
 final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
-/// A plain DNS server that answers every A question with 1.2.3.4.
+/// A plain DNS server that answers every A question with 1.2.3.4. It listens
+/// the way the proxy does, so it doesn't lose a question either (#903).
 final class FakeUpstream {
-    let listener: NWListener
+    let port = freePort()
+    private let listener: DNSUDPListener
     private let lock = NSLock()
     private var names: [String] = []
     var asked: [String] { lock.lock(); defer { lock.unlock() }; return names }
 
-    init() throws {
-        let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        listener = try NWListener(using: params)
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-        listener.newConnectionHandler = { [weak self] conn in
-            conn.start(queue: .global())
-            conn.receiveMessage { data, _, _, _ in
-                guard let self, let data, let q = DNSWire.firstQuestion(data) else { conn.cancel(); return }
-                self.lock.lock(); self.names.append(q.name.lowercased()); self.lock.unlock()
-                conn.send(content: answer(to: data), completion: .contentProcessed { _ in conn.cancel() })
+    init() {
+        listener = DNSUDPListener(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, queue: DispatchQueue(label: "upstream"))
+        let bound = Bound("the fake plain DNS server")
+        listener.onState = { state in
+            switch state {
+            case .ready: bound.settle(nil)
+            case .failed(let error): bound.settle("\(error)")
+            default: break
             }
         }
-        listener.start(queue: .global())
-        _ = ready.wait(timeout: .now() + 5)
+        listener.onDatagram = { [weak self] data, _, reply in
+            guard let self, let q = DNSWire.firstQuestion(data) else { return }
+            self.lock.lock(); self.names.append(q.name.lowercased()); self.lock.unlock()
+            reply(answer(to: data))
+        }
+        listener.start()
+        bound.wait()
     }
-    var port: UInt16 { listener.port?.rawValue ?? 0 }
+    deinit { listener.cancel() }
+}
+
+/// Waits for a listener to say it is bound. One that isn't ends the run and
+/// says so, or every check after it would fail for the wrong reason.
+final class Bound {
+    private let what: String
+    private let done = DispatchSemaphore(value: 0)
+    private let failure = Box<String?>(nil)
+    init(_ what: String) { self.what = what }
+    func settle(_ failure: String?) { self.failure.value = failure; done.signal() }
+    func wait() {
+        let settled = done.wait(timeout: .now() + 10) == .success
+        if settled, failure.value == nil { return }
+        print("  FAIL \(what) is not listening: \(failure.value ?? "no word after 10 s")")
+        exit(1)
+    }
+}
+
+/// Starts the proxy and returns once it listens for UDP on 127.0.0.1.
+func startListening(_ proxy: DNSProxy, port: UInt16) throws {
+    let bound = Bound("the proxy")
+    proxy.onListenerState = { transport, address, failure in
+        if transport == "udp", address == "127.0.0.1" { bound.settle(failure) }
+    }
+    try proxy.start(port: port)
+    bound.wait()
 }
 
 /// The question echoed with one A record, 1.2.3.4.
@@ -165,6 +194,19 @@ func answer(to query: Data) -> Data {
     out.append(contentsOf: [0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x04, 1, 2, 3, 4])
     return out
 }
+
+/// The lookups that got no reply. Each one fails the run by itself, so a lost
+/// lookup never looks like a wrong answer only.
+final class NoReplies {
+    private let lock = NSLock()
+    private var names: [String] = []
+    var count: Int { lock.lock(); defer { lock.unlock() }; return names.count }
+    func add(_ name: String) {
+        lock.lock(); names.append(name); lock.unlock()
+        print("  FAIL no reply to the lookup of \(name) within 8 s")
+    }
+}
+let noReplies = NoReplies()
 
 /// One UDP lookup against the proxy; the reply's rcode, or nil on no reply.
 func ask(_ name: String, port: UInt16) -> (rcode: UInt8, answers: [String])? {
@@ -179,17 +221,24 @@ func ask(_ name: String, port: UInt16) -> (rcode: UInt8, answers: [String])? {
     }
     _ = done.wait(timeout: .now() + 8)
     conn.cancel()
+    if result.value == nil { noReplies.add(name) }
     return result.value.map { (rcode: $0.0, answers: $0.1) }
 }
 
+/// A UDP port nothing holds on 127.0.0.1. Below 49152, where the ports start
+/// that macOS hands out for outgoing connections, so none of those can take
+/// it before the listener binds.
 func freePort() -> UInt16 {
-    let fd = socket(AF_INET, SOCK_DGRAM, 0); defer { close(fd) }
-    var addr = sockaddr_in(); addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    addr.sin_family = sa_family_t(AF_INET); addr.sin_addr.s_addr = inet_addr("127.0.0.1"); addr.sin_port = 0
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
+    for _ in 0..<50 {
+        let port = UInt16.random(in: 40000...49151)
+        let fd = socket(AF_INET, SOCK_DGRAM, 0); defer { close(fd) }
+        var addr = sockaddr_in(); addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET); addr.sin_addr.s_addr = inet_addr("127.0.0.1"); addr.sin_port = port.bigEndian
+        let bound = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        if bound == 0 { return port }
+    }
+    print("  FAIL no port in 40000-49151 was free after 50 tries")
+    exit(1)
 }
 
 @main
@@ -373,16 +422,15 @@ struct Verify {
 
         print("8. the real proxy")
         do {
-            let upstream = try FakeUpstream()
+            let upstream = FakeUpstream()
             let proxy = DNSProxy()
             let port = freePort()
             proxy.plainDNSPort = upstream.port
             proxy.dohURL = "https://127.0.0.1:1/dns-query"
             proxy.applyPolicy(mode: .silentDeny, rules: [])
             proxy.blocklist = ["ads.example"]
-            try proxy.start(port: port)
+            try startListening(proxy, port: port)
             defer { proxy.stop() }
-            Thread.sleep(forTimeInterval: 0.3)
 
             let before = proxy.statistics.queries
             checks.expect(SystemDNSProbe.answers(name: DNSProxy.probeName, port: port), "the proxy answers the watchdog")
@@ -451,7 +499,7 @@ struct Verify {
             checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand) == ["192.168.1.1"],
                           "a connected static-address service set to 127.0.0.1 counts: \(SystemDNSSwitch.handPointedFallback(settings: hand) ?? [])")
 
-            let upstream = try FakeUpstream()
+            let upstream = FakeUpstream()
             let proxy = DNSProxy()
             let port = freePort()
             proxy.plainDNSPort = upstream.port
@@ -472,9 +520,8 @@ struct Verify {
             // leaves out as a loopback server, so the harness hands it in.
             let pointed = Box<[String]?>(nil)
             proxy.handPointed = { pointed.value }
-            try proxy.start(port: port)
+            try startListening(proxy, port: port)
             defer { proxy.stop() }
-            Thread.sleep(forTimeInterval: 0.3)
 
             _ = ask("before.example", port: port)
             checks.expect(asked.value == ["before.example"], "not pointed: Alert mode asks about a lookup as before: \(asked.value)")
@@ -644,8 +691,9 @@ struct Verify {
             checks.expect(tab.count() == 0, "and is gone 10 min 10 s after it was made")
         }
 
-        if checks.failures > 0 {
-            print("system dns switch: \(checks.failures) failure(s)")
+        let failures = checks.failures + noReplies.count
+        if failures > 0 {
+            print("system dns switch: \(failures) failure(s), \(noReplies.count) lookup(s) without a reply")
             exit(1)
         }
     }

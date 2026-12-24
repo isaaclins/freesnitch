@@ -219,7 +219,13 @@ final class DNSProxy: @unchecked Sendable {
     /// starts could both bind and leave one set running that nothing cancels
     /// anymore. `listeners` and `storedPort` are only touched under it.
     private let lifecycleLock = NSLock()
-    private var listeners: [NWListener] = []
+    private var listeners: [Listeners] = []
+    /// The UDP and TCP listener on one address.
+    private struct Listeners {
+        let udp: DNSUDPListener
+        let tcp: NWListener
+        func cancel() { udp.cancel(); tcp.cancel() }
+    }
     private let listenerShutdown = DispatchGroup()
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.dns", qos: .userInitiated)
     private let upstreamQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.up")
@@ -449,8 +455,9 @@ final class DNSProxy: @unchecked Sendable {
     /// bind would turn the Mac into an open DoH forwarder for its network.
     static let loopbackHosts: [NWEndpoint.Host] = [.ipv4(.loopback), .ipv6(.loopback)]
 
-    /// Parameters for one listener pinned to `host`:`port`. Shared with the
-    /// loopback harness so the test binds exactly what the helper binds.
+    /// Parameters for one TCP listener pinned to `host`:`port`. Shared with the
+    /// loopback harness so the test binds exactly what the helper binds. UDP
+    /// has its own listener, see `DNSUDPListener`.
     static func listenerParameters(_ base: NWParameters, host: NWEndpoint.Host, port: NWEndpoint.Port) -> NWParameters {
         base.allowLocalEndpointReuse = true
         base.requiredLocalEndpoint = .hostPort(host: host, port: port)
@@ -500,7 +507,7 @@ final class DNSProxy: @unchecked Sendable {
         // Running from before the first listener starts: a bind can fail on
         // `queue` before this function returns, and that failure must stick.
         let gen = beginGeneration(running: true)
-        var started: [NWListener] = []
+        var started: [Listeners] = []
         var hosts: [String] = []
         for host in Self.loopbackHosts {
             // 127.0.0.1 is the address users point their DNS at, ::1 is served
@@ -512,7 +519,7 @@ final class DNSProxy: @unchecked Sendable {
             // bad 127.0.0.1 listener stops the start, a bad ::1 one is logged.
             let primary = Self.failureStopsProxy(on: host)
             do {
-                started += try startListeners(on: host, port: p, primary: primary, generation: gen)
+                started.append(try startListeners(on: host, port: p, primary: primary, generation: gen))
                 hosts.append("\(host)")
             } catch where !primary {
                 PSLog.error(PSLog.dns, "dns proxy could not create its listeners on \(public: host): \(error: error)")
@@ -544,8 +551,8 @@ final class DNSProxy: @unchecked Sendable {
 
     /// One UDP and one TCP listener on `host`:`port`. Nothing is started
     /// unless both could be created, so a throw leaves nothing listening.
-    private func startListeners(on host: NWEndpoint.Host, port: NWEndpoint.Port, primary: Bool, generation: UInt64) throws -> [NWListener] {
-        let udp = try NWListener(using: Self.listenerParameters(.udp, host: host, port: port))
+    private func startListeners(on host: NWEndpoint.Host, port: NWEndpoint.Port, primary: Bool, generation: UInt64) throws -> Listeners {
+        let udp = DNSUDPListener(host: host, port: port, queue: queue)
         let tcp = try NWListener(using: Self.listenerParameters(.tcp, host: host, port: port))
         let failed: (DNSListenerFailure) -> Void = { [weak self] failure in
             self?.listenerFailed(failure, primary: primary, generation: generation)
@@ -563,13 +570,13 @@ final class DNSProxy: @unchecked Sendable {
                 }
             }
         }
-        udp.newConnectionHandler = { [weak self] conn in self?.handleUDP(conn) }
-        udp.stateUpdateHandler = observed("udp")
+        udp.onDatagram = { [weak self] payload, peer, reply in self?.handleUDP(payload, from: peer, reply: reply) }
+        udp.onState = observed("udp")
         tcp.newConnectionHandler = { [weak self] conn in self?.handleTCP(conn) }
         tcp.stateUpdateHandler = observed("tcp")
-        udp.start(queue: queue)
+        udp.start()
         tcp.start(queue: queue)
-        return [udp, tcp]
+        return Listeners(udp: udp, tcp: tcp)
     }
 
     /// How a listener reacts when its bind fails after `start`. A taken port
@@ -608,23 +615,13 @@ final class DNSProxy: @unchecked Sendable {
     }
 
     // MARK: - UDP path
-    private func handleUDP(_ conn: NWConnection) {
-        guard Self.isLoopbackPeer(conn.endpoint) else {
+    private func handleUDP(_ payload: Data, from peer: NWEndpoint, reply: @escaping (Data) -> Void) {
+        guard Self.isLoopbackPeer(peer) else {
             PSLog.error(PSLog.dns, "refused a udp dns query from a non-loopback peer")
-            conn.cancel(); return
+            return
         }
-        conn.start(queue: queue)
-        receiveUDP(conn)
-    }
-    private func receiveUDP(_ conn: NWConnection) {
-        conn.receiveMessage { [weak self] data, _, _, _ in
-            guard let self, let data = data, !data.isEmpty else {
-                conn.cancel(); return
-            }
-            self.process(payload: data, isTCP: false) { reply in
-                guard let reply else { conn.cancel(); return }
-                conn.send(content: reply, completion: .contentProcessed { _ in conn.cancel() })
-            }
+        process(payload: payload, isTCP: false) { answer in
+            if let answer { reply(answer) }
         }
     }
 

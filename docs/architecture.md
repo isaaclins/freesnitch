@@ -22,7 +22,7 @@ FreeFirewall is a 3-process application:
 │  │  root, registered with launchd via SMAppService.daemon         │  │
 │  │  Bundle: io.isaaclins.freesnitch.helper                        │  │
 │  │  - PFManager     (writes /etc/pf.anchors/puresnitch + pfctl)   │  │
-│  │  - DNSProxy      (NWListener on UDP/TCP 53 + DoH upstream)     │  │
+│  │  - DNSProxy      (UDP socket, TCP NWListener on 53 + DoH)      │  │
 │  │  - NetMonitor    (parses nettop + lsof streams)                │  │
 │  │  - BlocklistManager (fetches HOSTS-format lists, parses)       │  │
 │  │  - RuleStore     (SQLite at /Library/Application Support/…)    │  │
