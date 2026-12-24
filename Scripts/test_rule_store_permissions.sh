@@ -58,20 +58,22 @@ struct Verify {
         let fresh = base + "/fresh/FreeFirewall"
         let freshDB = fresh + "/freesnitch.sqlite"
         do {
-            let store = try RuleStore(path: freshDB)
+            var store: RuleStore! = try RuleStore(path: freshDB)
             try addRule(store, "fresh.example")
             check(mode(fresh) == 0o700, "a new folder is created 0700")
             for suffix in ["", "-wal", "-shm"] {
                 check(mode(freshDB + suffix) == 0o600, "a new freesnitch.sqlite\(suffix) is 0600")
             }
+            RuleStore.closeForTesting(&store)
         }
 
         // An older install, written before the store set any mode.
         let old = base + "/old/FreeFirewall"
         let oldDB = old + "/freesnitch.sqlite"
         do {
-            let store = try RuleStore(path: oldDB)
+            var store: RuleStore! = try RuleStore(path: oldDB)
             try addRule(store, "kept.example")
+            RuleStore.closeForTesting(&store)
         }
         chmod(old, 0o755)
         for suffix in ["", "-wal", "-shm"] where mode(oldDB + suffix) != nil {
