@@ -470,6 +470,12 @@ final class BlocklistManager: @unchecked Sendable {
         static let maxEntries = 3_000_000
     }
 
+    /// How long one list or feed may take to download in total. The largest
+    /// lists people use (about 27 MB, see above) still fit at 50 KB a second,
+    /// so this only ends a download that would hold a refresh open (#915).
+    /// A variable only so a test can set a shorter one between refreshes.
+    var downloadTimeLimit: TimeInterval = 600
+
     /// A failure carries a short reason for the user; an empty set means the
     /// source really carried no entries.
     private func fetch(_ list: BlocklistInfo) async -> DomainListFetch {
@@ -482,12 +488,14 @@ final class BlocklistManager: @unchecked Sendable {
         guard let url = URL(string: list.url) else { return .failed(.invalidURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
+        let session = URLSession.limited(toTotalSeconds: downloadTimeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // `data(for:)` holds the whole response before anything here can
             // look at its size, so a huge or endless body would grow the
             // helper without bound. Reading the bytes lets the download stop
             // at the ceiling instead (#208).
-            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+            let (bytes, response) = try await session.bytes(for: req)
             // Without this check an error page parses into junk "domains":
             // GitHub's 404 body alone yields an entry called "Found".
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -1020,14 +1028,22 @@ final class BlocklistManager: @unchecked Sendable {
         guard let url = URL(string: feed.url), url.scheme == "https" else {
             return .failure(IPFeedFailure.notHTTPS.helperText)
         }
+        return await downloadIPFeed(from: url)
+    }
+
+    /// Apart from `fetchIPFeed` so a test can read from a local server, which
+    /// has no HTTPS.
+    func downloadIPFeed(from url: URL) async -> IPFeedFetchResult {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
+        let session = URLSession.limited(toTotalSeconds: downloadTimeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // `data(for:)` waits for and allocates the complete response before
             // this code can inspect its size. AsyncBytes lets us stop at the
             // hard byte ceiling, so a hostile or accidentally huge feed never
             // becomes an unbounded allocation.
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 return .failure(IPFeedFailure.http(status: http.statusCode).helperText)
             }
