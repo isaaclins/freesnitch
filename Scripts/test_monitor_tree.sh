@@ -855,6 +855,34 @@ equal(unnamed.destinations.first?.traffic.bytesIn, 20, "a row that keeps its lab
 let reopened = MenubarActivityPicks.Opened(nowNamed).destinations.first
 check(reopened?.labelIsSeenName == true && reopened?.remoteIP == "203.0.113.9", "the next opening shows the name with the address its rule covers")
 
+// #885: narrowing a row by search or "Denied" only changes which destinations
+// it shows, so a rule made from it is the one the whole row would make.
+var deniedElsewhere = signedConnection(team: "EQHXZ8M8AV")
+deniedElsewhere.remoteHost = "blocked.example.org"
+deniedElsewhere.remoteIP = "203.0.113.31"
+deniedElsewhere.status = .denied
+let unfiltered = MonitorTreeBuilder.build(connections: [signedConnection(team: "EQHXZ8M8AV"), deniedElsewhere],
+                                          order: MonitorRowOrder()).snapshot
+let filters = [("a search", MonitorTreeFilter.apply(query: "blocked", to: unfiltered)),
+               ("the Denied filter", MonitorTreeFilter.apply(query: "", deniedOnly: true, to: unfiltered))]
+for (filter, result) in filters {
+    let whole = unfiltered.apps.first!
+    let narrowed = result.apps.first!
+    equal(narrowed.destinations.map(\.remoteHost), ["blocked.example.org"], "\(filter) leaves only the matching destination")
+    equal(narrowed.teamID, "EQHXZ8M8AV", "a row narrowed by \(filter) keeps the app's signing team")
+    var restored = narrowed
+    restored.destinations = whole.destinations
+    check(restored == whole, "\(filter) changes nothing but the destinations")
+    let destination = narrowed.destinations.first!
+    for (kind, target) in [("app", MonitorRuleTarget.app(narrowed)!),
+                           ("destination", MonitorRuleTarget.destination(destination, in: narrowed)!)] {
+        equal(target.signerTeamID, "EQHXZ8M8AV", "the \(kind) target under \(filter) finds an allow rule tied to the team")
+        let rule = MonitorRuleDraft.rule(for: target, processName: narrowed.name, teamID: narrowed.teamID,
+                                         action: .allow, profile: "default", existing: nil)!
+        equal(rule.processTeamId, "EQHXZ8M8AV", "a rule made from the \(kind) row under \(filter) records the team")
+    }
+}
+
 if failures > 0 {
     FileHandle.standardError.write(Data("monitor tree harness: \(failures) failure(s)\n".utf8))
     exit(1)
