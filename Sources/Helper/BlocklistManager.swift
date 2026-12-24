@@ -570,7 +570,7 @@ final class BlocklistManager: @unchecked Sendable {
             for name in names {
                 var host = String(name)
                 if host.hasPrefix("||") {
-                    let idx = host.firstIndex(of: "^") ?? host.endIndex
+                    let idx = host.firstIndex { $0 == "^" || $0 == "$" } ?? host.endIndex
                     // Options such as `$denyallow=good.top` narrow a rule. A
                     // wildcard read without them would block more than its
                     // line says, so it is skipped (#866).

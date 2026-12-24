@@ -10,6 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
+import SQLite3
 typealias P = BlocklistEntryPaging
 var failures = 0
 func check(_ ok: Bool, _ what: String) {
@@ -58,6 +59,28 @@ func check(_ ok: Bool, _ what: String) {
         for bad in ["*", "*.", "*.*.example", "ads*.example", "*ads.example", "*.localhost", "zip"] {
             check(BlocklistDomain.normalise(bad) == nil, "\(bad) is refused")
         }
+        // Earlier versions saved "||*.top^$denyallow=good.top" as "*.top",
+        // which blocked nothing then. It must not start blocking all of top
+        // when the update opens the database (#866).
+        let path = CommandLine.arguments[1] + ".old"
+        var old: RuleStore? = try RuleStore(path: path)
+        let kept = try old!.addLocalBlocklist(name: "Old", domains: ["plain.example"])
+        try old!.replaceBlocklistEntries(blocklistID: kept.id, domains: ["plain.example", "*.top", "ads*.example"])
+        old = nil
+        var db: OpaquePointer?
+        check(sqlite3_open(path, &db) == SQLITE_OK
+              && sqlite3_exec(db, "DELETE FROM settings WHERE key='blocklist_wildcards_reread';", nil, nil, nil) == SQLITE_OK
+              && sqlite3_changes(db) == 1, "the database looks like an earlier version's")
+        sqlite3_close(db)
+        func saved(_ store: RuleStore) -> Set<String> {
+            Set(store.blocklistEntries(blocklistID: kept.id, search: "", offset: 0, limit: size).entries)
+        }
+        var updated: RuleStore? = try RuleStore(path: path)
+        check(saved(updated!) == ["plain.example"], "wildcards saved by an earlier version are dropped on update")
+        check(updated!.allBlocklists().first { $0.id == kept.id }?.entryCount == 1, "the list's count follows")
+        try updated!.replaceBlocklistEntries(blocklistID: kept.id, domains: ["plain.example", "*.good.example"])
+        updated = nil
+        check(saved(try RuleStore(path: path)) == ["plain.example", "*.good.example"], "wildcards downloaded since stay")
         if failures > 0 { exit(1) }
     }
 }

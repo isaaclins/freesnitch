@@ -348,7 +348,7 @@ struct IPBlocklistHarness {
         checks.expect(wildPolicy.refusesAliasTarget("ads.example.org") && !wildPolicy.refusesAliasTarget("example.org"),
                       "a wildcard must judge a CNAME target like a lookup")
         // A wildcard whose options narrow it must not block everything below it.
-        let narrowed = "||*.top^$denyallow=good.top\n||*.shop^$third-party\n||*.kept.example^$important\n||*.end.example^|\n"
+        let narrowed = "||*.top^$denyallow=good.top\n||*.shop^$third-party\n||*.kept.example^$important\n||*.end.example^|\n||*.bare.example$denyallow=a.bare.example\n"
         checks.expect(BlocklistManager.parse(narrowed, maxEntries: 10) == ["*.kept.example", "*.end.example"],
                       "a wildcard with narrowing options must be skipped")
         // "Allow Anyway" on a wildcard entry opens it, and nothing else.
