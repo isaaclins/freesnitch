@@ -24,6 +24,7 @@ trap 'rm -rf "$TMP"' EXIT
 cat > "$TMP/verify.swift" <<'SWIFT'
 import Foundation
 import Network
+import SQLite3
 
 /// True when a plain bind, without address reuse, gets `port` on 127.0.0.1.
 /// It fails for a port that is in use or still in TIME_WAIT.
@@ -168,6 +169,14 @@ struct Verify {
         check(rules.blocklistNames(carrying: DNSPolicy.coveringEntries(of: "a.b.wild.example")) == [lists[1].name],
               "a list that covers the name with a wildcard is named")
         check(rules.blocklistNames(carrying: ["' OR 1=1 --"]).isEmpty, "a hostile name matches no list")
+        // Replaced names stay saved until they are cleared, which can stop part
+        // way. This is one of them, under the key the list started with.
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let leftover = "INSERT INTO blocklist_entries(blocklist_id, domain) VALUES('\(lists[0].id.uuidString)','replaced.example');"
+        check(sqlite3_open(dir + "/rules.sqlite", &db) == SQLITE_OK && sqlite3_busy_timeout(db, 10_000) == SQLITE_OK
+              && sqlite3_exec(db, leftover, nil, nil, nil) == SQLITE_OK, "a replaced name is still saved")
+        check(rules.blocklistNames(carrying: ["replaced.example"]).isEmpty, "a list is not named for a name it no longer has")
     }
 
     static func store(_ dir: String) throws {
