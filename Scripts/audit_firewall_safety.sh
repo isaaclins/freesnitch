@@ -1748,11 +1748,17 @@ require_text "$DNS_PROXY" "static let loopbackHosts: [NWEndpoint.Host] = [.ipv4(
 if grep -Eq 'NWListener\(using:.*, on:' "$DNS_PROXY"; then
   fail "the DNS proxy creates a listener on a bare port, which binds every interface"
 fi
-for path in UDP TCP; do
-  if ! text_within_block "$DNS_PROXY" "private func handle${path}[(]" 'guard Self.isLoopbackPeer(conn.endpoint) else'; then
-    fail "the DNS proxy ${path} path does not refuse non-loopback peers"
-  fi
-done
+text_within_block "$DNS_PROXY" "private func handleTCP[(]" 'guard Self.isLoopbackPeer(conn.endpoint) else' \
+  || fail "the DNS proxy TCP path does not refuse non-loopback peers"
+text_within_block "$DNS_PROXY" "private func handleUDP[(]" 'guard Self.isLoopbackPeer(peer) else' \
+  || fail "the DNS proxy UDP path does not refuse non-loopback peers"
+# UDP has a socket of its own (#903). It binds the address it is given and has
+# no way to bind them all.
+require_text "$DNS_PROXY" "DNSUDPListener(host: host, port: port, queue: queue)" \
+  "the DNS proxy UDP listener is not bound to a loopback address"
+if grep -Eq 'INADDR_ANY|in6addr_any' "$CODE_ROOT/Sources/Helper/DNSUDPListener.swift"; then
+  fail "the DNS proxy UDP listener can bind every interface"
+fi
 if grep -Fq 'didSet { preparedRules' "$DNS_PROXY"; then
   fail "DNSProxy still rebuilds its prepared rules in a didSet, which tears the pairing"
 fi
