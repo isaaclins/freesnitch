@@ -455,14 +455,8 @@ struct MonitorDecisionControls: View {
                 MonitorDecisionBadge(decision: decision)
                     .padding(.trailing, 4)
             }
-            button(action: .allow,
-                   symbol: "checkmark.circle.fill",
-                   color: .green,
-                   help: String(localized: "Allow \(subject). Writes a rule you can see and change in Rules."))
-            button(action: .deny,
-                   symbol: "xmark.circle.fill",
-                   color: .red,
-                   help: String(localized: "Deny \(subject). Writes a rule you can see and change in Rules."))
+            // Before Allow and Deny, which end the row: they must not move when a
+            // rule is saved, or a second click on Allow lands on Deny (#894).
             if decision != nil {
                 Button(action: onClear) {
                     Image(systemName: "arrow.uturn.backward.circle.fill")
@@ -473,6 +467,14 @@ struct MonitorDecisionControls: View {
                 .disabled(pending || !canDecide)
                 .help(unavailableReason ?? String(localized: "Remove the rule that decides this row and go back to no decision."))
             }
+            button(action: .allow,
+                   symbol: "checkmark.circle.fill",
+                   color: .green,
+                   help: String(localized: "Allow \(subject). Writes a rule you can see and change in Rules."))
+            button(action: .deny,
+                   symbol: "xmark.circle.fill",
+                   color: .red,
+                   help: String(localized: "Deny \(subject). Writes a rule you can see and change in Rules."))
         }
         .imageScale(.large)
         // Really disabled, not painted to look it. Opacity plus
