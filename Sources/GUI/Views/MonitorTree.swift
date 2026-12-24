@@ -54,7 +54,7 @@ struct MonitorDestinationNode: Identifiable, Hashable, Sendable {
     let id: String
     let appID: String
     /// What the row shows: the resolved name when there is one, else the IP.
-    let label: String
+    var label: String
     /// True when `label` is a name the helper recently saw this address
     /// under, rather than a name the connection asked for. The rule the row
     /// writes is still the address, so the row shows the address too (#168).

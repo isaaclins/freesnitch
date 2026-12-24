@@ -6178,6 +6178,16 @@
         }
       }
     },
+    "Firewall filtering with the previous rules. The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файрвол фильтрует по прежним правилам. Последнее изменение ещё не применено"
+          }
+        }
+      }
+    },
     "Firewall not filtering" : {
       "localizations" : {
         "ru" : {
@@ -6678,6 +6688,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
+          }
+        }
+      }
+    },
+    "FreeFirewall keeps filtering with the previous rules." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall продолжает фильтровать по прежним правилам."
           }
         }
       }
@@ -10636,12 +10656,32 @@
         }
       }
     },
+    "Resize the app list" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер списка приложений"
+          }
+        }
+      }
+    },
     "Resize the sidebar" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Изменить размер боковой панели"
+          }
+        }
+      }
+    },
+    "Resize the summary" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер сводки"
           }
         }
       }
@@ -12106,6 +12146,16 @@
         }
       }
     },
+    "The helper is slow to answer. FreeFirewall tries again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба отвечает медленно. FreeFirewall повторит попытку автоматически."
+          }
+        }
+      }
+    },
     "The helper is still registered. Do not unregister it; run: %@" : {
       "localizations" : {
         "ru" : {
@@ -12494,6 +12544,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Описание службы в этой копии FreeFirewall отсутствует или не читается. Загрузите подписанный выпуск заново и замените эту копию."
+          }
+        }
+      }
+    },
+    "The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последнее изменение ещё не применено"
           }
         }
       }
@@ -16694,6 +16754,217 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Убрать это имя из списка."
+          }
+        }
+      }
+    },
+    "Show Destinations" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать адреса назначения"
+          }
+        }
+      }
+    },
+    "Hide Destinations" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть адреса назначения"
+          }
+        }
+      }
+    },
+    "Reading the list's title…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение заголовка списка…"
+          }
+        }
+      }
+    },
+    "This list doesn't say what it's called. Type a name for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом списке не указано его название. Введите имя."
+          }
+        }
+      }
+    },
+    "From the list's title" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Из заголовка списка"
+          }
+        }
+      }
+    },
+    "This address couldn't be read. Check it, or type a name to add the list anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать этот адрес. Проверьте его или введите имя, чтобы всё равно добавить список."
+          }
+        }
+      }
+    },
+    "Update lists" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлять"
+          }
+        }
+      }
+    },
+    "Blocklist updates" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновление списков блокировки"
+          }
+        }
+      }
+    },
+    "How often FreeFirewall downloads your blocklists again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как часто FreeFirewall сам заново скачивает списки блокировки."
+          }
+        }
+      }
+    },
+    "Every hour" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый час"
+          }
+        }
+      }
+    },
+    "Every 2 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 2 часа"
+          }
+        }
+      }
+    },
+    "Every 4 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 4 часа"
+          }
+        }
+      }
+    },
+    "Every 6 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 6 часов"
+          }
+        }
+      }
+    },
+    "Every 12 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 12 часов"
+          }
+        }
+      }
+    },
+    "Every day" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый день"
+          }
+        }
+      }
+    },
+    "Every 2 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 2 дня"
+          }
+        }
+      }
+    },
+    "Every 3 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 3 дня"
+          }
+        }
+      }
+    },
+    "Every 7 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 7 дней"
+          }
+        }
+      }
+    },
+    "Updating now…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновляются…"
+          }
+        }
+      }
+    },
+    "Next update in less than a minute" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее обновление меньше чем через минуту"
+          }
+        }
+      }
+    },
+    "Next update %@" : {
+      "comment" : "The value is a relative time such as “in 5 hours”.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее обновление %@"
           }
         }
       }

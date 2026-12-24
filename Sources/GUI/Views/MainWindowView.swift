@@ -78,9 +78,10 @@ enum MainWindowMetrics {
     ///
     /// The category list beside a page's content: Rules' filters.
     static let categoryPaneWidth: CGFloat = 220
-    /// The content list itself: the Monitor's apps.
+    /// What the content list itself, the Monitor's apps, starts at. The user
+    /// can drag it, see `MonitorPaneLayout`.
     static let listPaneWidth: CGFloat = 330
-    /// The trailing pane: the Monitor's summary.
+    /// What the trailing pane, the Monitor's summary, starts at.
     static let detailPaneWidth: CGFloat = 280
     /// The narrowest a pane between two others may become.
     static let paneMinWidth: CGFloat = 220

@@ -447,6 +447,9 @@ struct MonitorDecisionControls: View {
     let addressable: Bool
     let subject: String
     var onSelection: Bool = false
+    /// The menu bar panel is narrow, and the lit button already carries the
+    /// badge's symbol.
+    var compactBadge: Bool = false
     let onDecide: (RuleAction) -> Void
     let onClear: () -> Void
 
@@ -460,7 +463,7 @@ struct MonitorDecisionControls: View {
             if let decision {
                 // The buttons alone did not say whether a click had taken
                 // (#142), so the rule in force is also named in words.
-                MonitorDecisionBadge(decision: decision)
+                MonitorDecisionBadge(decision: decision, showsIcon: !compactBadge)
                     .padding(.trailing, 4)
             }
             button(action: .allow,
@@ -542,16 +545,17 @@ struct MonitorDecisionControls: View {
 /// for a disabled one.
 struct MonitorDecisionBadge: View {
     let decision: Rule
+    var showsIcon: Bool = true
 
     var body: some View {
         Group {
             if !decision.enabled {
-                PSChip("Rule off", color: .secondary, icon: "pause.circle.fill")
+                PSChip("Rule off", color: .secondary, icon: showsIcon ? "pause.circle.fill" : nil)
             } else {
                 switch decision.action {
-                case .deny: PSChip("Denied", color: .red, icon: "xmark.circle.fill")
-                case .allow: PSChip("Allowed", color: .green, icon: "checkmark.circle.fill")
-                case .ask: PSChip("Ask", color: .orange, icon: "questionmark.circle.fill")
+                case .deny: PSChip("Denied", color: .red, icon: showsIcon ? "xmark.circle.fill" : nil)
+                case .allow: PSChip("Allowed", color: .green, icon: showsIcon ? "checkmark.circle.fill" : nil)
+                case .ask: PSChip("Ask", color: .orange, icon: showsIcon ? "questionmark.circle.fill" : nil)
                 }
             }
         }

@@ -221,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             state.dnsProxyLostListeners = DemoMode.dnsListenerLost
             state.systemDNS = DemoMode.systemDNS
             state.rebindProtection = DemoMode.rebindProtection
+            state.blocklistSchedule = BlocklistSchedule(next: Date().addingTimeInterval(5 * 3600))
             if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] != nil {
                 state.showDemoEnforcement()
                 state.dnsProxyEnabled = true
@@ -295,6 +296,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                         self.windowManager.uninstallModel.begin()
                     }
                 case "popover": self.menubar.showPopover()
+                // The same panel with decided rows, for review (#867).
+                case "popover-decisions":
+                    self.state.rules += [
+                        Rule(processBundleId: "com.apple.Music", processPath: "/System/Applications/Music.app", processName: "Music", action: .deny, scope: .process, priority: 100, profile: "default"),
+                        Rule(processBundleId: "com.apple.AppStore", processPath: "/System/Applications/App Store.app", processName: "App Store", remoteHost: "apps.mzstatic.com", action: .deny, scope: .domain, priority: 110, profile: "default")
+                    ]
+                    // Known only by its address: the row shows the name it was
+                    // seen under and the address the rule would cover.
+                    var seen = Connection(pid: 607, processName: "App Store", processPath: "/System/Applications/App Store.app",
+                                          processBundleId: "com.apple.AppStore", remoteHost: "", remoteIP: "17.253.97.204", remotePort: 443,
+                                          direction: .outgoing, status: .allowed, bytesIn: 8_300_000, bytesOut: 400_000)
+                    seen.resolvedName = "init.itunes.apple.com"
+                    self.state.connections.append(seen)
+                    self.menubar.showPopover()
                 // The banner a copy outside Applications shows, for review.
                 case "move-banner":
                     self.state.helperInstallState = .wrongLocation
@@ -409,6 +424,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         state.showDemoEnforcement(on: ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] != "rules-enforcement-off")
         if DemoMode.showsPFLeftover { state.showDemoPFLeftover() }
         if DemoMode.showsHelperUpdateRestart { state.showDemoHelperUpdateRestart() }
+        if DemoMode.showsSlowHelper {
+            state.showDemoSlowHelper()
+            systemExtension.status = .active
+        }
         state.currentIn = 332_000
         state.currentOut = 2_180_000
         state.deniedCount = 3
@@ -482,9 +501,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 .prefix(5).map { $0 }
         }
         let paths = Dictionary(endpoints.map { ($0.name, ($0.bundle, $0.path)) }, uniquingKeysWith: { a, _ in a })
+        let bundles = Dictionary(endpoints.map { ($0.ip, $0.bundle ?? $0.name) }, uniquingKeysWith: { a, _ in a })
+        let monitorRows = MenubarActivityPicks.monitorRows(for: state.connections) { bundles[$0.remoteIP] ?? $0.processName }
         state.topProcesses = top { $0.name }.map { name, inB, outB in
-            AppState.ProcessStats(id: name, name: name, bytesIn: inB, bytesOut: outB,
-                                  icon: AppIcon.resolve(bundleId: paths[name]?.0, path: paths[name]?.1, name: name))
+            AppState.ProcessStats(id: paths[name]?.0 ?? name, name: name, bytesIn: inB, bytesOut: outB,
+                                  icon: AppIcon.resolve(bundleId: paths[name]?.0, path: paths[name]?.1, name: name),
+                                  monitorRow: monitorRows[paths[name]?.0 ?? name])
         }
         state.topDomains = top { e -> String? in
             let labels = e.host.split(separator: ".")

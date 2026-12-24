@@ -131,7 +131,7 @@ FreeFirewall is the fourth choice:
 
 - **A complete firewall UI.** Menubar status item, world map, rules manager, and connection alert popups.
 - **Free under MIT.** Read the code, fork it, audit it. The matcher, DNS proxy, pf integration, and UI are all open.
-- **No telemetry.** No analytics SDKs. No crash reporters phoning home. No "anonymous usage" pings. Network requests are limited to enabled blocklists, the DoH resolver you choose, offline geolocation and network owner data sources, and Sparkle update checks. Looking up who owns an address in the Network Monitor asks your DNS server, rdap.org and the regional registry rdap.org points to (ARIN, RIPE, APNIC, LACNIC or AFRINIC) only when you click Look Up Owner.
+- **No telemetry.** No analytics SDKs. No crash reporters phoning home. No "anonymous usage" pings. Network requests are limited to enabled blocklists, the address of a list you are adding (to read its title), the DoH resolver you choose, offline geolocation and network owner data sources, and Sparkle update checks. Looking up who owns an address in the Network Monitor asks your DNS server, rdap.org and the regional registry rdap.org points to (ARIN, RIPE, APNIC, LACNIC or AFRINIC) only when you click Look Up Owner.
 - **Built like a Mac app, not a port.** Native SwiftUI for the windows, real `NSStatusItem` for the menubar, `SMAppService` for the privileged helper, and XPC over a Mach service for the GUI to daemon bridge.
 - **Signed and notarized.** [Version 1.1.0](https://github.com/isaaclins/freefirewall/releases/tag/v1.1.0) is the firewall build, signed with a Developer ID and notarized by Apple.
 
@@ -140,7 +140,7 @@ What FreeFirewall is **honest** about: released builds ship the per-process fire
 ## What it does
 
 ### Network Monitor
-A live world map of connections reported by the helper, with a per-process bandwidth sidebar and a summary pane that ranks the top processes, domains, and countries by traffic volume. Search the process list and inspect the connections currently reported by the monitor.
+A live world map of connections reported by the helper, with a per-process bandwidth sidebar and a summary pane that ranks the top processes, domains, and countries by traffic volume. Drag the dividers beside the map to give it more or less room. Search the process list and inspect the connections currently reported by the monitor.
 
 ### Rules Manager
 The rules UI includes All Rules, Active, Deny, Temporary, Unapproved categories, profiles, and Rule Groups in the sidebar. Each rule shows process, allow or deny action, priority, and hit count. Search by process or remote host. Match glob hostnames, CIDR ranges, and port-specific rules, with time-bounded rules supported by expiry dates in the rule model and matcher. To block an app before it has ever connected, click **Block App…**, choose the app and click **Add**: that adds a deny rule for its outgoing connections, which stays until you remove it.
@@ -154,7 +154,7 @@ Built-in DoH client with example upstreams for Cloudflare, Quad9, and Google, pl
 DNS rebind protection, in **Settings > DNS** and off by default, refuses a public name that resolves to a private address such as `192.168.1.1`, so a web page cannot reach your router through its own name. Local names and names with an allow rule still resolve. Like blocklists, it covers only lookups that go through this proxy.
 
 ### Blocklist Library
-Ships with 1Hosts Lite, OISD Small, StevenBlack, HaGeZi Multi Light, URLhaus, Anti-PopAds, Peter Lowe, and AdGuard DNS sources. When Enforcement is enabled, the helper's local DNS proxy filters DNS names against enabled lists. Turn lists on per profile under Profiles, and double-click one to search its names. To let one listed name through, choose Allow Anyway on its entry: that adds an allow rule for that exact name, and an enabled allow rule that names a host and no app lets the names it covers past every list. Blocklists do not stop connections to hardcoded IP addresses or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH.
+Ships with 1Hosts Lite, OISD Small, StevenBlack, HaGeZi Multi Light, URLhaus, Anti-PopAds, Peter Lowe, and AdGuard DNS sources. Lists update by themselves once a day; choose anything from every hour to every 7 days under the lists in Profiles or in Settings > General. When Enforcement is enabled, the helper's local DNS proxy filters DNS names against enabled lists. Turn lists on per profile under Profiles, and double-click one to search its names. To let one listed name through, choose Allow Anyway on its entry: that adds an allow rule for that exact name, and an enabled allow rule that names a host and no app lets the names it covers past every list. To add your own, paste its address: the name is filled in when the list has a `Title:` line. Blocklists do not stop connections to hardcoded IP addresses or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH.
 
 ### Packet-Level Blocking
 When Enforcement is enabled, a `puresnitch` anchor in `pfctl` provides IP, CIDR, and port blocking at the kernel. These rules apply regardless of which process initiated the connection.
@@ -169,7 +169,7 @@ A network is recognised by the MAC address of its default gateway. FreeFirewall 
 Switching profiles affects new connections only. Verdicts are made in `handleNewFlow`, so replacing the active rule set cannot retroactively drop an established session such as SSH. Every switch is announced with the active and paused rule counts and an Undo, and the active profile is always visible in the menu bar.
 
 ### Menubar Status Item
-Live up and down throughput when enabled, a five-minute traffic graph, a top-process list, a denied-count badge, and a one-click mode picker.
+Live up and down throughput when enabled, a five-minute traffic graph, the busiest apps with Allow and Deny for each app and its busiest destinations, a denied-count badge, and a one-click mode picker.
 
 ### Command line
 Most of what the app does also works from Terminal with the `freefirewall` command (status, mode, rules, blocklists, alerts, DNS settings), and every command can answer in JSON for scripts. To set it up, open **FreeFirewall > Settings > Command Line** (or **Help > Command-Line Tool…**) and press **Install Command…**. That adds `/usr/local/bin/freefirewall`, a link to the tool inside the app, after one password prompt. Then try:
@@ -257,7 +257,7 @@ What FreeFirewall does **not** do:
 
 - It does not collect telemetry, crash reports, or usage analytics.
 - It does not require an account, license check, or any kind of identity.
-- It sends network requests only to enabled blocklist sources, the DoH resolver you pick, the offline geolocation and network owner data sources used for the Network Monitor, rdap.org and the regional registry it redirects to when you click Look Up Owner, and the configured Sparkle update feed.
+- It sends network requests only to enabled blocklist sources, the address of a list you are adding (to read its title), the DoH resolver you pick, the offline geolocation and network owner data sources used for the Network Monitor, rdap.org and the regional registry it redirects to when you click Look Up Owner, and the configured Sparkle update feed.
 - It does not modify your firewall or DNS settings until you turn on Enforcement in Settings.
 
 ## Screenshots
@@ -303,7 +303,7 @@ There is no fixed roadmap here, and pretending otherwise ages badly. Direction i
 
 **Is this a Little Snitch clone?** It is an independent open-source alternative with a deliberately similar user interface. The blocking engine, DNS proxy, and matcher are written from scratch. No Little Snitch source, assets, or proprietary plist formats are used. "Little Snitch" is a registered trademark of Objective Development Software GmbH. This project is not affiliated with or endorsed by Objective Development.
 
-**Does FreeFirewall send my traffic anywhere?** FreeFirewall itself has no telemetry, analytics, or phone-home service. It contacts enabled blocklist sources, the DoH upstream you choose, the offline geolocation and network owner data sources used for the Network Monitor, and the configured Sparkle update feed. IP-to-country and network owner lookups use downloaded local data rather than a per-connection lookup service. The registration record for one address is fetched from rdap.org and the regional registry it redirects to only when you click Look Up Owner.
+**Does FreeFirewall send my traffic anywhere?** FreeFirewall itself has no telemetry, analytics, or phone-home service. It contacts enabled blocklist sources, the address of a list you are adding (to read its title), the DoH upstream you choose, the offline geolocation and network owner data sources used for the Network Monitor, and the configured Sparkle update feed. IP-to-country and network owner lookups use downloaded local data rather than a per-connection lookup service. The registration record for one address is fetched from rdap.org and the regional registry it redirects to only when you click Look Up Owner.
 
 **How does per-process filtering work?** The shipping build embeds a Network System Extension built from `Sources/NetExt/FilterDataProvider.swift`. It evaluates each new socket flow against the shared rules and can allow, drop, or pause it for a GUI decision. It needs user approval of the system extension on first launch. The contributor build, generated from `project.yml`, leaves that extension out so it can be built without provisioning profiles, and falls back to observation plus DNS and pfctl enforcement.
 

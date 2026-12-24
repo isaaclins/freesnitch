@@ -45,6 +45,10 @@ enum DemoMode {
     /// from before an update and FreeFirewall's automatic restart is under way,
     /// for reviewing what the helper banner says then (#547).
     static let showsHelperUpdateRestart = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_RESTART"] == "1"
+    /// `FREESNITCH_DEMO_HELPER_SLOW=1`: the helper did not return the rules in
+    /// time while the network extension filters with the ones it has, for
+    /// reviewing what the banner and the menu bar say then (#863).
+    static let showsSlowHelper = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_SLOW"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
                                      dnsServers: ["100.100.100.100", "fd7a:115c:a1e0::53"],
                                      matchDomains: [], handlesAllLookups: true)
@@ -139,6 +143,12 @@ enum DemoMode {
     static var dnsListenerLost: [DNSListenerFailure] {
         guard isOn, ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DNS_LISTENER_LOST"] == "1" else { return [] }
         return [DNSListenerFailure(transport: "tcp", address: "127.0.0.1", reason: "POSIXErrorCode(rawValue: 48): Address already in use")]
+    }
+
+    /// `FREESNITCH_DEMO_WINDOW=popover-decisions`: the menu bar panel with an
+    /// app opened to its destinations and two rows already denied (#867).
+    static var expandedMenubarApp: String? {
+        isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] == "popover-decisions" ? "com.apple.AppStore" : nil
     }
 
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.

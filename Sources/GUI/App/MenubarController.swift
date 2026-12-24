@@ -2,6 +2,13 @@ import AppKit
 import SwiftUI
 import Combine
 
+/// Whether the menu bar panel is on screen. The popover keeps its SwiftUI view
+/// alive while closed, so the view's own `onAppear` runs only the first time.
+@MainActor
+final class MenubarPanelPresence: ObservableObject {
+    @Published fileprivate(set) var isShown = false
+}
+
 @MainActor
 final class MenubarController {
     private let state: AppState
@@ -10,6 +17,8 @@ final class MenubarController {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var trafficCancellable: AnyCancellable?
+    private let presence = MenubarPanelPresence()
+    private var presenceCancellable: AnyCancellable?
 
     init(state: AppState, systemExtension: SystemExtensionManager, windows: WindowManager) {
         self.state = state
@@ -37,6 +46,7 @@ final class MenubarController {
                                               close: { [weak self] in self?.popover.performClose(nil) })
             .environmentObject(state)
             .environmentObject(windows)
+            .environmentObject(presence)
             .frame(width: MenubarPopoverView.width)
         let hosting = NSHostingController(rootView: popoverView)
         // The popover is as tall as what it has to say. Pinned to 540 points
@@ -46,6 +56,13 @@ final class MenubarController {
         // SwiftUI actually needs, banner or no banner.
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
+        // Only this popover: the mode and profile pickers inside it are
+        // popovers too, and closing one of those is not closing the panel.
+        presenceCancellable = Publishers.Merge(
+            NotificationCenter.default.publisher(for: NSPopover.willShowNotification, object: popover).map { _ in true },
+            NotificationCenter.default.publisher(for: NSPopover.didCloseNotification, object: popover).map { _ in false }
+        )
+        .sink { [presence] shown in presence.isShown = shown }
 
         render()
 
@@ -56,6 +73,7 @@ final class MenubarController {
             state.$helperConnected.map { _ in () }.eraseToAnyPublisher(),
             state.$helperInstallState.map { _ in () }.eraseToAnyPublisher(),
             state.$filterSnapshotStatus.map { _ in () }.eraseToAnyPublisher(),
+            state.$extensionRules.map { _ in () }.eraseToAnyPublisher(),
             systemExtension.$status.map { _ in () }.eraseToAnyPublisher(),
             state.$showSpeedsInMenuBar.map { _ in () }.eraseToAnyPublisher()
         )
@@ -181,7 +199,7 @@ final class MenubarController {
     }
 
     private var isFilterReady: Bool {
-        systemExtension.status == .active && state.filterSnapshotStatus.state == .ready
+        systemExtension.status == .active && (state.filterSnapshotStatus.isReady || state.extensionRules.holdsRules)
     }
 
     private var tooltip: String {
@@ -210,6 +228,9 @@ final class MenubarController {
                 return String(localized: "Firewall not filtering")
             }
             return String(localized: "Firewall not filtering")
+        }
+        if !state.filterSnapshotStatus.isReady {
+            return String(localized: "Firewall filtering with the previous rules. The last change is not applied yet")
         }
         if !state.helperConnected {
             return String(localized: "Firewall filtering is active. Traffic monitor helper is not connected")

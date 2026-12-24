@@ -793,6 +793,10 @@ final class HelperClient: NSObject, ObservableObject {
         proxy.getDoHUpstream?(reply: { finish($0, nil) })
     }
 
+    nonisolated static var snapshotTimeoutMessage: String {
+        String(localized: "The helper did not return an authoritative rule snapshot within 5 seconds. Run “\(AppConstants.helperKickstartCommand)”, then retry.")
+    }
+
     func authoritativeSnapshot(completion: @MainActor @escaping (SharedRuleBridge.Snapshot?, String?) -> Void) {
         let lock = NSLock()
         var finished = false
@@ -809,7 +813,7 @@ final class HelperClient: NSObject, ObservableObject {
             Task { @MainActor in completion(snapshot, error) }
         }
         let work = DispatchWorkItem {
-            finish(nil, String(localized: "The helper did not return an authoritative rule snapshot within 5 seconds. Run “\(AppConstants.helperKickstartCommand)”, then retry."))
+            finish(nil, Self.snapshotTimeoutMessage)
         }
         timeoutWork = work
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: work)
@@ -1371,23 +1375,29 @@ final class HelperClient: NSObject, ObservableObject {
 
     private static let enforcementTimeout: TimeInterval = 12
 
-    /// Flips "Use FreeFirewall for this Mac's DNS" (#160). Answers exactly once:
-    /// with the helper's reply, a transport failure, or after the same wait
-    /// as an enforcement change, since pointing the Mac at the proxy first
-    /// waits for the proxy to answer a test lookup.
+    /// Flips "Use FreeFirewall for this Mac's DNS" (#160). It waits as long as
+    /// an enforcement change, since pointing the Mac at the proxy first waits
+    /// for the proxy to answer a test lookup.
     func setSystemDNSEnabled(_ enabled: Bool, completion: @MainActor @escaping (Bool, String?) -> Void) {
-        setSwitch(enabled, call: { $0.setSystemDNSEnabled }, completion: completion)
+        changeSetting(to: enabled, call: { $0.setSystemDNSEnabled }, completion: completion)
     }
 
-    /// Flips DNS rebind protection (#852). Answers exactly once.
+    /// Flips DNS rebind protection (#852).
     func setRebindProtectionEnabled(_ enabled: Bool, completion: @MainActor @escaping (Bool, String?) -> Void) {
-        setSwitch(enabled, call: { $0.setRebindProtectionEnabled }, completion: completion)
+        changeSetting(to: enabled, call: { $0.setRebindProtectionEnabled }, completion: completion)
     }
 
-    private typealias SwitchCall = (Bool, @escaping (Bool, String?) -> Void) -> Void
+    /// How often the blocklists are downloaded again (#869).
+    func setBlocklistRefreshInterval(hours: Int, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        changeSetting(to: hours, call: { $0.setBlocklistRefreshInterval }, completion: completion)
+    }
 
-    private func setSwitch(_ enabled: Bool, call: (HelperProtocol) -> SwitchCall?,
-                           completion: @MainActor @escaping (Bool, String?) -> Void) {
+    private typealias SettingCall<Value> = (Value, @escaping (Bool, String?) -> Void) -> Void
+
+    /// Sends one setting to the helper. Answers exactly once: with the
+    /// helper's reply, a transport failure, or after the wait above.
+    private func changeSetting<Value>(to value: Value, call: (HelperProtocol) -> SettingCall<Value>?,
+                                      completion: @MainActor @escaping (Bool, String?) -> Void) {
         let lock = NSLock()
         var finished = false
         let finish: (Bool, String?) -> Void = { ok, message in
@@ -1406,7 +1416,7 @@ final class HelperClient: NSObject, ObservableObject {
             finish(false, String(localized: "The FreeFirewall helper is not connected."))
             return
         }
-        set(enabled) { ok, message in finish(ok, message) }
+        set(value, finish)
     }
 
     /// The helper rolled back, so the UI must not keep claiming enforcement.
@@ -1454,6 +1464,10 @@ final class HelperEventReceiver: NSObject, HelperClientProtocol {
         Task { @MainActor in
             // A round of list downloads finished (#513). It comes after every
             // round, so it is not an activity log line.
+            if message == AppConstants.blocklistsDownloadedLogMessage {
+                // The next download moved with it (#869).
+                self.state?.helper.refreshStatus()
+            }
             if ProfileClient.shared.takeBlocklistDownloadSignal(message) { return }
             self.state?.appendLog(level: level, message: message,
                                   namesHistory: RecentActivityHistoryDelete.namesHistory(helperLevel: level))

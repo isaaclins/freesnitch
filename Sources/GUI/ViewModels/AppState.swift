@@ -91,6 +91,14 @@ final class AppState: ObservableObject {
     @Published var rebindProtection: Bool?
     @Published var rebindProtectionChangePending = false
     @Published var rebindProtectionFailure: String?
+    /// How often the helper updates the blocklists, as it reports it (#869).
+    /// Nil until a helper that has the choice has answered. It stays from the
+    /// last answer when the helper goes away, so views also check
+    /// `helperConnected`.
+    @Published var blocklistSchedule: BlocklistSchedule?
+    @Published var blocklistScheduleChangePending = false
+    /// Why the last change of the interval did not take.
+    @Published var blocklistScheduleFailure: String?
     /// When lookups last reached the DNS proxy, from the helper's count (#437).
     @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
@@ -126,6 +134,10 @@ final class AppState: ObservableObject {
     @Published var filterSnapshotStatus = SharedRuleBridge.SnapshotStatus.unavailable(
         String(localized: "Network extension IPC is not connected.")
     )
+    /// What the network extension last said about the rules it holds. A helper
+    /// that can't be read doesn't change it: the extension keeps filtering
+    /// with those rules (#863).
+    @Published private(set) var extensionRules = ExtensionRulesHeld()
     @Published var authoritativeSnapshotGeneration: UInt64?
     /// The helper session the last authoritative snapshot came from. Shown
     /// beside the generation because only the pair explains an ordering
@@ -258,6 +270,13 @@ final class AppState: ObservableObject {
         helperUpdateRestartRunning = true
     }
 
+    /// The extension filters with the rules it has while the helper did not
+    /// return the current ones (#863).
+    func showDemoSlowHelper() {
+        extensionRules.answered(SharedRuleBridge.SnapshotStatus(state: .ready))
+        filterSnapshotStatus = .unavailable(HelperClient.snapshotTimeoutMessage)
+    }
+
     /// pf holds the rules but the DNS proxy lost a 127.0.0.1 listener, so
     /// enforcement stays on while lookups are only partly filtered (#500).
     /// The switch keeps showing on: pf is loaded and the listener that
@@ -327,6 +346,30 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Changes how often the blocklists are updated (#869). The picker shows
+    /// the new value only once the helper saved it.
+    func setBlocklistInterval(hours: Int) {
+        guard var current = blocklistSchedule, current.everyHours != hours, !blocklistScheduleChangePending else { return }
+        blocklistScheduleFailure = nil
+        if DemoMode.isOn {
+            blocklistSchedule = BlocklistSchedule(everyHours: hours, next: Date().addingTimeInterval(Double(hours) * 3600))
+            return
+        }
+        blocklistScheduleChangePending = true
+        helper.setBlocklistRefreshInterval(hours: hours) { [weak self] ok, message in
+            guard let self else { return }
+            self.blocklistScheduleChangePending = false
+            if ok {
+                // When the next one is due comes with the status below.
+                current.everyHours = hours
+                self.blocklistSchedule = current
+            } else {
+                self.blocklistScheduleFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
     /// The helper carried the change out.
     func enforcementChangeSucceeded() {
         enforcementToggle.changeSucceeded()
@@ -362,6 +405,9 @@ final class AppState: ObservableObject {
         dnsProxyPort = status.dnsProxyPort
         if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
         if !rebindProtectionChangePending, status.rebindProtection != rebindProtection { rebindProtection = status.rebindProtection }
+        if !blocklistScheduleChangePending, status.blocklistSchedule != blocklistSchedule {
+            blocklistSchedule = status.blocklistSchedule
+        }
         var arrivals = dnsLookupArrivals
         arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
         if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }
@@ -408,6 +454,8 @@ final class AppState: ObservableObject {
         let bytesIn: Int64
         let bytesOut: Int64
         let icon: NSImage?
+        /// The Network Monitor's row this app stands for in the menu bar panel.
+        let monitorRow: MenubarActivityPicks.MonitorRow?
         var total: Int64 { bytesIn + bytesOut }
     }
 
@@ -626,7 +674,11 @@ final class AppState: ObservableObject {
             }
             IPCConnection.shared.sendSnapshot(data) { [weak self] status in
                 Task { @MainActor in
-                    guard let self, request == self.snapshotRequestSequence else { return }
+                    guard let self else { return }
+                    // Also when a newer request is running: the extension has
+                    // these rules whatever becomes of that one.
+                    self.extensionRules.answered(status)
+                    guard request == self.snapshotRequestSequence else { return }
                     self.publishFilterSnapshotStatus(status)
                 }
             }
@@ -656,6 +708,18 @@ final class AppState: ObservableObject {
     func adoptDemoRulesInEveryProfile(_ every: [Rule]) {
         everyProfileReads.finishRead(everyProfileReads.beginRead(), with: every)
         rulesInEveryProfile = everyProfileReads.rules
+    }
+
+    /// The extension's answer when the app connects to it. It can hold rules
+    /// from its last start before the helper has answered anything.
+    func extensionRegistered(_ status: SharedRuleBridge.SnapshotStatus) {
+        extensionRules.answered(status)
+        filterSnapshotStatus = status
+    }
+
+    /// The link to the extension dropped, or its filter was stopped.
+    func extensionRulesLost() {
+        extensionRules.lost()
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {
@@ -727,11 +791,14 @@ final class AppState: ObservableObject {
     /// enforced (#452). The snapshot is fetched again on every ping until the
     /// app holds the one for the status's generation, because that snapshot is
     /// what the extension enforces.
+    /// After a failed fetch it is also fetched again for a generation the app
+    /// already has, or the app would keep saying the rules are not applied
+    /// after the helper is back (#863).
     func adoptHelperStatus(mode statusMode: AppMode, generation: UInt64?) {
         let sync = EnforcedModeSync.decide(statusMode: statusMode,
                                            statusGeneration: generation,
                                            shownMode: mode,
-                                           snapshotGeneration: authoritativeSnapshotGeneration,
+                                           snapshotGeneration: lastSnapshotFailure == nil ? authoritativeSnapshotGeneration : nil,
                                            fetchInFlight: snapshotFetchInFlight)
         if let shown = sync.showMode {
             mode = shown
@@ -1131,6 +1198,7 @@ final class AppState: ObservableObject {
             return (key, name, { AppIcon.resolve(bundleId: c.processBundleId, path: c.processPath, name: c.processName) })
         }
         var byProc: [String: ProcAggregate] = [:]
+        let monitorRows = MenubarActivityPicks.monitorRows(for: conns) { identity($0).key }
         var byDom: [String: (Int64, Int64)] = [:]
         var byCountry: [String: (String, Int64, Int64)] = [:]
         for c in conns {
@@ -1181,7 +1249,8 @@ final class AppState: ObservableObject {
                                 name: displayName,
                                 bytesIn: v.hasUsage ? v.usageIn : v.connectionIn,
                                 bytesOut: v.hasUsage ? v.usageOut : v.connectionOut,
-                                icon: v.icon)
+                                icon: v.icon,
+                                monitorRow: monitorRows[k])
         }.sorted { $0.total > $1.total }.prefix(20).map { $0 }
         topDomains = byDom.map { (k, v) in
             DomainStats(id: k, domain: k, bytesIn: v.0, bytesOut: v.1)
