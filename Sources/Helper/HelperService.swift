@@ -365,6 +365,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 client.notifyLog(level: "info", message: AppConstants.blocklistsDownloadedLogMessage)
             }
         }
+        // The same signal once the next download is scheduled makes the app
+        // read the status, which says when that is (#869).
+        blocklists.onScheduleChanged = blocklists.onDomainRefreshFinished
         // Address feeds are a different kind of list from the domain lists:
         // they are enforced where addresses are actually seen, in the pf
         // anchor, not in the DNS proxy. PFManager renders them behind the
@@ -506,18 +509,20 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         return [host]
     }
 
-    /// Downloads every enabled list and address feed now, then again once a
-    /// day while the helper runs (#491). The hourly tick only asks whether a
-    /// download is due, so a Mac that slept through the day catches up within
-    /// an hour of waking, and one that failed tries again an hour later.
+    /// Downloads every enabled list and address feed now, then again on the
+    /// interval the user chose, once a day by default (#491, #869). The tick
+    /// only compares two dates to ask whether a download is due, so a Mac that
+    /// slept through it catches up within two minutes of waking, and the time
+    /// the app shows for the next one is when it happens.
     private func startBlocklistSchedule() {
         guard blocklistScheduleTimer == nil else { return }
         Task { await blocklists.refreshIfDue() }
         let timer = DispatchSource.makeTimerSource(queue: blocklistScheduleQueue)
-        timer.schedule(deadline: .now() + 60 * 60, repeating: 60 * 60)
+        timer.schedule(deadline: .now() + BlocklistManager.tickInterval,
+                       repeating: BlocklistManager.tickInterval, leeway: .seconds(10))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            Task { await self.blocklists.refreshIfDue() }
+            Task { await self.blocklists.scheduledTick() }
         }
         blocklistScheduleTimer = timer
         timer.resume()
@@ -924,7 +929,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             dnsQueries: dnsStats.queries,
             systemDNS: systemDNSStatus,
             answersRememberRule: true,
-            rebindProtection: dns.rebindProtection
+            rebindProtection: dns.rebindProtection,
+            blocklistSchedule: blocklists.schedule
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1315,6 +1321,23 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 reply(Data(), result.failureMessage ?? "The refresh result could not be encoded: \(error.localizedDescription)")
             }
         }
+    }
+
+    func setBlocklistRefreshInterval(hours: Int, reply: @escaping (Bool, String?) -> Void) {
+        guard BlocklistSchedule.choices.contains(hours) else {
+            reply(false, "Blocklists can't be updated every \(hours) hours. Choose one of: \(BlocklistSchedule.choices.map(String.init).joined(separator: ", ")).")
+            return
+        }
+        PSLog.error(PSLog.helper, "AUDIT: blocklist updates every \(public: hours) hours requested")
+        do {
+            try blocklists.setRefreshInterval(hours: hours)
+        } catch {
+            PSLog.error(PSLog.helper, "the blocklist update interval could not be saved: \(error: error)")
+            reply(false, "The setting could not be saved: \(error.localizedDescription)")
+            return
+        }
+        reply(true, nil)
+        Task { await blocklists.refreshIfDue() }
     }
 
     /// The address feeds as the user should see them. Whether they block
