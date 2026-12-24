@@ -509,6 +509,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         return [host]
     }
 
+    /// Exempts the DNS servers in use from the address feeds. Call it after
+    /// every change to one of them (#902). The server is saved either way, so a
+    /// pf failure goes to the status, like one after a rule change.
+    private func publishResolverAddresses() {
+        do {
+            if try pf.setResolverAddresses(configuredResolverAddresses()) { clearPFError() }
+        } catch {
+            recordPFError(error)
+        }
+    }
+
     /// Downloads every enabled list and address feed now, then again on the
     /// interval the user chose, once a day by default (#491, #869). The tick
     /// only compares two dates to ask whether a download is due, so a Mac that
@@ -1468,6 +1479,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         do {
             try store.setSetting("doh_url", url)
             dns.dohURL = url
+            publishResolverAddresses()
             reply(true, nil)
         } catch {
             reply(false, "Could not save DoH upstream “\(url)”: \(error.localizedDescription)")
