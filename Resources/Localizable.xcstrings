@@ -7356,6 +7356,16 @@
         }
       }
     },
+    "Most VPN apps use their own DNS while connected, which skips the lists. Settings > DNS shows whether that is happening." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Большинство VPN-приложений при подключении используют собственный DNS, и списки не действуют. Происходит ли это сейчас, видно в разделе «Настройки > DNS»."
+          }
+        }
+      }
+    },
     "Safari, Mail and other apps load web pages through this shared macOS process, so FreeFirewall cannot tell which app this is for. A rule for it applies to web pages in all of them." : {
       "localizations" : {
         "ru" : {
@@ -8488,6 +8498,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Эти файлы всё ещё на вашем Mac. Покажите их в Finder и переместите в Корзину сами:"
+          }
+        }
+      }
+    },
+    "They only see lookups that go through FreeFirewall, so turn on Use FreeFirewall for this Mac's DNS in Settings > DNS. A listed name is then refused without an alert." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Они видят только DNS-запросы, проходящие через FreeFirewall, поэтому включите «Использовать FreeFirewall как DNS этого Mac» в разделе «Настройки > DNS». Тогда имя из списка блокируется без вопроса."
           }
         }
       }
