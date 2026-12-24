@@ -140,7 +140,7 @@ What FreeFirewall is **honest** about: released builds ship the per-process fire
 ## What it does
 
 ### Network Monitor
-A live world map of connections reported by the helper, with a per-process bandwidth sidebar and a summary pane that ranks the top processes, domains, and countries by traffic volume. Search the process list and inspect the connections currently reported by the monitor.
+A live world map of connections reported by the helper, with a per-process bandwidth sidebar and a summary pane that ranks the top processes, domains, and countries by traffic volume. Drag the dividers beside the map to give it more or less room. Search the process list and inspect the connections currently reported by the monitor.
 
 ### Rules Manager
 The rules UI includes All Rules, Active, Deny, Temporary, Unapproved categories, profiles, and Rule Groups in the sidebar. Each rule shows process, allow or deny action, priority, and hit count. Search by process or remote host. Match glob hostnames, CIDR ranges, and port-specific rules, with time-bounded rules supported by expiry dates in the rule model and matcher. To block an app before it has ever connected, click **Block App…**, choose the app and click **Add**: that adds a deny rule for its outgoing connections, which stays until you remove it.
