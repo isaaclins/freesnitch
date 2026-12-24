@@ -1424,6 +1424,10 @@ enum DNSWire {
         return out
     }
 
+    /// The addresses in the answer's A and AAAA records, as text. IPv6 is in
+    /// the short form connections are recorded with (`2001:db8::71`), because
+    /// Insights and the Network Monitor find an address's name by comparing
+    /// the two as text (#890).
     static func extractAnswers(_ data: Data) -> [String]? {
         guard let records = answerRecords(data) else { return nil }
         var out: [String] = []
@@ -1433,12 +1437,11 @@ enum DNSWire {
                 let ip = "\(data[pos]).\(data[pos+1]).\(data[pos+2]).\(data[pos+3])"
                 out.append(ip)
             } else if type == 28 && rdlen == 16 {
-                var parts: [String] = []
-                for i in stride(from: 0, to: 16, by: 2) {
-                    let v = UInt16(data[pos+i]) << 8 | UInt16(data[pos+i+1])
-                    parts.append(String(format: "%x", v))
-                }
-                out.append(parts.joined(separator: ":"))
+                var address = in6_addr()
+                withUnsafeMutableBytes(of: &address) { $0.copyBytes(from: data[pos..<pos + 16]) }
+                var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+                guard inet_ntop(AF_INET6, &address, &text, socklen_t(text.count)) != nil else { continue }
+                out.append(String(cString: text))
             }
         }
         return out
