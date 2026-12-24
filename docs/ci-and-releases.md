@@ -7,13 +7,19 @@ pull request and every push to `main`. The audit uses only Bash and `awk`
 logic and runs on `ubuntu-latest`.
 
 The macOS jobs (four groups of test harnesses and the monitor build) run on
-every push to `main` and once per pull request, right before it merges: bring
-the branch up to date with `main`, run `gh workflow run build.yml --ref
-<branch>`, and merge when that run is green. They don't run on every push to a
-pull request from this repo, because the macOS runners are few and shared and
-a run takes five of them; a skipped job counts as passed in the check list, so
-the manual run is the one to look at. Pull requests from forks run them right
-away.
+every push to `main`, so for a pull request from this repo they run after the
+merge. Before merging, the maintainer runs every `Scripts/test_*.sh` and the
+monitor build on their own Mac, on the branch merged with `main`. The macOS jobs
+don't run on pushes to a pull request from this repo, because the macOS runners
+are few and shared and a run takes five of them; a skipped job counts as passed
+in the check list, so a green list there says nothing about them. Pull requests
+from forks run them right away.
+
+The maintainer's Mac has a newer Xcode than CI, so a compile error that only
+CI's Xcode reports can first show up on `main`, after the merge. To check a
+branch against CI's Xcode before merging, run `gh workflow run build.yml --ref
+<branch>`. That tests the branch itself, not its merge with `main`, so bring it
+up to date first.
 
 A newer run replaces an older one of the same kind on the same ref: a push to
 `main` cancels the queued or running jobs of the previous `main` push, and a
