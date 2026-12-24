@@ -862,10 +862,11 @@ final class DNSProxy: @unchecked Sendable {
     /// - A lookup that times out gets SERVFAIL when the server answered
     ///   anything lately, and plain DNS otherwise.
     /// - Any other failure (no connection, a reply that isn't DNS) goes to
-    ///   plain DNS at once unless the server answered another lookup in the
-    ///   meantime, so a sign-in page on a new network loads right away.
+    ///   plain DNS at once unless the server answered another lookup since
+    ///   this one was first sent, earlier tries included (#883), so a sign-in
+    ///   page on a new network loads right away.
     private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, attempt: Int = 0,
-                            reconnected: Bool = false, reply: @escaping (Data?) -> Void,
+                            reconnected: Bool = false, firstSent: Date? = nil, reply: @escaping (Data?) -> Void,
                             onUnreachable: (() -> Void)? = nil) {
         let fail: (String, Bool) -> Void = { reason, upstreamWorks in
             if let onUnreachable, !upstreamWorks {
@@ -887,7 +888,7 @@ final class DNSProxy: @unchecked Sendable {
         req.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         req.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         req.httpBody = payload
-        let sent = now()
+        let sent = firstSent ?? now()
         let lately = { self.now().addingTimeInterval(-Self.upstreamWorkingWindow) }
         // The body is collected with a ceiling of one DNS message (#249), so a
         // resolver that sends more is cut off while it streams instead of
@@ -904,12 +905,13 @@ final class DNSProxy: @unchecked Sendable {
                 }
                 self.upstreamQueue.asyncAfter(deadline: .now() + Self.refusalRetryDelays[attempt]) {
                     self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt + 1,
-                                    reconnected: reconnected, reply: reply, onUnreachable: onUnreachable)
+                                    reconnected: reconnected, firstSent: sent, reply: reply,
+                                    onUnreachable: onUnreachable)
                 }
             case .failed(let reason):
                 if !reconnected, (error as? URLError)?.code == .networkConnectionLost {
                     self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt,
-                                    reconnected: true, reply: reply, onUnreachable: onUnreachable)
+                                    reconnected: true, firstSent: sent, reply: reply, onUnreachable: onUnreachable)
                     return
                 }
                 let timedOut = (error as? URLError)?.code == .timedOut
