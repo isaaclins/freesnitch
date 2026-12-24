@@ -187,7 +187,8 @@ struct ConnectionAlertView: View {
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
 
             if isWebContent {
-                Text(WebContentProcess.explanation)
+                Text(alert.connection.webContentAppName.map(WebContentProcess.explanation(forApp:))
+                     ?? WebContentProcess.explanation)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -288,7 +289,8 @@ struct ConnectionAlertView: View {
     }
 
     /// Apple's shared web process loads pages for many apps, so the alert
-    /// names it for what it does and says why no app is named (#159).
+    /// names the app the page is for (#881), or, when that is not known, what
+    /// the process does and why no app is named (#159).
     /// Only with a path, as in the Rules table: the rule an answer saves
     /// is for that path, and is shown there under the same name.
     private var isWebContent: Bool {
@@ -296,7 +298,7 @@ struct ConnectionAlertView: View {
     }
 
     private var processName: String {
-        if isWebContent { return WebContentProcess.title }
+        if isWebContent { return alert.connection.webContentAppName ?? WebContentProcess.title }
         return alert.connection.processName.isEmpty ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known") : alert.connection.processName
     }
 
@@ -308,7 +310,11 @@ struct ConnectionAlertView: View {
     /// identifies who is asking. The shield only appears when the app cannot be
     /// located on this Mac, which is itself worth seeing.
     @ViewBuilder private var appIcon: some View {
-        if isWebContent {
+        if isWebContent, let app = alert.connection.webContentApp {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        } else if isWebContent {
             Image(systemName: "safari")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -338,7 +344,7 @@ struct UnsavedRememberedAnswerNotice: View {
     let compact: Bool
 
     private var app: String {
-        // Named as the alert it was answered on named it (#159).
+        // Named as the rule that was not saved, which covers every app (#159).
         if answer.rule.isWebContent {
             return WebContentProcess.title
         }

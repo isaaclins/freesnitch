@@ -916,6 +916,38 @@ struct AlertQueueHarness {
                   "a line for a nameless connection still names the app and destination with a fallback")
         }
 
+        // Web content is logged under the app the alert was titled after (#881).
+        do {
+            var page = connection("com.apple.WebKit.Networking")
+            page.processPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
+            page.webContentApp = "/Applications/Safari.app/"
+            check(AlertSilentAllow.unanswered.logLine(for: page).message
+                  == "Allowed Safari to reach example.com, because nobody answered the question in time.",
+                  "a line for web content names the app, as its alert did")
+            check(AlertSilentAllow.knownContact.logLine(for: page).message
+                  == "Allowed Safari to reach example.com without asking, because web content from Safari and other apps already reaches it.",
+                  "a known contact of web content is not credited to one app")
+            var mail = page
+            mail.webContentApp = "/System/Applications/Mail.app/"
+            var unknown = page
+            unknown.webContentApp = nil
+            check(AlertSilentAllow.unanswered.logLine(for: unknown).message
+                  == "Allowed Web content (Safari and other apps) to reach example.com, because nobody answered the question in time.",
+                  "web content of an unknown app gets the general name")
+
+            let replies = Replies()
+            var queue: [PendingConnectionAlert] = []
+            _ = present(page, into: &queue, replies: replies)
+            _ = present(page, into: &queue, replies: replies)
+            _ = present(mail, into: &queue, replies: replies)
+            check(queue.count == 2 && queue.first?.repeatsAllowed == 1,
+                  "another app's page is its own question, not a repeat")
+            let lines = queue.last.flatMap { close($0.id, .decidedByRememberedRule(allow: true), in: &queue) }
+            check(lines?.last?.message
+                  == "Allowed Mail to reach example.com with the rule just remembered for web content from Safari and other apps.",
+                  "a remembered web content rule is not credited to one app's question")
+        }
+
         if failures > 0 {
             print("alert queue harness: \(failures) failure(s)")
             exit(1)
@@ -931,6 +963,7 @@ if xcrun swiftc -O \
   -o "$TMP/build/queue" \
   "$ROOT"/Sources/Shared/*.swift \
   "$ROOT/Sources/GUI/ViewModels/AlertQuestionQueue.swift" \
+  "$ROOT/Sources/GUI/Views/MonitorTree.swift" \
   "$TMP/queue.swift" 2>"$TMP/queue-build.log"; then
   if "$TMP/build/queue"; then
     pass "the app's question queue counts and logs every path as expected"

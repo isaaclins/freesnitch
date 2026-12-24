@@ -326,8 +326,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 case "alert": self.seedDemoAlert()
                 // An address macOS reported without a port, as for ping (#223).
                 case "alert-noport": self.seedDemoAlert(port: 0)
-                // A page loaded through Apple's shared web process, which
-                // cannot be tied to one app (#159).
+                // A page loaded through Apple's shared web process: for Safari
+                // (#881), and for an app that could not be found (#159).
+                case "alert-webcontent-app":
+                    self.seedDemoAlert(webContent: true, webContentApp: Self.demoSafariPath)
                 case "alert-webcontent": self.seedDemoAlert(webContent: true)
                 // A remembered answer the helper did not save (#246), on its
                 // own and on top of the next question.
@@ -358,14 +360,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    private static let demoSafariPath = "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/"
     private static let demoWebKitNetworkingPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
 
-    private func seedDemoAlert(port: Int = 443, webContent: Bool = false) {
+    private func seedDemoAlert(port: Int = 443, webContent: Bool = false, webContentApp: String? = nil) {
         // Built here rather than picked out of `state.connections`: a running
         // helper replaces that list with live data, so the demo alert appeared
         // or did not depending on what the Mac happened to be doing.
         let now = Date()
-        let connection = Connection(pid: 4242,
+        var connection = Connection(pid: 4242,
                                     processName: webContent ? "com.apple.WebKit.Networking" : "Weather",
                                     processPath: webContent ? Self.demoWebKitNetworkingPath : "/System/Applications/Weather.app",
                                     processBundleId: webContent ? "com.apple.WebKit.Networking" : "com.apple.weather",
@@ -382,6 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                                     longitude: 4.90,
                                     firstSeen: now,
                                     lastSeen: now)
+        connection.webContentApp = webContentApp
         // A chatty app reconnects while it waits, so the demo also shows the
         // count those repeats leave on the question (#245).
         state.pendingAlerts = [AppState.PendingAlert(connection: connection, repeatsAllowed: 2) { _, _ in }]
@@ -458,10 +462,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             ("Weather", "/System/Applications/Weather.app", "com.apple.weather", "weatherkit.apple.com", "17.253.57.198", "Sydney", "AU", -33.87, 151.21, 51_500_000, 6_700_000, false)
         ]
         state.connections = endpoints.enumerated().map { index, e in
-            Connection(pid: Int32(600 + index),
-                       processName: e.name,
-                       processPath: e.path,
-                       processBundleId: e.bundle,
+            // Safari's pages come from the shared WebKit process, as on a real
+            // Mac (#881).
+            let isSafari = e.name == "Safari"
+            var connection = Connection(pid: Int32(600 + index),
+                       processName: isSafari ? "com.apple.WebKit.Networking" : e.name,
+                       processPath: isSafari ? Self.demoWebKitNetworkingPath : e.path,
+                       processBundleId: isSafari ? "com.apple.WebKit.Networking" : e.bundle,
                        remoteHost: e.host,
                        remoteIP: e.ip,
                        remotePort: 443,
@@ -475,6 +482,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                        longitude: e.lon,
                        firstSeen: now.addingTimeInterval(-Double(index) * 90),
                        lastSeen: now.addingTimeInterval(-Double(index) * 3))
+            if isSafari { connection.webContentApp = Self.demoSafariPath }
+            return connection
         }
         state.totalIn = endpoints.reduce(0) { $0 + $1.bytesIn }
         state.totalOut = endpoints.reduce(0) { $0 + $1.bytesOut }
@@ -492,9 +501,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 .prefix(5).map { $0 }
         }
         let paths = Dictionary(endpoints.map { ($0.name, ($0.bundle, $0.path)) }, uniquingKeysWith: { a, _ in a })
+        let bundles = Dictionary(endpoints.map { ($0.ip, $0.bundle ?? $0.name) }, uniquingKeysWith: { a, _ in a })
+        let monitorRows = MenubarActivityPicks.monitorRows(for: state.connections) { bundles[$0.remoteIP] ?? $0.processName }
         state.topProcesses = top { $0.name }.map { name, inB, outB in
             AppState.ProcessStats(id: paths[name]?.0 ?? name, name: name, bytesIn: inB, bytesOut: outB,
-                                  icon: AppIcon.resolve(bundleId: paths[name]?.0, path: paths[name]?.1, name: name))
+                                  icon: AppIcon.resolve(bundleId: paths[name]?.0, path: paths[name]?.1, name: name),
+                                  monitorRow: monitorRows[paths[name]?.0 ?? name])
         }
         state.topDomains = top { e -> String? in
             let labels = e.host.split(separator: ".")
