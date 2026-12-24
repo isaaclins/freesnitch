@@ -134,6 +134,12 @@ import Foundation
     /// one does, and which server is set (`HelperStatus.dohBackup`).
     @objc optional func setDoHBackup(url: String, reply: @escaping (Bool, String?) -> Void)
 
+    /// How often the domain lists and address feeds are downloaded again
+    /// (#869), one of `BlocklistSchedule.choices`. Optional because older
+    /// helpers do not have it; the status says whether one does
+    /// (`HelperStatus.blocklistSchedule`).
+    @objc optional func setBlocklistRefreshInterval(hours: Int, reply: @escaping (Bool, String?) -> Void)
+
     func getInsightsRecordingEnabled(reply: @escaping (Bool) -> Void)
     func setInsightsRecordingEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
     func purgeInsights(reply: @escaping (Bool, String?) -> Void)

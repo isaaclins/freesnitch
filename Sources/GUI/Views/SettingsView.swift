@@ -240,6 +240,9 @@ struct SettingsView: View {
                     Text(EnforcementControl.explanation)
                         .font(.caption).foregroundColor(.secondary)
                 }
+                if state.helperConnected, state.blocklistSchedule != nil {
+                    Section("Blocklist updates") { BlocklistScheduleControl() }
+                }
                 IPFeedsSection()
                 Section("Mode") {
                     Picker("Default mode", selection: Binding(get: { state.mode }, set: { state.setMode($0) })) {
