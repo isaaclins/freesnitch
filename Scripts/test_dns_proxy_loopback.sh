@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The DNS proxy must only be reachable from this Mac (issue #205).
 #
-# The harness compiles the shipping helper sources and binds a plain TCP
-# listener with DNSProxy.listenerParameters and the helper's DNSUDPListener on
-# a free high port, so it tests exactly the bind the helper uses without starting the proxy itself or touching
-# port 53 or the Mac's DNS settings. It then checks:
+# The harness compiles the shipping helper sources. For the bind checks it
+# starts a plain TCP listener with DNSProxy.listenerParameters and the helper's
+# DNSUDPListener on a free high port, so it tests exactly the bind the helper
+# uses. Other checks start a real DNSProxy, also on a free high port. Nothing
+# touches port 53 or the Mac's DNS settings. It checks:
 #
 #   - 127.0.0.1 and ::1 accept TCP connections and UDP datagrams,
 #   - the same port on every non-loopback address of this Mac does not,

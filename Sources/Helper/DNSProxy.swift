@@ -464,8 +464,9 @@ final class DNSProxy: @unchecked Sendable {
         return base
     }
 
-    /// Defence in depth behind the loopback bind: a connection whose peer is
-    /// not a loopback address is closed before anything is read from it.
+    /// Defence in depth behind the loopback bind: a TCP connection whose peer
+    /// is not a loopback address is closed before anything is read from it, and
+    /// a UDP datagram from one is dropped unanswered.
     static func isLoopbackPeer(_ endpoint: NWEndpoint) -> Bool {
         guard case let .hostPort(host, _) = endpoint else { return false }
         // IPv4Address.isLoopback only answers for 127.0.0.1, while the whole
