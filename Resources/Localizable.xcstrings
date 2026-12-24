@@ -16654,6 +16654,46 @@
           }
         }
       }
+    },
+    "Reading the list's title…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение заголовка списка…"
+          }
+        }
+      }
+    },
+    "This list doesn't say what it's called. Type a name for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом списке не указано его название. Введите имя."
+          }
+        }
+      }
+    },
+    "From the list's title" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Из заголовка списка"
+          }
+        }
+      }
+    },
+    "This address couldn't be read. Check it, or type a name to add the list anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать этот адрес. Проверьте его или введите имя, чтобы всё равно добавить список."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
