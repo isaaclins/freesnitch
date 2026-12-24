@@ -169,7 +169,7 @@ A network is recognised by the MAC address of its default gateway. FreeFirewall 
 Switching profiles affects new connections only. Verdicts are made in `handleNewFlow`, so replacing the active rule set cannot retroactively drop an established session such as SSH. Every switch is announced with the active and paused rule counts and an Undo, and the active profile is always visible in the menu bar.
 
 ### Menubar Status Item
-Live up and down throughput when enabled, a five-minute traffic graph, a top-process list, a denied-count badge, and a one-click mode picker.
+Live up and down throughput when enabled, a five-minute traffic graph, the busiest apps with Allow and Deny for each app and its busiest destinations, a denied-count badge, and a one-click mode picker.
 
 ### Command line
 Most of what the app does also works from Terminal with the `freefirewall` command (status, mode, rules, blocklists, alerts, DNS settings), and every command can answer in JSON for scripts. To set it up, open **FreeFirewall > Settings > Command Line** (or **Help > Command-Line Tool…**) and press **Install Command…**. That adds `/usr/local/bin/freefirewall`, a link to the tool inside the app, after one password prompt. Then try:

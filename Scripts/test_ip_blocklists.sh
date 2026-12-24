@@ -351,6 +351,8 @@ struct IPBlocklistHarness {
         let narrowed = "||*.top^$denyallow=good.top\n||*.shop^$third-party\n||*.kept.example^$important\n||*.end.example^|\n||*.bare.example$denyallow=a.bare.example\n"
         checks.expect(BlocklistManager.parse(narrowed, maxEntries: 10) == ["*.kept.example", "*.end.example"],
                       "a wildcard with narrowing options must be skipped")
+        checks.expect(BlocklistManager.parse("||*.off.example^\n||*.off.example^$badfilter\n||off.example^\n", maxEntries: 10) == ["off.example"],
+                      "$badfilter must switch off a wildcard rule, and only that one")
         // Options without a "^" must not turn a plain name into an entry either.
         let bare = BlocklistManager.parse("||plain.example$third-party\n||site.example$removeparam=x\n", maxEntries: 10) ?? []
         checks.expect(!DNSPolicy.isBlocklisted("plain.example", in: bare) && !DNSPolicy.isBlocklisted("www.site.example", in: bare),
@@ -362,6 +364,28 @@ struct IPBlocklistHarness {
         let wildAllowed = DNSPolicy(mode: .silentAllow, rules: [wildAllow], blocklist: parsedWild ?? [])
         checks.expect(wildAllowed.verdict(forName: "ads.example.org") == .allow, "Allow Anyway must open a wildcard entry")
         checks.expect(wildAllowed.verdict(forName: "x.hosts.example") == .deny, "Allow Anyway must leave other wildcards alone")
+        // Adblock rules that cover less than the whole name block nothing;
+        // options that change nothing for DNS keep the name (#872).
+        let narrowing = ["denyallow=cdn.example", "third-party", "3p", "~third-party", "script,image", "popup",
+                         "domain=a.example|b.example", "dnstype=AAAA", "dnstype=~A", "client=10.0.0.1",
+                         "important,third-party", "all,domain=a.example", "badfilter,third-party", "unknown"]
+        for option in narrowing {
+            checks.expect(BlocklistManager.parse("||narrow.example^$\(option)\nkept.example\n", maxEntries: 10) == ["kept.example"],
+                          "an Adblock rule with $\(option) must not block the whole name")
+        }
+        for path in ["^*/ads.js", "^path", "^*", "/ads.js", "^*/ads.js$important"] {
+            checks.expect(BlocklistManager.parse("||narrow.example\(path)\n", maxEntries: 10) == [],
+                          "an Adblock rule for \(path) must not block the whole name")
+        }
+        for tail in ["", "^", "|", "^|", "$all", "^$important", "^$IMPORTANT", "^|$important", "^$all", "^$doc", "^$document,important"] {
+            checks.expect(BlocklistManager.parse("||Whole.example\(tail)\n", maxEntries: 10) == ["whole.example"],
+                          "an Adblock rule ending in '\(tail)' must block the name")
+        }
+        // `$badfilter` switches off its own rule, wherever it stands.
+        let switchedOff = "||early.example^$badfilter\n||early.example^\n||late.example^$important\n"
+                        + "||late.example.^$important,badfilter\n||sub.late.example^\n||alone.example^$badfilter\n"
+        checks.expect(BlocklistManager.parse(switchedOff, maxEntries: 10) == ["sub.late.example"],
+                      "$badfilter must switch its rule off and block nothing itself")
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
                       "dotted and dotless plain-domain spellings must count as one entry")
 

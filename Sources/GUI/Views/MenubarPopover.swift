@@ -34,7 +34,7 @@ struct MenubarPopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if let switchFailure {
-                SwitchFailureLine(message: switchFailure) { self.switchFailure = nil }
+                MenubarFailureLine(message: switchFailure) { self.switchFailure = nil }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
             }
@@ -208,33 +208,7 @@ struct MenubarPopoverView: View {
     private var activitySection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionLabel("Recent Network Activity")
-            if state.topProcesses.isEmpty {
-                Text("No traffic recorded yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
-            } else {
-                ForEach(state.topProcesses.prefix(3)) { ps in
-                    MenubarRow(action: { close(); windows.showNetworkMonitor() }) {
-                        HStack(spacing: 8) {
-                            if let icon = ps.icon {
-                                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
-                            } else {
-                                Image(systemName: "app.dashed")
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 18, height: 18)
-                            }
-                            Text(ps.name).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(PSFormat.bytes(ps.total))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    }
-                }
-            }
+            MenubarActivityList(openMonitor: { close(); windows.showNetworkMonitor() })
             MenubarRow(action: { close(); windows.showDeniedConnections() }) {
                 HStack(spacing: 8) {
                     ZStack {
@@ -489,8 +463,8 @@ struct TrafficBarsChart: View {
     }
 }
 
-/// A refused profile switch, said under the chip it was asked from (#286).
-private struct SwitchFailureLine: View {
+/// A refused profile switch or rule, said beside what was asked (#286).
+struct MenubarFailureLine: View {
     let message: String
     let onDismiss: () -> Void
 
