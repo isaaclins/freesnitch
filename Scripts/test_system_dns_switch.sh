@@ -68,7 +68,8 @@ struct Checks {
     /// A failure says what came back.
     mutating func expect(_ reply: Reply, rcode: UInt8, and rest: @autoclosure () -> Bool = true, _ message: String) {
         let ok = reply.rcode == rcode && rest()
-        expect(ok, ok ? message : "\(message) (wanted rcode \(rcode), got \(reply))")
+        let wanted = reply.rcode == rcode ? "the reply code is right, what else has to hold is not" : "wanted rcode \(rcode)"
+        expect(ok, ok ? message : "\(message) (\(wanted); got \(reply))")
     }
 }
 
