@@ -76,6 +76,13 @@ import Foundation
     @objc optional func getDoHUpstream(reply: @escaping (String) -> Void)
     func setDoHUpstream(url: String, reply: @escaping (Bool, String?) -> Void)
 
+    /// The rules the network extension is filtering with, as an encoded
+    /// `ExtensionHeldRules.accepted`; empty when it is not filtering (#181).
+    /// pf then leaves it the denies it would apply too widely. Optional because
+    /// older helpers do not have it; one that does not drops the call and
+    /// keeps every deny in pf.
+    @objc optional func setExtensionRules(_ rulesJSON: Data, reply: @escaping (Bool, String?) -> Void)
+
     func installPF(reply: @escaping (Bool, String?) -> Void)
     func uninstallPF(reply: @escaping (Bool, String?) -> Void)
     func flushAll(reply: @escaping (Bool, String?) -> Void)

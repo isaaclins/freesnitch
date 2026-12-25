@@ -1525,6 +1525,28 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
+    /// pf records it even while enforcement is off, so turning it on later
+    /// renders the right denies (#181).
+    func setExtensionRules(_ rulesJSON: Data, reply: @escaping (Bool, String?) -> Void) {
+        let rules: [Rule]
+        do {
+            try RuleTransportBoundary.validateRuleBatchBytes(rulesJSON)
+            rules = try FreeSnitchWireCodec.decode([Rule].self, from: rulesJSON)
+            try RuleTransportBoundary.validateBounds(rules: rules)
+        } catch {
+            PSLog.error(PSLog.helper, "the rules the network extension holds could not be read: \(error: error)")
+            reply(false, error.localizedDescription)
+            return
+        }
+        do {
+            if try pf.setExtensionRules(rules) { clearPFError() }
+            reply(true, nil)
+        } catch {
+            recordPFError(error)
+            reply(false, error.localizedDescription)
+        }
+    }
+
     func installPF(reply: @escaping (Bool, String?) -> Void) {
         PSLog.error(PSLog.helper, "AUDIT: pf install requested")
         let (ok, message) = enforcement.serialized { () -> (Bool, String?) in

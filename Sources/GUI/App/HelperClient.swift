@@ -1433,6 +1433,13 @@ final class HelperClient: NSObject, ObservableObject {
         state?.enforcementChangeFailed(revertingTo: !enabled, message: message)
     }
 
+    /// Tells the helper which rules the network extension holds (#181). A
+    /// pf failure shows in the helper's status, so the answer is not needed.
+    func setExtensionRules(_ rules: [Rule]) {
+        guard let data = try? FreeSnitchWireCodec.encode(rules) else { return }
+        remote?.setExtensionRules?(data) { _, _ in }
+    }
+
     func installPF() {
         remote?.installPF { _, _ in }
     }

@@ -1889,6 +1889,13 @@ grep -Fq 'case .allow: return true' <<<"$reaches_body" \
   || fail "the pf anchor no longer renders every live allow rule, so an address feed could block what the user allowed"
 grep -Fq 'case .ask: return false' <<<"$reaches_body" \
   || fail "the pf anchor renders ask rules as passes, which turns the address feeds off for their whole address or port"
+# A deny leaves the anchor only when the rules the app reported make the
+# extension enforce it, or nothing would; a helper starts out with none
+# (issue #181). Scripts/test_pf_extension_handover.sh exercises the choice.
+grep -Fq 'let leaveOut = PFManager.deniesLeftToExtension(in: liveRules, held: heldRules)' <<<"$anchor_body" \
+  || fail "the pf anchor leaves out denies without asking what the network extension holds, so nothing enforces them"
+require_text "$PF_MANAGER" 'private var extensionRules: [Rule] = []' \
+  "the helper assumes the network extension holds rules before the app says so"
 if grep -Eq 'for [a-z]+ in rules\b' <<<"$anchor_body"; then
   fail "the pf anchor renders the unfiltered rule set somewhere"
 fi
