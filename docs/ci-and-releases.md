@@ -119,7 +119,7 @@ tools, Sparkle's `generate_appcast`, `gh`, and these exact signing credentials:
   `io.isaaclins.freesnitch.netext.systemextension`
 - Notarytool keychain profile: `puresnitch-dev` (set `NOTARY_PROFILE` for another name and
   `NOTARY_KEYCHAIN` when it lives in a keychain other than the default one)
-- Sparkle 2.10.1 account: `puresnitch` (or `SPARKLE_EDDSA_PRIVATE_KEY_FILE`)
+- Sparkle 2.11.1 account: `puresnitch` (or `SPARKLE_EDDSA_PRIVATE_KEY_FILE`)
 - Sparkle public key: `s19KDKXgrxZQgfYO2yymuly/OjXMOpCpwqsIvVebbfU=` (since 1.1.0, build 34; the 1.0.0 key
   `4tyy5OVCWUs8cUsqCW22ce2IxVmhNZbBxJkoBlftIz8=` was lost, so builds below 34
   get every newer update as informational only: Sparkle announces it and
