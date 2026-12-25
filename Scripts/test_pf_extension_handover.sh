@@ -61,6 +61,14 @@ func pfBlocks(_ anchor: String, _ packet: Packet) -> Bool {
         var words = line.replacingOccurrences(of: "{ tcp udp }", with: "both").split(separator: " ").map(String.init)
         let block = words.removeFirst() == "block"
         let incoming = words.removeFirst() == "in"
+        // Written for connections already open (#935): `flags /S` never matches
+        // the SYN that opens one, so only a pass out for TCP may carry it.
+        if line.contains(" flags /S ") {
+            let tail = line.components(separatedBy: " flags /S ").last!
+            precondition(!block && !incoming && line.contains(" proto tcp ")
+                         && ["no state", "no state tag freesnitch_app_allow"].contains(tail), "unknown pf line: \(line)")
+            continue
+        }
         let quick = words.first == "quick"
         if quick { words.removeFirst() }
         precondition(words.removeFirst() == "proto", "unknown pf line: \(line)")
