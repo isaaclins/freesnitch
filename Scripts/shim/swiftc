@@ -3,7 +3,7 @@
 me=$(basename "$0"); a=("$@")
 if [ "$me" = xcrun ]; then real=/usr/bin/xcrun; else real=/usr/bin/swiftc; fi
 case "$me $1" in xcrun\ swiftc|swiftc\ *) ;; *) exec $real "$@";; esac
-if [ -n "$OPT" ]; then for i in "${!a[@]}"; do [ "${a[$i]}" = -O ] && a[$i]=$OPT; done; fi
+if [ -n "$OPT" ]; then b=(); for x in "${a[@]}"; do if [ "$x" = -O ]; then b+=($OPT); else b+=("$x"); fi; done; a=("${b[@]}"); fi
 s=$(perl -MTime::HiRes=time -e 'print time')
 $real "${a[@]}"; r=$?
 e=$(perl -MTime::HiRes=time -e 'print time')
