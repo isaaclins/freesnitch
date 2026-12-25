@@ -612,7 +612,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         reply(true, nil)
     }
 
-    /// Rebuilds the first-contact evidence on a utility queue. The snapshot is
+    /// Brings the first-contact evidence up to date on a utility queue. After
+    /// a batch the store only looks at that batch (#622). The snapshot is
     /// swapped atomically only after the store query and validation succeed.
     private func refreshInsightsContactSnapshot() {
         guard let insights else { return }
@@ -623,7 +624,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             return
         }
         do {
-            let snapshot = try insights.contactSnapshot()
+            let snapshot = try insights.updatedContactSnapshot()
             insightsContactCacheLock.lock()
             insightsContactSnapshot = snapshot
             insightsContactCacheLock.unlock()

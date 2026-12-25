@@ -89,11 +89,22 @@ final class InsightsStore: @unchecked Sendable {
     /// delete leaves out new history for as long as the jump, until the
     /// helper restarts; that only means alert mode asks, it never allows.
     private var deletedThrough: Date?
+    /// The most contacts a snapshot holds. Injected only by tests.
+    let maxContactCount: Int
+    /// The known contacts as the last `updatedContactSnapshot` left them, or
+    /// nil when they have to be read from the whole history again. Anything
+    /// that deletes history sets it to nil. Touched on `queue`.
+    private var preparedContacts: PreparedContacts?
+    /// How often the contacts were read from the whole history. Read by tests
+    /// only; touched on `queue`.
+    private(set) var contactRebuildCount = 0
 
     init(path: String = InsightsStore.defaultPath, expectedUID: uid_t = 0,
          maxDatabaseBytes: Int64 = InsightsLimits.maxDatabaseBytes,
          maxFindingsScanRows: Int = InsightsLimits.maxFindingsScanRows,
-         maxLookupRows: Int = InsightsLimits.maxDNSLookupRows) throws {
+         maxLookupRows: Int = InsightsLimits.maxDNSLookupRows,
+         maxContactCount: Int = InsightsLimits.maxContactCount) throws {
+        self.maxContactCount = maxContactCount
         self.maxLookupRows = maxLookupRows
         self.path = URL(fileURLWithPath: path).standardizedFileURL.path
         self.expectedUID = expectedUID
@@ -174,16 +185,29 @@ final class InsightsStore: @unchecked Sendable {
             let observations = observations.filter { !self.predatesDeleteLocked($0.observedAt) }
             guard !observations.isEmpty else { return }
             for observation in observations { try observation.validate() }
-            try writeWithinBudgetLocked {
-                for observation in observations {
-                    // A flow ID already on record (sent twice) adds no
-                    // second connection to its day's totals (#793).
-                    if try self.insertLocked(observation) {
-                        try self.rollupLocked(observation)
+            var newFlows: [UUID] = []
+            var newTeam = false
+            do {
+                try writeWithinBudgetLocked {
+                    newFlows = []
+                    newTeam = false
+                    for observation in observations {
+                        // A flow ID already on record (sent twice) adds no
+                        // second connection to its day's totals (#793).
+                        if try self.insertLocked(observation) {
+                            try self.rollupLocked(observation)
+                            newFlows.append(observation.id)
+                        }
+                        if try self.recordSigningTeamLocked(observation) { newTeam = true }
                     }
-                    try self.recordSigningTeamLocked(observation)
                 }
+            } catch {
+                // The rows can be saved even so: the file check runs after
+                // the commit.
+                preparedContacts = nil
+                throw error
             }
+            noteForContactsLocked(newFlows, newTeam: newTeam)
         }
     }
 
@@ -347,6 +371,7 @@ final class InsightsStore: @unchecked Sendable {
                 guard mustTrim || used > target, try trimOldestLocked() else { break }
                 mustTrim = false
                 progressed = true
+                preparedContacts = nil
                 used = try usedBytesLocked()
             }
             try executeLocked("COMMIT;")
@@ -489,6 +514,7 @@ final class InsightsStore: @unchecked Sendable {
     /// dropped, until the cut is done.
     func prune(now: Date = Date()) throws {
         try queue.sync {
+            preparedContacts = nil
             let rawCutoff = now.timeIntervalSince1970 - InsightsLimits.rawRetention
             let dayCutoff = utcDay(for: now.addingTimeInterval(-Double(InsightsLimits.rollupRetentionDays) * 24 * 60 * 60))
             try executeLocked("BEGIN IMMEDIATE;")
@@ -596,6 +622,7 @@ final class InsightsStore: @unchecked Sendable {
             // Taken before the files go, so it is never earlier than the
             // moment the user pressed Delete History.
             deletedThrough = Date()
+            preparedContacts = nil
             guard let current = db else { throw storeError("database is closed") }
             let result = sqlite3_close(current)
             guard result == SQLITE_OK else { throw storeError("database close failed: \(result)") }
@@ -959,10 +986,11 @@ final class InsightsStore: @unchecked Sendable {
     /// Keeps the first team seen signing each bundle id (#372), the same
     /// first-sighting rule bundle-id rules learn their team by (#364). A
     /// later process with that id from another team never replaces it, so its
-    /// own flows cannot make the app's destinations its own.
-    private func recordSigningTeamLocked(_ observation: FlowObservation) throws {
+    /// own flows cannot make the app's destinations its own. Returns whether
+    /// the team was new.
+    private func recordSigningTeamLocked(_ observation: FlowObservation) throws -> Bool {
         guard let bundleId = observation.processBundleId, !bundleId.isEmpty,
-              let team = observation.processTeamId, !team.isEmpty else { return }
+              let team = observation.processTeamId, !team.isEmpty else { return false }
         try executeLocked("""
             INSERT OR IGNORE INTO app_signing_teams(app_identity,team_id,first_seen) VALUES (?,?,?);
             """) { statement in
@@ -970,6 +998,7 @@ final class InsightsStore: @unchecked Sendable {
                 try self.bindText(statement, index: 2, value: team)
                 try self.bindDouble(statement, index: 3, value: observation.observedAt.timeIntervalSince1970)
             }
+        return sqlite3_changes(db) > 0
     }
 
     /// Three columns in the order `rawDecisionSQL` and `rollupDecisionSQL`
@@ -1780,61 +1809,206 @@ extension InsightsStore {
     /// unfiltered while only the boot rules are loaded, and it still makes
     /// that server known. Lookups are kept as raw events only, never rolled
     /// up, so the rollups need no such exception.
+    ///
+    /// This reads the whole retained history. After a recorded batch the helper
+    /// calls `updatedContactSnapshot`, which gives the same answer.
     func contactSnapshot(now: Date = Date()) throws -> InsightsContactSnapshot {
+        try onQueue { try readContactsLocked(now: now).snapshot(limit: maxContactCount) }
+    }
+
+    /// The same contacts as `contactSnapshot`, but reading only the flows
+    /// recorded since the last call. The whole history is read again when
+    /// some of it was deleted, when a contact's last evidence got too old, and
+    /// after any error, so nothing stays known that the history no longer
+    /// shows.
+    func updatedContactSnapshot(now: Date = Date()) throws -> InsightsContactSnapshot {
         try onQueue {
-            var contacts: [InsightsContact] = []
-            let sql = """
-                SELECT app_identity, destination FROM (
-                    SELECT \(Self.appIdentitySQL) AS app_identity, \(Self.destinationSQL) AS destination
-                    FROM flow_observations
-                    WHERE observed_at >= ?
-                      AND (decision IS NULL OR decision = 'allowed'
-                           OR (decision = 'unfiltered' AND remote_port = 53))
-                    UNION
-                    SELECT app_identity, destination_key AS destination
-                    FROM daily_rollups
-                    WHERE allowed_count > 0
-                       OR allowed_count + blocked_count + unfiltered_count < connection_count
-                )
-                WHERE app_identity <> '' AND destination <> ''
-                GROUP BY app_identity, destination
-                ORDER BY app_identity ASC, destination ASC
-                LIMIT ?;
-                """
-            try queryLocked(sql, bind: { statement in
-                try self.bindDouble(statement, index: 1, value: now.timeIntervalSince1970 - InsightsLimits.rawRetention)
-                try self.bindInt(statement, index: 2, value: Int32(InsightsLimits.maxContactCount + 1))
-            }) { statement in
-                guard let app = self.columnText(statement, index: 0),
-                      let destination = self.columnText(statement, index: 1),
-                      !app.isEmpty,
-                      app.utf8.count <= InsightsLimits.maxPathLength,
-                      !destination.isEmpty,
-                      (PFHostValidator.kind(for: destination) == .hostname || PFHostValidator.kind(for: destination) == .ip) else {
-                    throw InsightsValidationError.invalidContactSnapshot("stored contact")
+            // With the clock set back, evidence that had aged out counts again.
+            if var prepared = preparedContacts, now >= prepared.preparedAt {
+                // Put back only when it worked, so an error leaves nothing
+                // prepared.
+                preparedContacts = nil
+                if try addNewFlowsLocked(to: &prepared, now: now) {
+                    preparedContacts = prepared
+                    return prepared.snapshot(limit: maxContactCount)
                 }
-                contacts.append(InsightsContact(appIdentity: app, destination: destination))
             }
-            let truncated = contacts.count > InsightsLimits.maxContactCount
-            if truncated { contacts.removeLast() }
-            // Unlike contacts, teams are not truncated: a missing team would
-            // let any signer use that app's contacts, so too many is an error
-            // and Alert mode keeps asking.
-            var appTeams: [String: String] = [:]
-            try queryLocked("SELECT app_identity, team_id FROM app_signing_teams LIMIT ?;", bind: { statement in
-                try self.bindInt(statement, index: 1, value: Int32(InsightsLimits.maxContactCount + 1))
-            }) { statement in
-                guard let app = self.columnText(statement, index: 0),
-                      let team = self.columnText(statement, index: 1) else {
-                    throw InsightsValidationError.invalidContactSnapshot("stored team")
-                }
-                appTeams[app] = team
-            }
-            let snapshot = InsightsContactSnapshot(contacts: contacts, appTeams: appTeams,
-                                                   preparedAt: now, truncated: truncated)
-            try snapshot.validate(now: now)
-            return snapshot
+            preparedContacts = nil
+            contactRebuildCount += 1
+            let prepared = try readContactsLocked(now: now)
+            preparedContacts = prepared
+            return prepared.snapshot(limit: maxContactCount)
         }
+    }
+
+    /// One known contact as the store spells it, in the store's order. The
+    /// spelling matters: SQLite orders and tells apart text by its bytes.
+    private struct ContactRow {
+        let app: String
+        let destination: String
+        /// When the newest raw event behind it was seen, or infinity when a
+        /// daily rollup backs it, which only a prune or a trim can delete.
+        var lastSeen: Double
+
+        func precedes(_ other: ContactRow) -> Bool {
+            app.utf8.elementsEqual(other.app.utf8)
+                ? destination.utf8.lexicographicallyPrecedes(other.destination.utf8)
+                : app.utf8.lexicographicallyPrecedes(other.app.utf8)
+        }
+    }
+
+    private struct PreparedContacts {
+        /// Up to one more than the limit: the extra one says there are more.
+        var rows: [ContactRow]
+        /// `rows` without the extra one, as Alert mode compares them.
+        var contacts: [InsightsContact]
+        var appTeams: [String: String]
+        var preparedAt: Date
+        /// Recorded since, and not in `rows` yet.
+        var newFlows: [UUID] = []
+        var hasNewTeam = false
+
+        func snapshot(limit: Int) -> InsightsContactSnapshot {
+            InsightsContactSnapshot(contacts: contacts, appTeams: appTeams,
+                                    preparedAt: preparedAt, truncated: rows.count > limit)
+        }
+    }
+
+    private static let rawContactEvidenceSQL = """
+        (decision IS NULL OR decision = 'allowed' OR (decision = 'unfiltered' AND remote_port = 53))
+        """
+    private static let rollupContactEvidenceSQL =
+        "(allowed_count > 0 OR allowed_count + blocked_count + unfiltered_count < connection_count)"
+
+    private func noteForContactsLocked(_ flows: [UUID], newTeam: Bool) {
+        guard preparedContacts != nil else { return }
+        preparedContacts!.newFlows += flows
+        if newTeam { preparedContacts!.hasNewTeam = true }
+        // Nobody asked for a long time: reading everything is cheaper by now.
+        if preparedContacts!.newFlows.count > InsightsLimits.maxContactCount { preparedContacts = nil }
+    }
+
+    private func readContactsLocked(now: Date) throws -> PreparedContacts {
+        var rows: [ContactRow] = []
+        try queryLocked("""
+            SELECT app_identity, destination, MAX(last_seen) FROM (
+                SELECT \(Self.appIdentitySQL) AS app_identity, \(Self.destinationSQL) AS destination,
+                       observed_at AS last_seen
+                FROM flow_observations
+                WHERE observed_at >= ? AND \(Self.rawContactEvidenceSQL)
+                UNION ALL
+                SELECT app_identity, destination_key, 9e999
+                FROM daily_rollups
+                WHERE \(Self.rollupContactEvidenceSQL)
+            )
+            WHERE app_identity <> '' AND destination <> ''
+            GROUP BY app_identity, destination
+            ORDER BY app_identity ASC, destination ASC
+            LIMIT ?;
+            """, bind: { statement in
+            try self.bindDouble(statement, index: 1, value: now.timeIntervalSince1970 - InsightsLimits.rawRetention)
+            try self.bindInt(statement, index: 2, value: Int32(self.maxContactCount + 1))
+        }) { statement in rows.append(try self.contactRow(statement)) }
+        let contacts = rows.prefix(maxContactCount).map { InsightsContact(appIdentity: $0.app, destination: $0.destination) }
+        let prepared = PreparedContacts(rows: rows, contacts: contacts, appTeams: try signingTeamsLocked(), preparedAt: now)
+        try prepared.snapshot(limit: maxContactCount).validate(now: now)
+        return prepared
+    }
+
+    /// Adds what `prepared.newFlows` made known. Returns false when only the
+    /// whole history can tell what is still known.
+    private func addNewFlowsLocked(to prepared: inout PreparedContacts, now: Date) throws -> Bool {
+        let cutoff = now.timeIntervalSince1970 - InsightsLimits.rawRetention
+        var added: [InsightsContact] = []
+        for flow in prepared.newFlows {
+            // A flow counts under its raw spelling and under the one its day's
+            // rollup uses, which differ when the host is another address.
+            var found: [ContactRow] = []
+            try queryLocked("""
+                WITH flow AS (
+                    SELECT \(Self.appIdentitySQL) AS app, \(Self.destinationSQL) AS destination,
+                           freesnitch_rollup_destination(remote_host, remote_ip) AS rolled, observed_at
+                    FROM flow_observations
+                    WHERE id = ? AND \(Self.rawContactEvidenceSQL)
+                ), pair AS (
+                    SELECT app, destination, CASE WHEN observed_at >= ? THEN observed_at END AS observed_at FROM flow
+                    UNION ALL
+                    SELECT app, rolled, NULL FROM flow
+                )
+                SELECT app, destination, last_seen FROM (
+                    SELECT app, destination,
+                           CASE WHEN EXISTS(SELECT 1 FROM daily_rollups
+                                            WHERE app_identity = pair.app AND destination_key = pair.destination
+                                              AND \(Self.rollupContactEvidenceSQL))
+                                THEN 9e999 ELSE observed_at END AS last_seen
+                    FROM pair
+                )
+                WHERE last_seen IS NOT NULL AND app <> '' AND destination <> '';
+                """, bind: { statement in
+                try self.bindText(statement, index: 1, value: flow.uuidString)
+                try self.bindDouble(statement, index: 2, value: cutoff)
+            }) { statement in found.append(try self.contactRow(statement)) }
+            for row in found {
+                var low = 0
+                var high = prepared.rows.count
+                while low < high {
+                    let middle = (low + high) / 2
+                    if prepared.rows[middle].precedes(row) { low = middle + 1 } else { high = middle }
+                }
+                if low < prepared.rows.count, !row.precedes(prepared.rows[low]) {
+                    prepared.rows[low].lastSeen = max(prepared.rows[low].lastSeen, row.lastSeen)
+                    continue
+                }
+                guard low <= maxContactCount else { continue }
+                prepared.rows.insert(row, at: low)
+                if prepared.rows.count > maxContactCount + 1 { prepared.rows.removeLast() }
+                guard low < maxContactCount else { continue }
+                let contact = InsightsContact(appIdentity: row.app, destination: row.destination)
+                prepared.contacts.insert(contact, at: low)
+                if prepared.contacts.count > maxContactCount { prepared.contacts.removeLast() }
+                added.append(contact)
+            }
+        }
+        guard !prepared.rows.contains(where: { $0.lastSeen < cutoff }) else { return false }
+        if prepared.hasNewTeam { prepared.appTeams = try signingTeamsLocked() }
+        try InsightsContactSnapshot(contacts: added, appTeams: prepared.hasNewTeam ? prepared.appTeams : [:],
+                                    preparedAt: now).validate(now: now)
+        prepared.newFlows = []
+        prepared.hasNewTeam = false
+        prepared.preparedAt = now
+        return true
+    }
+
+    private func contactRow(_ statement: OpaquePointer?) throws -> ContactRow {
+        guard let app = columnText(statement, index: 0),
+              let destination = columnText(statement, index: 1),
+              !app.isEmpty,
+              app.utf8.count <= InsightsLimits.maxPathLength,
+              !destination.isEmpty,
+              (PFHostValidator.kind(for: destination) == .hostname || PFHostValidator.kind(for: destination) == .ip) else {
+            throw InsightsValidationError.invalidContactSnapshot("stored contact")
+        }
+        return ContactRow(app: app, destination: destination, lastSeen: sqlite3_column_double(statement, 2))
+    }
+
+    /// Unlike contacts, teams are not truncated: a missing team would let any
+    /// signer use that app's contacts, so too many is an error and Alert mode
+    /// keeps asking.
+    private func signingTeamsLocked() throws -> [String: String] {
+        var appTeams: [String: String] = [:]
+        try queryLocked("SELECT app_identity, team_id FROM app_signing_teams LIMIT ?;", bind: { statement in
+            try self.bindInt(statement, index: 1, value: Int32(self.maxContactCount + 1))
+        }) { statement in
+            guard let app = self.columnText(statement, index: 0),
+                  let team = self.columnText(statement, index: 1) else {
+                throw InsightsValidationError.invalidContactSnapshot("stored team")
+            }
+            appTeams[app] = team
+        }
+        guard appTeams.count <= maxContactCount else {
+            throw InsightsValidationError.invalidContactSnapshot("appTeams")
+        }
+        return appTeams
     }
 
     // MARK: Changed-after-update findings
