@@ -1045,8 +1045,22 @@ final class DNSProxy: @unchecked Sendable {
                 lock.unlock()
                 finish(result)
             }
-            askFirst { arrive($0, finish) }
-            askBackup { arrive($0, finishByBackup) }
+            // The reply doesn't wait for the slower server, but the count does:
+            // a backup that was only faster didn't stand in for anything (#930).
+            var firstGaveNone = false, backupAnswered = false
+            askFirst { outcome in
+                arrive(outcome, finish)
+                if case .answered = outcome { return }
+                lock.lock(); firstGaveNone = true; let count = backupAnswered; lock.unlock()
+                if count { self.backupAnswers.record() }
+            }
+            askBackup { outcome in
+                if case .answered = outcome {
+                    lock.lock(); backupAnswered = true; let count = firstGaveNone; lock.unlock()
+                    if count { self.backupAnswers.record() }
+                }
+                arrive(outcome, finish)
+            }
         }
     }
 

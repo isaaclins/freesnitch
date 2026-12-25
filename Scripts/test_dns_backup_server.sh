@@ -7,8 +7,9 @@
 # DNS stand-in on loopback. It never uses port 53 or the Mac's DNS settings.
 # It checks: no backup set, first server down (failing at once and timing out),
 # first server back, both down, refusals and slow lookups that must not switch,
-# looking up the backup server's own name, and that the backup's answers go
-# through the blocklist and rebind checks.
+# both asked at once with the backup faster (#930), looking up the backup
+# server's own name, and that the backup's answers go through the blocklist and
+# rebind checks.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -82,12 +83,20 @@ final class FakeDoH {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-doh")
     private var seen: [String: Int] = [:]   // only touched on `queue`
-    private var held: [NWConnection] = []   // never answered
+    private var held: [(NWConnection, String, Data)] = []   // not answered unless released
     enum Mode { case answer, refuse, notDNS, hang }
     private var mode = Mode.answer
     private let last: UInt8
     var url: String { "http://127.0.0.1:\(port)/dns-query" }
     func become(_ new: Mode) { queue.sync { mode = new } }
+    /// Switches to `new` and answers the lookups held back so far that way.
+    func release(as new: Mode) {
+        queue.sync {
+            mode = new
+            for (c, name, q) in held { send(c, name, q) }
+            held = []
+        }
+    }
     var total: Int { queue.sync { seen.values.reduce(0, +) } }
     init(last: UInt8) throws {
         self.last = last
@@ -119,7 +128,10 @@ final class FakeDoH {
     private func respond(_ c: NWConnection, path: String, q: Data) {
         let name = DNSWire.firstQuestion(q)?.name ?? "?"
         seen[name, default: 0] += 1
-        if mode == .hang || name.hasPrefix("slow") { held.append(c); return }
+        if mode == .hang || name.hasPrefix("slow") { held.append((c, name, q)); return }
+        send(c, name, q)
+    }
+    private func send(_ c: NWConnection, _ name: String, _ q: Data) {
         let refused = mode == .refuse || name.hasPrefix("refused")
         let status = refused ? "429 Too Many Requests" : "200 OK"
         // A hotel's sign-in page: reached something, but not the DoH server.
@@ -222,6 +234,13 @@ func inParallel(_ work: [() -> Void]) {
     group.wait()
 }
 
+/// Whether the status gets to `n` lookups answered by the backup.
+func counted(_ s: Setup, _ n: Int) -> Bool {
+    let by = Date().addingTimeInterval(10)
+    while s.proxy.backupAnswers.count() < n, Date() < by { usleep(10_000) }
+    return s.proxy.backupAnswers.count() == n
+}
+
 @main
 struct Verify {
     static func main() throws {
@@ -252,7 +271,8 @@ struct Verify {
             let got = (0..<6).map { s.ask("down\($0).example") }
             checks.expect(got.allSatisfy { $0 == viaBackup }, "the backup answers: \(got)")
             checks.expect(s.plain.asked.isEmpty && s.proxy.plainFallbacks.count() == 0, "nothing went out unencrypted")
-            checks.expect(s.proxy.backupAnswers.count() == 6, "and the status counts them: \(s.proxy.backupAnswers.count())")
+            // One of them went to both servers and counts once the first one failed it.
+            checks.expect(counted(s, 6), "and the status counts them: \(s.proxy.backupAnswers.count())")
             checks.expect(s.first.total == 2, "the first server is not asked every time: \(s.first.total)")
             s.clock.advance(DNSProxy.firstServerRetryInterval)
             _ = s.ask("retry.example")
@@ -338,7 +358,31 @@ struct Verify {
             checks.expect(s.ask("listed.example") == "nxdomain" && s.backup.asked("listed.example") == 0, "a listed name is never sent to it")
         }
 
-        print("9. the saved setting")
+        print("9. both asked at once and the backup is faster (#930)")
+        for firstIsBack in [true, false] {
+            let s = try Setup(first: .notDNS, backup: .notDNS)
+            _ = s.ask("offline.example")
+            s.first.become(.hang)
+            s.backup.become(.answer)
+            checks.expect(s.ask("a.example") == viaBackup && s.first.asked("a.example") == 1,
+                          "the backup's answer goes out while the first server still works on it")
+            checks.expect(s.proxy.backupAnswers.count() == 0, "and doesn't count yet")
+            s.first.release(as: firstIsBack ? .answer : .notDNS)
+            if firstIsBack {
+                // Once a lookup goes to the first server alone, its answer to the held one was handled.
+                let by = Date().addingTimeInterval(10)
+                var n = 0, alone = false
+                while !alone, Date() < by {
+                    n += 1
+                    alone = s.ask("next\(n).example") == viaFirst && s.backup.asked("next\(n).example") == 0
+                }
+                checks.expect(alone && s.proxy.backupAnswers.count() == 0, "the first server answers it too: never counted")
+            } else {
+                checks.expect(counted(s, 1), "the first server stays down: counted: \(s.proxy.backupAnswers.count())")
+            }
+        }
+
+        print("10. the saved setting")
         checks.expect(HelperService.restoredDoHBackup(from: nil) == nil && HelperService.restoredDoHBackup(from: "") == nil, "empty means no backup")
         checks.expect(HelperService.restoredDoHBackup(from: "http://dns.example/q") == nil, "one that isn't HTTPS is left out")
         checks.expect(HelperService.restoredDoHBackup(from: "https://dns.example/q") == "https://dns.example/q", "a valid one is used")
