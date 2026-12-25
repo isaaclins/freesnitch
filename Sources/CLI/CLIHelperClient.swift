@@ -265,6 +265,18 @@ final class CLIHelperClient: NSObject {
         }
     }
 
+    /// Sets the backup DoH server; an empty URL removes it. The caller checked
+    /// that the helper's status reports a backup, so it answers this.
+    func setDoHBackup(url: String) async throws {
+        try await requireSuccess(timeout: timeout) { proxy, reply in
+            guard let set = proxy.setDoHBackup else {
+                reply(false, "The running helper does not support a backup DoH server.")
+                return
+            }
+            set(url, reply)
+        }
+    }
+
     func setEnforcement(_ enabled: Bool) async throws {
         try await requireSuccess(timeout: timeout) { proxy, reply in
             proxy.setEnforcementEnabled(enabled, reply: reply)

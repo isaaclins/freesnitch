@@ -56,6 +56,7 @@ final class CLIRunner {
         case .ipFeeds: return try await listIPFeeds()
         case .ipFeed(let reference, let enabled): return try await setIPFeed(reference: reference, enabled: enabled)
         case .doh(let url): return try await setDoH(url)
+        case .dohBackup(let command): return try await dohBackup(command)
         case .enforcement(let enabled): return try await setEnforcement(enabled)
         case .pf(let operation): return try await pf(operation)
         case .flush: return try await flush()
@@ -511,6 +512,34 @@ final class CLIRunner {
         return CommandResult(data: report, human: "DNS over HTTPS upstream: \(value)")
     }
 
+    private func dohBackup(_ command: DoHBackupCommand) async throws -> CommandResult {
+        var wanted: String?
+        if case .set(let value) = command {
+            if let reason = DoHUpstreamValidator.rejectionReason(for: value) {
+                throw CLIError(.invalidArgument,
+                               message: "Invalid DoH URL `\(value)`: \(reason).",
+                               remediation: DoHUpstreamValidator.remediation)
+            }
+            wanted = value
+        }
+        let helper = CLIHelperClient()
+        guard let backup = try await helper.prepare().dohBackup else {
+            throw CLIError(.helperVersionMismatch,
+                           message: "The running helper does not support a backup DoH server.",
+                           remediation: "The helper is still running from an earlier build. Run `\(AppConstants.helperKickstartCommand)`, then rerun the command.")
+        }
+        var changed = false
+        if case .show = command {
+            wanted = backup.url
+        } else {
+            try await helper.setDoHBackup(url: wanted ?? "")
+            changed = true
+        }
+        let value = wanted ?? "off"
+        let report = SettingReport(key: "doh_backup_url", label: "Backup DNS over HTTPS server", value: value, changed: changed, detail: nil)
+        return CommandResult(data: report, human: "Backup DNS over HTTPS server: \(value)")
+    }
+
     private func setEnforcement(_ enabled: Bool) async throws -> CommandResult {
         if !enabled { try requireYes("enforcement off") }
         let helper = CLIHelperClient()
@@ -575,6 +604,7 @@ final class CLIRunner {
             return CommandResult(data: report, human: "Enforcement: \(humanBool(status.enforcementActive)).")
         case .mode(let mode): return try await setMode(mode)
         case .doh(let url): return try await setDoH(url)
+        case .dohBackup(let command): return try await dohBackup(command)
         case .dnsStatus:
             let helper = CLIHelperClient()
             let status = try await helper.prepare()
@@ -792,6 +822,7 @@ final class CLIRunner {
                      modeLabel: modeLabel(helperStatus.mode),
                      enforcement: helperStatus.enforcementActive,
                      dohUpstream: dohUpstream,
+                     dohBackup: helperStatus.dohBackup?.url,
                      helper: Self.helperReport(helperStatus),
                      extensionStatus: extensionReport)
     }
@@ -1000,6 +1031,7 @@ final class CLIRunner {
           PF anchor: \(pfAnchorSummary(report.helper.pfctlActive, waitsForRestart: report.helper.pfctlActive && report.helper.pfAnchorAttached == false))
           DNS proxy on port \(report.helper.dnsProxyPort): \(report.helper.dnsProxySummary)
           DoH upstream: \(report.dohUpstream)
+          DoH backup: \(report.dohBackup ?? "off")
           Connection history: \(Self.connectionHistoryLine(report.helper))
           Extension approval: \(report.extensionStatus.approval)
           Extension XPC running: \(report.extensionStatus.running)

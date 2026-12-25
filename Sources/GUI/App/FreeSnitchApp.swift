@@ -221,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             state.dnsProxyLostListeners = DemoMode.dnsListenerLost
             state.systemDNS = DemoMode.systemDNS
             state.rebindProtection = DemoMode.rebindProtection
+            state.dohBackup = DemoMode.dohBackup
             state.blocklistSchedule = BlocklistSchedule(next: Date().addingTimeInterval(5 * 3600))
             if ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SYSTEM_DNS"] != nil {
                 state.showDemoEnforcement()

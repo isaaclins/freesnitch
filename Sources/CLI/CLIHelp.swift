@@ -16,7 +16,7 @@ enum CLIHelp {
         case ["settings", "alerts-all-spaces"]: return alertsAllSpaces
         case ["settings", "enforcement"]: return enforcement
         case ["settings", "mode"]: return mode
-        case ["settings", "doh"]: return doh
+        case ["settings", "doh"], ["settings", "doh", "backup"]: return doh
         case ["settings", "dns"]: return dns
         case ["settings", "blocklists"]: return blocklists
         case ["settings", "blocklist"]: return blocklist
@@ -33,7 +33,7 @@ enum CLIHelp {
         case ["blocklists"]: return blocklists
         case ["blocklist"]: return blocklist
         case ["ip-feeds"], ["ip-feed"]: return ipFeeds
-        case ["doh"]: return doh
+        case ["doh"], ["doh", "backup"]: return doh
         case ["enforcement"]: return enforcement
         case ["pf"]: return pf
         case ["flush"]: return flush
@@ -73,6 +73,7 @@ enum CLIHelp {
       settings enforcement <on|off>  Set firewall enforcement. `off` needs --yes.
       settings mode <mode>           Alias for mode.
       settings doh <url>             Set the DNS over HTTPS upstream.
+      settings doh backup [url|off]  Show, set or remove the backup server.
       settings dns status             Show local DNS proxy status.
       settings blocklists             List blocklists; add refresh to update all.
       settings blocklist <id> <on|off>
@@ -344,11 +345,16 @@ enum CLIHelp {
 
     private static let doh = """
     Usage: freefirewall doh <url> [--json]
+           freefirewall doh backup [url|off] [--json]
 
-    Sets the helper's DNS over HTTPS upstream URL.
+    Sets the helper's DNS over HTTPS upstream URL. `backup` shows, sets or
+    removes an optional second server, which is asked only when the first one
+    can't be reached.
 
-    Example:
+    Examples:
       freefirewall doh https://cloudflare-dns.com/dns-query
+      freefirewall doh backup https://dns.quad9.net/dns-query
+      freefirewall doh backup off
     """
 
     private static let rules = """

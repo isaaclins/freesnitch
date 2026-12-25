@@ -24,6 +24,10 @@ struct DNSPolicy: Sendable {
     let hostRules: PreparedRuleSet
     let blocklist: Set<String>
     let dohURL: String
+    /// The optional second DoH server (#899), asked only when the first one
+    /// can't be reached. nil without one, or when it is the first one again.
+    var backupDoHURL: String? { storedBackup == dohURL ? nil : storedBackup }
+    private let storedBackup: String?
     /// DNS rebind protection (#852): a public name that resolves to a private
     /// address gets no address.
     let rebindProtection: Bool
@@ -32,6 +36,7 @@ struct DNSPolicy: Sendable {
          rules: [Rule] = [],
          blocklist: Set<String> = [],
          dohURL: String = AppConstants.defaultDoHUpstream,
+         backupDoHURL: String? = nil,
          rebindProtection: Bool = false) {
         self.mode = mode
         self.rules = rules
@@ -40,6 +45,7 @@ struct DNSPolicy: Sendable {
         self.hostRules = DNSPolicy.hostRules(in: rules)
         self.blocklist = blocklist
         self.dohURL = dohURL
+        self.storedBackup = backupDoHURL
         self.rebindProtection = rebindProtection
     }
 
@@ -52,6 +58,7 @@ struct DNSPolicy: Sendable {
                  hostRules: PreparedRuleSet,
                  blocklist: Set<String>,
                  dohURL: String,
+                 backupDoHURL: String?,
                  rebindProtection: Bool) {
         self.mode = mode
         self.rules = rules
@@ -60,46 +67,57 @@ struct DNSPolicy: Sendable {
         self.hostRules = hostRules
         self.blocklist = blocklist
         self.dohURL = dohURL
+        self.storedBackup = backupDoHURL
         self.rebindProtection = rebindProtection
     }
 
     func replacingMode(_ newMode: AppMode) -> DNSPolicy {
         DNSPolicy(mode: newMode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL, rebindProtection: rebindProtection)
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL, backupDoHURL: storedBackup, rebindProtection: rebindProtection)
     }
 
     func replacingBlocklist(_ newBlocklist: Set<String>) -> DNSPolicy {
         DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: newBlocklist, dohURL: dohURL, rebindProtection: rebindProtection)
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: newBlocklist, dohURL: dohURL, backupDoHURL: storedBackup, rebindProtection: rebindProtection)
     }
 
     /// This policy for a lookup of `domain`, without the blocklist when that
-    /// is the DoH server's own name and the Mac's DNS points at the proxy.
+    /// is a DoH server's own name and the Mac's DNS points at the proxy.
     /// The helper finds the server through this same lookup, so a blocklist
     /// that names it (lists against DoH bypass do) would leave DoH
     /// unreachable and send every other name out unencrypted (#851). A deny
     /// rule the user wrote for it still applies.
     func servingUpstream(_ domain: String, pointedHere: Bool) -> DNSPolicy {
-        pointedHere && DNSProxy.isUpstreamHost(domain, dohURL: dohURL) ? replacingBlocklist([]) : self
+        pointedHere && isUpstreamHost(domain) ? replacingBlocklist([]) : self
     }
 
     func replacingDoHURL(_ newDoHURL: String) -> DNSPolicy {
         DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: newDoHURL, rebindProtection: rebindProtection)
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: newDoHURL, backupDoHURL: storedBackup, rebindProtection: rebindProtection)
+    }
+
+    func replacingBackupDoHURL(_ newBackup: String?) -> DNSPolicy {
+        DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL, backupDoHURL: newBackup, rebindProtection: rebindProtection)
+    }
+
+    /// Whether `domain` is the name of a DoH server the proxy may ask.
+    func isUpstreamHost(_ domain: String) -> Bool {
+        [dohURL, backupDoHURL].contains { $0.map { DNSProxy.isUpstreamHost(domain, dohURL: $0) } ?? false }
     }
 
     func replacingRebindProtection(_ enabled: Bool) -> DNSPolicy {
         DNSPolicy(mode: mode, rules: rules, preparedRules: preparedRules,
-                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL,
+                  blocklistOverrides: blocklistOverrides, hostRules: hostRules, blocklist: blocklist, dohURL: dohURL, backupDoHURL: storedBackup,
                   rebindProtection: enabled)
     }
 
     func replacingRules(_ newRules: [Rule]) -> DNSPolicy {
-        DNSPolicy(mode: mode, rules: newRules, blocklist: blocklist, dohURL: dohURL, rebindProtection: rebindProtection)
+        DNSPolicy(mode: mode, rules: newRules, blocklist: blocklist, dohURL: dohURL, backupDoHURL: storedBackup, rebindProtection: rebindProtection)
     }
 
     func replacing(mode newMode: AppMode, rules newRules: [Rule]) -> DNSPolicy {
-        DNSPolicy(mode: newMode, rules: newRules, blocklist: blocklist, dohURL: dohURL, rebindProtection: rebindProtection)
+        DNSPolicy(mode: newMode, rules: newRules, blocklist: blocklist, dohURL: dohURL, backupDoHURL: storedBackup, rebindProtection: rebindProtection)
     }
 
     /// What this policy does with a lookup for `domain`: `.deny` answers
@@ -193,7 +211,7 @@ struct DNSPolicy: Sendable {
     /// one on the local network under a public name would otherwise be cut
     /// off, and every lookup with it.
     func refusedPrivateAddress(in answer: Data, for domain: String, matcher: RuleMatcher = RuleMatcher()) -> String? {
-        guard rebindProtection, !DNSRebind.isLocalName(domain), !DNSProxy.isUpstreamHost(domain, dohURL: dohURL),
+        guard rebindProtection, !DNSRebind.isLocalName(domain), !isUpstreamHost(domain),
               let address = DNSWire.addresses(answer).first(where: DNSRebind.isPrivate) else { return nil }
         let stub = Connection(pid: 0, processName: "", processPath: "", remoteHost: domain,
                               direction: .outgoing, status: .pending)
@@ -368,6 +386,10 @@ final class DNSProxy: @unchecked Sendable {
         get { policySnapshot().dohURL }
         set { updatePolicy { $0.replacingDoHURL(newValue) } }
     }
+    var backupDoHURL: String? {
+        get { policySnapshot().backupDoHURL }
+        set { updatePolicy { $0.replacingBackupDoHURL(newValue) } }
+    }
     var rebindProtection: Bool {
         get { policySnapshot().rebindProtection }
         set { updatePolicy { $0.replacingRebindProtection(newValue) } }
@@ -408,6 +430,10 @@ final class DNSProxy: @unchecked Sendable {
     /// server's own name is not counted: it always goes to plain DNS and
     /// says nothing about whether DoH works.
     let plainFallbacks = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
+
+    /// Lookups the backup DoH server answered because the first one could not
+    /// be reached (#899), so the DNS tab can say so.
+    let backupAnswers = RecentCount(window: TimeInterval(SystemDNSStatus.unencryptedWindowMinutes * 60))
 
     /// Says whether the Mac's DNS points at the proxy without the switch
     /// (#819), as the servers to fall back to, nil when it does not. The
@@ -771,8 +797,8 @@ final class DNSProxy: @unchecked Sendable {
     }
 
     /// Sends an allowed lookup on. While the Mac's DNS points at the proxy,
-    /// the DoH server's own name goes to plain DNS (looking it up over DoH
-    /// would need that same answer first, #819). With the switch on, so does
+    /// the name of the DoH server, and of the backup one (#899), goes to plain
+    /// DNS (looking it up over DoH would need that same answer first, #819). With the switch on, so does
     /// any lookup DoH cannot answer: a hotel or café network that blocks DoH
     /// until you sign in must still be able to show its sign-in page (#160),
     /// and the DNS tab says when that happened (#806). A server that is there
@@ -785,7 +811,7 @@ final class DNSProxy: @unchecked Sendable {
             forwardDoH(payload: payload, domain: domain, policy: policy, reply: reply); return
         }
         let servers = fallback.servers
-        if Self.isUpstreamHost(domain, dohURL: policy.dohURL) {
+        if policy.isUpstreamHost(domain) {
             forwardPlain(payload: payload, domain: domain, policy: policy, servers: servers, reply: reply); return
         }
         guard fallback.bySwitch else {
@@ -887,11 +913,24 @@ final class DNSProxy: @unchecked Sendable {
     /// How long after its last answer a DoH server that refuses a lookup, or
     /// lets one time out, still counts as working.
     static let upstreamWorkingWindow: TimeInterval = 10
+    /// While the first DoH server is down, how often a lookup is sent to it as
+    /// well as to the backup, to see whether it is back (#899).
+    static let firstServerRetryInterval: TimeInterval = 5
     private let answeredLock = NSLock()
-    private var lastAnswered: (dohURL: String, at: Date)?
+    /// When each DoH server last answered a lookup, by its URL.
+    private var lastAnswered: [String: Date] = [:]
+    /// The DoH servers that could not be reached and have not answered since.
+    /// Kept only while a backup is set.
+    private var down: Set<String> = []
+    private var firstServerRetriedAt: Date?
 
     private func noteAnswered(_ dohURL: String) {
-        answeredLock.lock(); lastAnswered = (dohURL, now()); answeredLock.unlock()
+        answeredLock.lock(); defer { answeredLock.unlock() }
+        // Older answers count for nothing, so servers no longer used go too.
+        let oldest = now().addingTimeInterval(-Self.upstreamWorkingWindow)
+        lastAnswered = lastAnswered.filter { $0.value >= oldest }
+        lastAnswered[dohURL] = now()
+        down.remove(dohURL)
     }
 
     /// Whether the DoH server at `dohURL` answered any lookup since `date`.
@@ -899,34 +938,60 @@ final class DNSProxy: @unchecked Sendable {
     /// says nothing about the server now and doesn't count.
     private func upstreamAnswered(_ dohURL: String, since date: Date) -> Bool {
         answeredLock.lock(); defer { answeredLock.unlock() }
-        return lastAnswered.map { $0.dohURL == dohURL && $0.at >= date && $0.at <= now() } ?? false
+        return lastAnswered[dohURL].map { $0 >= date && $0 <= now() } ?? false
     }
 
-    /// Asks the DoH server. `onUnreachable` is the way out to plain DNS and
-    /// runs only when the server can't be reached, never because it refused
-    /// or was slow with one lookup while it answers others: that would send
-    /// the name out unencrypted although DoH works (#851).
+    private func noteUnreachable(_ dohURL: String, isFirst: Bool) {
+        answeredLock.lock(); defer { answeredLock.unlock() }
+        // The next lookup already tries the first server again, so one slow
+        // lookup on a quiet Mac doesn't keep the others on the backup.
+        if down.insert(dohURL).inserted, isFirst { firstServerRetriedAt = nil }
+    }
+
+    private enum Route { case first, backup, both }
+
+    /// Whom to ask while a backup is set. Both at once when neither answered
+    /// last time, so a network that blocks DoH costs one timeout, not two.
+    private func route(first: String, backup: String) -> Route {
+        answeredLock.lock(); defer { answeredLock.unlock() }
+        guard down.contains(first) else { return .first }
+        if down.contains(backup) { return .both }
+        let time = now()
+        if let last = firstServerRetriedAt, last <= time,
+           time.timeIntervalSince(last) < Self.firstServerRetryInterval { return .backup }
+        firstServerRetriedAt = time
+        return .both
+    }
+
+    /// How asking one DoH server ended.
+    private enum DoHOutcome {
+        case answered(Data)
+        /// The server gave no answer, but answers other lookups.
+        case failed(String)
+        case unreachable(String)
+    }
+
+    /// Asks the DoH server, or the backup one when the first can't be reached
+    /// (#899). `onUnreachable` is the way out to plain DNS and runs only when
+    /// no server could be reached; see `askDoH` for what counts as that.
     ///
-    /// - An HTTP error means the server is there and refused. The lookup is
-    ///   sent again after a short wait, further times only while the server
-    ///   answers others. If it still refuses, the client gets SERVFAIL when
-    ///   the server answered anything lately, and plain DNS otherwise, so a
-    ///   server that refuses everything doesn't take the Mac's DNS away.
-    /// - A dropped connection is tried once more at once. An idle HTTP/2
-    ///   connection the server closed shows up as this on the next lookup.
-    /// - A lookup that times out gets SERVFAIL when the server answered
-    ///   anything lately, and plain DNS otherwise.
-    /// - Any other failure (no connection, a reply that isn't DNS) goes to
-    ///   plain DNS at once unless the server answered another lookup since
-    ///   this one was first sent, earlier tries included (#883), so a sign-in
-    ///   page on a new network loads right away.
-    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, attempt: Int = 0,
-                            reconnected: Bool = false, firstSent: Date? = nil, reply: @escaping (Data?) -> Void,
+    /// Once the first server is down, lookups go straight to the backup, and
+    /// one every few seconds to both, until the first one answers again.
+    private func forwardDoH(payload: Data, domain: String, policy: DNSPolicy, reply: @escaping (Data?) -> Void,
                             onUnreachable: (() -> Void)? = nil) {
-        let fail: (String, Bool) -> Void = { reason, upstreamWorks in
-            if let onUnreachable, !upstreamWorks {
-                PSLog.error(PSLog.dns, "doh upstream failed, asking the network's dns instead: \(reason)")
-                onUnreachable(); return
+        let finish: (DoHOutcome) -> Void = { outcome in
+            let reason: String
+            switch outcome {
+            case .answered(let answer):
+                self.deliver(answer, payload: payload, domain: domain, policy: policy, reply: reply); return
+            case .unreachable(let why):
+                if let onUnreachable {
+                    PSLog.error(PSLog.dns, "doh upstream failed, asking the network's dns instead: \(why)")
+                    onUnreachable(); return
+                }
+                reason = why
+            case .failed(let why):
+                reason = why
             }
             // The resolver could not answer. The client gets SERVFAIL, the
             // standard "upstream failed" reply, at once instead of an HTTP
@@ -936,8 +1001,83 @@ final class DNSProxy: @unchecked Sendable {
             PSLog.error(PSLog.dns, "doh upstream failed: \(reason)")
             reply(DNSWire.servFailResponse(for: payload))
         }
-        guard let url = URL(string: policy.dohURL) else {
-            fail("the resolver address does not parse", false); return
+        let first = policy.dohURL
+        guard let backup = policy.backupDoHURL else {
+            askDoH(first, payload: payload, then: finish); return
+        }
+        let finishByBackup: (DoHOutcome) -> Void = { outcome in
+            if case .answered = outcome { self.backupAnswers.record() }
+            finish(outcome)
+        }
+        let askFirst = { (then: @escaping (DoHOutcome) -> Void) in
+            self.askDoH(first, payload: payload, noteDown: true, isFirst: true, then: then)
+        }
+        let askBackup = { (then: @escaping (DoHOutcome) -> Void) in
+            self.askDoH(backup, payload: payload, noteDown: true, then: then)
+        }
+        switch route(first: first, backup: backup) {
+        case .first:
+            askFirst { outcome in
+                guard case .unreachable(let reason) = outcome else { finish(outcome); return }
+                PSLog.error(PSLog.dns, "doh upstream failed, asking the backup server instead: \(reason)")
+                askBackup(finishByBackup)
+            }
+        case .backup:
+            askBackup { outcome in
+                // Plain DNS only after both failed for this very lookup.
+                if case .unreachable = outcome { askFirst(finish) } else { finishByBackup(outcome) }
+            }
+        case .both:
+            let lock = NSLock()
+            var settled = false
+            var failedBefore: DoHOutcome?
+            // The first answer wins. Without one, a server that is there and
+            // only failed this lookup keeps the name off plain DNS.
+            let arrive = { (outcome: DoHOutcome, finish: (DoHOutcome) -> Void) in
+                lock.lock()
+                if settled { lock.unlock(); return }
+                var result = outcome
+                if case .answered = outcome {} else {
+                    guard let earlier = failedBefore else { failedBefore = outcome; lock.unlock(); return }
+                    if case .failed = earlier { result = earlier }
+                }
+                settled = true
+                lock.unlock()
+                finish(result)
+            }
+            askFirst { arrive($0, finish) }
+            askBackup { arrive($0, finishByBackup) }
+        }
+    }
+
+    /// Sends one lookup to the DoH server at `dohURL`. It counts as
+    /// unreachable only when it can't be reached, never because it refused
+    /// or was slow with one lookup while it answers others: that would send
+    /// the name out unencrypted, or to the backup server, although the server
+    /// works (#851).
+    ///
+    /// - An HTTP error means the server is there and refused. The lookup is
+    ///   sent again after a short wait, further times only while the server
+    ///   answers others. If it still refuses, the lookup failed when the
+    ///   server answered anything lately, and the server is unreachable
+    ///   otherwise, so one that refuses everything doesn't take the Mac's DNS
+    ///   away. It is not noted as down: it says no quickly, and other lookups
+    ///   should still try it first.
+    /// - A dropped connection is tried once more at once. An idle HTTP/2
+    ///   connection the server closed shows up as this on the next lookup.
+    /// - A lookup that times out failed when the server answered anything
+    ///   lately, and the server is unreachable otherwise.
+    /// - Any other failure (no connection, a reply that isn't DNS) means
+    ///   unreachable at once unless the server answered another lookup since this
+    ///   one was first sent, earlier tries included (#883), so a sign-in page
+    ///   on a new network loads right away.
+    ///
+    /// With `noteDown`, an unreachable server is remembered for `route`.
+    private func askDoH(_ dohURL: String, payload: Data, noteDown: Bool = false, isFirst: Bool = false,
+                        attempt: Int = 0, reconnected: Bool = false, firstSent: Date? = nil,
+                        then: @escaping (DoHOutcome) -> Void) {
+        guard let url = URL(string: dohURL) else {
+            then(.unreachable("the resolver address does not parse")); return
         }
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = "POST"
@@ -952,26 +1092,29 @@ final class DNSProxy: @unchecked Sendable {
         BoundedDoH.shared.send(req) { data, response, error in
             switch Self.upstreamAnswer(data: data, response: response, error: error, query: payload) {
             case .answer(let answer):
-                self.noteAnswered(policy.dohURL)
-                self.deliver(answer, payload: payload, domain: domain, policy: policy, reply: reply)
+                self.noteAnswered(dohURL)
+                then(.answered(answer))
             case .refused(let status):
-                let works = self.upstreamAnswered(policy.dohURL, since: lately())
+                let works = self.upstreamAnswered(dohURL, since: lately())
                 guard attempt < Self.refusalRetryDelays.count, works || attempt == 0 else {
-                    fail("HTTP \(status)", works); return
+                    then(works ? .failed("HTTP \(status)") : .unreachable("HTTP \(status)")); return
                 }
                 self.upstreamQueue.asyncAfter(deadline: .now() + Self.refusalRetryDelays[attempt]) {
-                    self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt + 1,
-                                    reconnected: reconnected, firstSent: sent, reply: reply,
-                                    onUnreachable: onUnreachable)
+                    self.askDoH(dohURL, payload: payload, noteDown: noteDown, isFirst: isFirst,
+                                attempt: attempt + 1, reconnected: reconnected, firstSent: sent, then: then)
                 }
             case .failed(let reason):
                 if !reconnected, (error as? URLError)?.code == .networkConnectionLost {
-                    self.forwardDoH(payload: payload, domain: domain, policy: policy, attempt: attempt,
-                                    reconnected: true, firstSent: sent, reply: reply, onUnreachable: onUnreachable)
+                    self.askDoH(dohURL, payload: payload, noteDown: noteDown, isFirst: isFirst,
+                                attempt: attempt, reconnected: true, firstSent: sent, then: then)
                     return
                 }
                 let timedOut = (error as? URLError)?.code == .timedOut
-                fail(reason, self.upstreamAnswered(policy.dohURL, since: timedOut ? lately() : sent))
+                if self.upstreamAnswered(dohURL, since: timedOut ? lately() : sent) {
+                    then(.failed(reason)); return
+                }
+                if noteDown { self.noteUnreachable(dohURL, isFirst: isFirst) }
+                then(.unreachable(reason))
             }
         }
     }

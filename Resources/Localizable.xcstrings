@@ -16271,6 +16271,16 @@
         }
       }
     },
+    "While enforcement is on, FreeFirewall sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When neither the DNS over HTTPS server nor its backup can be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока защита включена, FreeFirewall назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. Если недоступны и сервер DNS over HTTPS, и резервный, запросы без шифрования уходят на DNS-серверы вашей сети, чтобы страницы входа в Wi-Fi отелей и кафе продолжали открываться. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
+          }
+        }
+      }
+    },
     "FreeFirewall set this Mac's DNS server to itself, filters lookups and forwards the rest over HTTPS when it can reach the HTTPS server. %@" : {
       "comment" : "The value is a sentence about VPNs or DNS profiles.",
       "localizations" : {
@@ -16368,6 +16378,109 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Backup" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Резервный"
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Необязательно"
+          }
+        }
+      }
+    },
+    "This is already the first server." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это уже основной сервер."
+          }
+        }
+      }
+    },
+    "This is already the backup server." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это уже резервный сервер."
+          }
+        }
+      }
+    },
+    "The backup server is asked only when the first one can't be reached." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Резервный сервер используется, только когда основной недоступен."
+          }
+        }
+      }
+    },
+    "The backup server answered %lld lookups in the last 10 minutes, because the first server could not be reached." : {
+      "comment" : "The number counts DNS lookups.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The backup server answered %lld lookup in the last 10 minutes, because the first server could not be reached."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The backup server answered %lld lookups in the last 10 minutes, because the first server could not be reached."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запрос, потому что основной сервер был недоступен."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запроса, потому что основной сервер был недоступен."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запросов, потому что основной сервер был недоступен."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запроса, потому что основной сервер был недоступен."
                 }
               }
             }

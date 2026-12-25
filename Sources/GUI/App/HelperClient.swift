@@ -1387,6 +1387,12 @@ final class HelperClient: NSObject, ObservableObject {
         changeSetting(to: enabled, call: { $0.setRebindProtectionEnabled }, completion: completion)
     }
 
+    /// Sets the backup DNS over HTTPS server, or removes it with an empty URL
+    /// (#899).
+    func setDoHBackup(url: String, completion: @MainActor @escaping (Bool, String?) -> Void) {
+        changeSetting(to: url, call: { $0.setDoHBackup }, completion: completion)
+    }
+
     /// How often the blocklists are downloaded again (#869).
     func setBlocklistRefreshInterval(hours: Int, completion: @MainActor @escaping (Bool, String?) -> Void) {
         changeSetting(to: hours, call: { $0.setBlocklistRefreshInterval }, completion: completion)

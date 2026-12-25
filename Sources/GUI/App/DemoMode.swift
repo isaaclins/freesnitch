@@ -95,6 +95,18 @@ enum DemoMode {
         ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REBIND"] == "on"
     }
 
+    /// `FREESNITCH_DEMO_DOH_BACKUP=set`: a backup DNS over HTTPS server is set
+    /// (#899); `=answering` shows it after it answered lookups. Without it the
+    /// field is empty.
+    static var dohBackup: DoHBackupStatus {
+        let url = "https://dns.quad9.net/dns-query"
+        switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DOH_BACKUP"] {
+        case "set": return DoHBackupStatus(url: url)
+        case "answering": return DoHBackupStatus(url: url, answeredRecently: 23)
+        default: return DoHBackupStatus()
+        }
+    }
+
     /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
     /// arriving, for reviewing what Settings says when Tailscale should pass
     /// lookups on to FreeFirewall but doesn't (#437). Without it they arrive.

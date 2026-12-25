@@ -129,6 +129,11 @@ import Foundation
     /// have it; the status says whether one does (`rebindProtection`).
     @objc optional func setRebindProtectionEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
 
+    /// Sets the backup DNS over HTTPS server (#899); an empty URL removes it.
+    /// Optional because older helpers do not have it; the status says whether
+    /// one does, and which server is set (`HelperStatus.dohBackup`).
+    @objc optional func setDoHBackup(url: String, reply: @escaping (Bool, String?) -> Void)
+
     /// How often the domain lists and address feeds are downloaded again
     /// (#869), one of `BlocklistSchedule.choices`. Optional because older
     /// helpers do not have it; the status says whether one does
