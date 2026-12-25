@@ -63,6 +63,30 @@ public enum PFHostValidator {
         return nil
     }
 
+    /// The addresses a rule covers, read once so many rules can be compared:
+    /// an IP, a CIDR or an octet wildcard such as `10.1.*`, which the matcher
+    /// reads as a network.
+    public struct Network {
+        private let range: AddressRange
+
+        /// Nil when `raw` is none of those, such as a hostname.
+        public init?(_ raw: String) {
+            guard let range = addressRange(for: networkForOctetWildcard(raw) ?? raw) else { return nil }
+            self.range = range
+        }
+
+        public func overlaps(_ other: Network) -> Bool { rangesOverlap(range, other.range) }
+    }
+
+    /// `10.1.*` as `10.1.0.0/16`, or nil when it is not an octet wildcard.
+    private static func networkForOctetWildcard(_ raw: String) -> String? {
+        guard raw.hasSuffix(".*") else { return nil }
+        let octets = raw.dropLast(2).split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...3).contains(octets.count) else { return nil }
+        let padded = octets.map(String.init) + Array(repeating: "0", count: 4 - octets.count)
+        return padded.joined(separator: ".") + "/\(octets.count * 8)"
+    }
+
     private enum AddressFamily {
         case ipv4
         case ipv6

@@ -177,6 +177,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .clearBanner:
             // Nothing restarts with these rules while it is off.
             state?.clearFilterPersistenceFailure()
+            // Also at launch, when the filter was turned off while the app
+            // was not running (#181).
+            state?.setExtensionFiltering(false)
             // Turned off or removed in System Settings: nothing filters, so
             // stop saying the firewall is active (#361). Only a firewall shown
             // as on changes; approval or a turn-on in progress keep their state.
@@ -256,6 +259,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .present:
             break
         case .absent:
+            state?.setExtensionFiltering(false)
             status = .unsupported
             return
         case .unreadable(let error):
@@ -656,6 +660,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
                                                                      saveFailed: saveError != nil)
                         if completion == .stayedOff {
                             self.filterConfigurationActive = false
+                            self.state?.setExtensionFiltering(false)
                             self.status = .idle
                             self.state?.appendLog(level: "info",
                                                   message: String(localized: "The filter was turned off while it was being turned on; it stays off."))
@@ -903,7 +908,19 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         ipcUnavailableLogged = false
         abandonedTurnOnShown = false
         state?.extensionRulesLost()
+        state?.setExtensionFiltering(false)
         if status != .unsupported { status = .idle }
+    }
+
+    /// Tells the helper whether the extension is filtering, which decides
+    /// what pf leaves to it (#181). `answered`: the extension just answered
+    /// rules the app sent it. Until this app has seen the filter on it says
+    /// nothing; the places that find it off say so themselves.
+    private func reportFiltering(answered: Bool = false) {
+        guard filterConfigurationActive, let state, let filtering = ExtensionFilteringReport.decide(
+            holdsRules: state.extensionRules.holdsRules, answered: answered,
+            gaveUpReconnecting: ipcReconnect.hasGivenUp) else { return }
+        state.setExtensionFiltering(filtering)
     }
 
     private func recordFilterDiagnostic(state: String, detail: String) {
@@ -960,6 +977,7 @@ final class SystemExtensionManager: NSObject, ObservableObject {
         case .alreadyScheduled, .gaveUp:
             return
         case .exhausted:
+            reportFiltering()
             // Shown in the banner, whose Send Rules Again tries again; it
             // goes away once rules get through.
             state?.recordFilterRecovery(String(localized: "FreeFirewall lost its connection to the network extension. Send Rules Again, quit and reopen FreeFirewall, or turn the filter off and on to get rule changes and alerts back."))
@@ -1080,6 +1098,9 @@ final class SystemExtensionManager: NSObject, ObservableObject {
     /// `delivered` is true for the extension's answer to rules the app just
     /// sent, false for the status it reports when the app registers.
     private func recordSnapshotStatus(_ snapshotStatus: SharedRuleBridge.SnapshotStatus, delivered: Bool) {
+        // "Unavailable" is never the extension's answer to rules: the helper
+        // gave none, or the call failed.
+        defer { reportFiltering(answered: delivered && snapshotStatus.state != .unavailable) }
         self.snapshotStatus = snapshotStatus
         if snapshotStatus.isReady {
             // Only the answer to rules the app sent proves the live rules got
@@ -1254,6 +1275,7 @@ extension SystemExtensionManager {
             guard kind == .activation else {
                 if result == .completed {
                     self.filterConfigurationActive = false
+                    self.state?.setExtensionFiltering(false)
                     self.status = .idle
                     // A completed deactivation is the system's answer, but the
                     // record can still be present and only drop at reboot. Ask

@@ -143,6 +143,10 @@ final class AppState: ObservableObject {
     /// that can't be read doesn't change it: the extension keeps filtering
     /// with those rules (#863).
     @Published private(set) var extensionRules = ExtensionRulesHeld()
+    /// Whether the extension is filtering, as last told to the helper (#181).
+    /// Nil until known: a relaunched app must not take back what the app
+    /// before it said while the extension went on filtering.
+    private var extensionFiltering: Bool?
     @Published var authoritativeSnapshotGeneration: UInt64?
     /// The helper session the last authoritative snapshot came from. Shown
     /// beside the generation because only the pair explains an ordering
@@ -568,6 +572,10 @@ final class AppState: ObservableObject {
     /// time the app launches.
     func bootstrap() {
         helper.startMonitoring()
+        // Before enforcement is turned on below, so pf does not start out
+        // blocking what only the extension can tell apart (#181). A helper
+        // that restarted has forgotten it.
+        if let extensionFiltering { helper.setExtensionFiltering(extensionFiltering) }
         refreshRules()
         refreshContactClassifier()
         if contactRefreshTimer == nil {
@@ -746,6 +754,14 @@ final class AppState: ObservableObject {
     /// The link to the extension dropped, or its filter was stopped.
     func extensionRulesLost() {
         extensionRules.lost()
+    }
+
+    /// Passes a change on to the helper; `bootstrap` repeats it to a helper
+    /// that was not reachable or restarted.
+    func setExtensionFiltering(_ filtering: Bool) {
+        guard filtering != extensionFiltering else { return }
+        extensionFiltering = filtering
+        helper.setExtensionFiltering(filtering)
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {

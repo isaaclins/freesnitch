@@ -1525,6 +1525,18 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
+    /// pf records it even while enforcement is off, so turning it on later
+    /// renders the right denies (#181).
+    func setExtensionFiltering(_ filtering: Bool, reply: @escaping (Bool, String?) -> Void) {
+        do {
+            if try pf.setExtensionFiltering(filtering) { clearPFError() }
+            reply(true, nil)
+        } catch {
+            recordPFError(error)
+            reply(false, error.localizedDescription)
+        }
+    }
+
     func installPF(reply: @escaping (Bool, String?) -> Void) {
         PSLog.error(PSLog.helper, "AUDIT: pf install requested")
         let (ok, message) = enforcement.serialized { () -> (Bool, String?) in

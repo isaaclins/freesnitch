@@ -1433,6 +1433,12 @@ final class HelperClient: NSObject, ObservableObject {
         state?.enforcementChangeFailed(revertingTo: !enabled, message: message)
     }
 
+    /// Tells the helper whether the network extension is filtering (#181). A
+    /// pf failure shows in the helper's status, so the answer is not needed.
+    func setExtensionFiltering(_ filtering: Bool) {
+        remote?.setExtensionFiltering?(filtering) { _, _ in }
+    }
+
     func installPF() {
         remote?.installPF { _, _ in }
     }
