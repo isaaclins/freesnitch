@@ -948,6 +948,41 @@ final class DNSProxy: @unchecked Sendable {
         if down.insert(dohURL).inserted, isFirst { firstServerRetriedAt = nil }
     }
 
+    /// A lookup sent to the first server while it counts as down.
+    private final class FirstServerTry {
+        /// Answers from the backup that count only if this try fails.
+        var heldAnswers = 0
+    }
+    private var latestTry: FirstServerTry?
+
+    private func beginFirstServerTry() -> FirstServerTry {
+        answeredLock.lock(); defer { answeredLock.unlock() }
+        let attempt = FirstServerTry()
+        latestTry = attempt
+        return attempt
+    }
+
+    /// Runs after `askDoH` noted whether the server answered.
+    private func endFirstServerTry(_ attempt: FirstServerTry, first: String) {
+        answeredLock.lock()
+        if latestTry === attempt { latestTry = nil }
+        let count = down.contains(first) ? attempt.heldAnswers : 0
+        answeredLock.unlock()
+        for _ in 0..<count { backupAnswers.record() }
+    }
+
+    /// Counts a lookup the backup answered while the first server was down.
+    /// The reply to the app never waits for this. While a try of the first
+    /// server is still open, the count waits for it: if that server answers,
+    /// it is back, and the backup was only faster (#930).
+    private func countBackupAnswer(first: String) {
+        answeredLock.lock()
+        guard down.contains(first) else { answeredLock.unlock(); return }
+        if let latestTry { latestTry.heldAnswers += 1; answeredLock.unlock(); return }
+        answeredLock.unlock()
+        backupAnswers.record()
+    }
+
     private enum Route { case first, backup, both }
 
     /// Whom to ask while a backup is set. Both at once when neither answered
@@ -1006,7 +1041,7 @@ final class DNSProxy: @unchecked Sendable {
             askDoH(first, payload: payload, then: finish); return
         }
         let finishByBackup: (DoHOutcome) -> Void = { outcome in
-            if case .answered = outcome { self.backupAnswers.record() }
+            if case .answered = outcome { self.countBackupAnswer(first: first) }
             finish(outcome)
         }
         let askFirst = { (then: @escaping (DoHOutcome) -> Void) in
@@ -1020,7 +1055,11 @@ final class DNSProxy: @unchecked Sendable {
             askFirst { outcome in
                 guard case .unreachable(let reason) = outcome else { finish(outcome); return }
                 PSLog.error(PSLog.dns, "doh upstream failed, asking the backup server instead: \(reason)")
-                askBackup(finishByBackup)
+                askBackup { outcome in
+                    // The first server already failed this very lookup.
+                    if case .answered = outcome { self.backupAnswers.record() }
+                    finish(outcome)
+                }
             }
         case .backup:
             askBackup { outcome in
@@ -1045,7 +1084,11 @@ final class DNSProxy: @unchecked Sendable {
                 lock.unlock()
                 finish(result)
             }
-            askFirst { arrive($0, finish) }
+            let attempt = beginFirstServerTry()
+            askFirst { outcome in
+                self.endFirstServerTry(attempt, first: first)
+                arrive(outcome, finish)
+            }
             askBackup { arrive($0, finishByBackup) }
         }
     }
