@@ -234,6 +234,13 @@ func inParallel(_ work: [() -> Void]) {
     group.wait()
 }
 
+/// Whether a lookup for `name` gets to `server`.
+func reached(_ server: FakeDoH, _ name: String) -> Bool {
+    let by = Date().addingTimeInterval(10)
+    while server.asked(name) == 0, Date() < by { usleep(10_000) }
+    return server.asked(name) == 1
+}
+
 /// Whether the status gets to `n` lookups answered by the backup.
 func counted(_ s: Setup, _ n: Int) -> Bool {
     let by = Date().addingTimeInterval(10)
@@ -364,22 +371,33 @@ struct Verify {
             _ = s.ask("offline.example")
             s.first.become(.hang)
             s.backup.become(.answer)
-            checks.expect(s.ask("a.example") == viaBackup && s.first.asked("a.example") == 1,
+            checks.expect(s.ask("a.example") == viaBackup && reached(s.first, "a.example"),
                           "the backup's answer goes out while the first server still works on it")
-            checks.expect(s.proxy.backupAnswers.count() == 0, "and doesn't count yet")
-            s.first.release(as: firstIsBack ? .answer : .notDNS)
-            if firstIsBack {
-                // Once a lookup goes to the first server alone, its answer to the held one was handled.
-                let by = Date().addingTimeInterval(10)
-                var n = 0, alone = false
-                while !alone, Date() < by {
-                    n += 1
-                    alone = s.ask("next\(n).example") == viaFirst && s.backup.asked("next\(n).example") == 0
-                }
-                checks.expect(alone && s.proxy.backupAnswers.count() == 0, "the first server answers it too: never counted")
-            } else {
-                checks.expect(counted(s, 1), "the first server stays down: counted: \(s.proxy.backupAnswers.count())")
+            checks.expect(s.ask("b.example") == viaBackup && reached(s.first, "b.example"), "the next lookup goes to both as well")
+            checks.expect(s.ask("c.example") == viaBackup && s.first.asked("c.example") == 0, "the one after that to the backup alone")
+            checks.expect(s.proxy.backupAnswers.count() == 0, "none of them counts yet")
+            if !firstIsBack {
+                s.first.release(as: .notDNS)
+                checks.expect(counted(s, 3), "the first server stays down: all three count: \(s.proxy.backupAnswers.count())")
+                continue
             }
+            // One more is still on its way to the backup when the first server answers.
+            s.backup.become(.hang)
+            let late = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { _ = s.ask("late.example"); late.signal() }
+            checks.expect(reached(s.backup, "late.example"), "a fourth one is still at the backup")
+            s.backup.become(.answer)
+            s.first.release(as: .answer)
+            // Once a lookup goes to the first server alone, its answer was handled.
+            let by = Date().addingTimeInterval(10)
+            var n = 0, alone = false
+            while !alone, Date() < by {
+                n += 1
+                alone = s.ask("next\(n).example") == viaFirst && s.backup.asked("next\(n).example") == 0
+            }
+            s.backup.release(as: .answer)
+            late.wait()
+            checks.expect(alone && s.proxy.backupAnswers.count() == 0, "the first server answers: none of them counts")
         }
 
         print("10. the saved setting")
