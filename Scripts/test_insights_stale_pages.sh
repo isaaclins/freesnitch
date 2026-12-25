@@ -131,13 +131,13 @@ for pair in Apps:apps Destinations:destinations Unresolved:unresolved Findings:f
     fail "could not find load${name}(offset:) in InsightsView.swift"
     continue
   fi
-  if printf '%s\n' "$body" | grep -q "if offset == 0 .*${gate}\.restart()\|${gate}\.restart()"; then
+  if grep -q "if offset == 0 .*${gate}\.restart()\|${gate}\.restart()" <<<"$body"; then
     pass "load${name} starts a new list on its first page"
   else
     fail "load${name} does not restart ${gate} on its first page"
   fi
-  if printf '%s\n' "$body" | grep -q "let ticket = ${gate}\.ticket" \
-     && printf '%s\n' "$body" | grep -q "guard let self, self\.${gate}\.accepts(ticket) else { return }"; then
+  if grep -q "let ticket = ${gate}\.ticket" <<<"$body" \
+     && grep -q "guard let self, self\.${gate}\.accepts(ticket) else { return }" <<<"$body"; then
     pass "load${name} drops a reply for a list since reloaded"
   else
     fail "load${name} does not check its reply against ${gate}"
@@ -146,7 +146,7 @@ done
 
 # Reloading the Apps tab clears the destinations without asking for them yet;
 # their old pages must already be stale then.
-if awk '/case \.apps:/ {inside=1} inside {print} inside && /loadApps\(offset: 0\)/ {exit}' "$VIEW" | grep -q 'destinationsGate\.restart()'; then
+if grep -q 'destinationsGate\.restart()' <<<"$(awk '/case \.apps:/ {inside=1} inside {print} inside && /loadApps\(offset: 0\)/ {exit}' "$VIEW")"; then
   pass "reloading the Apps tab drops destination pages still on their way"
 else
   fail "reloading the Apps tab leaves old destination pages able to land"

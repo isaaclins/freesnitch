@@ -149,7 +149,7 @@ expect(mutated.generation == 2, "two mutations did not advance the generation to
 expect(mutated.epoch == PolicyEpoch.first, "a policy state does not carry its session epoch")
 
 // A helper restart: same database, new process.
-store = nil
+RuleStore.closeForTesting(&store)
 let restartedStore = try RuleStore(path: path)
 expect((try! restartedStore.policyState()).generation == 2,
        "the generation did not survive a helper restart")

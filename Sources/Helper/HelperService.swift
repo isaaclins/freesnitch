@@ -169,6 +169,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// reads the switch from included, name the repair (#266). Nil while the
     /// store is open.
     private let insightsOpenFailure: String?
+    /// The name lookups on their way into the Insights log (#888).
+    private let lookupLog: DNSLookupLog?
     private var insightsUnavailable: String { InsightsStore.unavailableMessage(insightsOpenFailure) }
     private let pf = PFManager()
     /// Every enforcement on or off, and every direct pf install or flush,
@@ -184,6 +186,10 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     private let systemDNS: SystemDNSSwitch
     private let systemDNSSettingKey = "system_dns"
     private var systemDNSWanted: Bool { store.getSetting(systemDNSSettingKey) == "on" }
+    /// DNS rebind protection (#852), off until the user turns it on.
+    private let rebindProtectionSettingKey = "dns_rebind_protection"
+    /// The backup DNS over HTTPS server (#899), empty or missing without one.
+    private let dohBackupSettingKey = "doh_backup_url"
     private let netmon = NetMonitor()
     private let recentNames = RecentHostNames()
     private let blocklists: BlocklistManager
@@ -262,6 +268,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         let openedInsights = InsightsStore.openForHelper()
         self.insights = openedInsights.store
         self.insightsOpenFailure = openedInsights.failure
+        self.lookupLog = openedInsights.store.map { [store] insights in
+            DNSLookupLog(listNames: { store.blocklistNames(carrying: $0) }, save: insights.recordLookups)
+        }
         if let failure = openedInsights.failure {
             PSLog.error(PSLog.helper, "Insights store failed to open: \(failure). Observation recording is unavailable.")
         }
@@ -316,6 +325,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
 
         dns.dohURL = Self.restoredDoHUpstream(from: store.getSetting("doh_url"))
+        dns.backupDoHURL = Self.restoredDoHBackup(from: store.getSetting(dohBackupSettingKey))
+        dns.rebindProtection = store.getSetting(rebindProtectionSettingKey) == "on"
 
         // One transition, so the DNS path can never observe the restored rules
         // paired with the default mode.
@@ -341,6 +352,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 c.notifyLog(level: "resolve", message: "\(domain) -> \(ips.joined(separator: ", "))")
             }
         }
+        dns.onLookup = { [weak self] in self?.lookupLog?.add($0) }
         dns.onAsk = { [weak self] domain, completion in
             guard let self else { completion(DNSAskCoordinator.defaultDecision); return }
             self.handleDNSAsk(domain: domain, completion: completion)
@@ -356,6 +368,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 client.notifyLog(level: "info", message: AppConstants.blocklistsDownloadedLogMessage)
             }
         }
+        // The same signal once the next download is scheduled makes the app
+        // read the status, which says when that is (#869).
+        blocklists.onScheduleChanged = blocklists.onDomainRefreshFinished
         // Address feeds are a different kind of list from the domain lists:
         // they are enforced where addresses are actually seen, in the pf
         // anchor, not in the DNS proxy. PFManager renders them behind the
@@ -491,24 +506,39 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// PFManager treats an empty list as "exempt nothing extra", and the
     /// loopback and DHCP passes are unconditional in either case.
     private func configuredResolverAddresses() -> [String] {
-        let upstream = dns.dohURL
-        guard let host = URL(string: upstream)?.host,
-              PFHostValidator.kind(for: host) != .hostname else { return [] }
-        return [host]
+        let policy = dns.policySnapshot()
+        return [policy.dohURL, policy.backupDoHURL].compactMap { upstream in
+            guard let upstream, let host = URL(string: upstream)?.host,
+                  PFHostValidator.kind(for: host) != .hostname else { return nil }
+            return host
+        }
     }
 
-    /// Downloads every enabled list and address feed now, then again once a
-    /// day while the helper runs (#491). The hourly tick only asks whether a
-    /// download is due, so a Mac that slept through the day catches up within
-    /// an hour of waking, and one that failed tries again an hour later.
+    /// Exempts the DNS servers in use from the address feeds. Call it after
+    /// every change to one of them (#902). The server is saved either way, so a
+    /// pf failure goes to the status, like one after a rule change.
+    private func publishResolverAddresses() {
+        do {
+            if try pf.setResolverAddresses(configuredResolverAddresses()) { clearPFError() }
+        } catch {
+            recordPFError(error)
+        }
+    }
+
+    /// Downloads every enabled list and address feed now, then again on the
+    /// interval the user chose, once a day by default (#491, #869). The tick
+    /// only compares two dates to ask whether a download is due, so a Mac that
+    /// slept through it catches up within two minutes of waking, and the time
+    /// the app shows for the next one is when it happens.
     private func startBlocklistSchedule() {
         guard blocklistScheduleTimer == nil else { return }
         Task { await blocklists.refreshIfDue() }
         let timer = DispatchSource.makeTimerSource(queue: blocklistScheduleQueue)
-        timer.schedule(deadline: .now() + 60 * 60, repeating: 60 * 60)
+        timer.schedule(deadline: .now() + BlocklistManager.tickInterval,
+                       repeating: BlocklistManager.tickInterval, leeway: .seconds(10))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            Task { await self.blocklists.refreshIfDue() }
+            Task { await self.blocklists.scheduledTick() }
         }
         blocklistScheduleTimer = timer
         timer.resume()
@@ -696,7 +726,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// (#549), names that target, since the name looked up is not the one
     /// any list or rule mentions.
     static func blockLogMessage(domain: String, reason: String?) -> String {
-        guard let reason, reason.hasPrefix("via ") else { return "blocked: \(domain)" }
+        guard let reason else { return "blocked: \(domain)" }
+        if reason.hasPrefix(DNSRebind.blockReason) {
+            return "blocked: \(domain) (DNS rebind protection: it points to \(reason.dropFirst(DNSRebind.blockReason.count)))"
+        }
+        guard reason.hasPrefix("via ") else { return "blocked: \(domain)" }
         return "blocked: \(domain) (\(reason))"
     }
 
@@ -710,6 +744,15 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             "Rejected stored DoH upstream `\(storedValue)`: \(public: reason). Falling back to `\(public: AppConstants.defaultDoHUpstream)`."
         )
         return AppConstants.defaultDoHUpstream
+    }
+
+    /// A stored backup that would be refused today is left out, never
+    /// replaced by a server the user did not choose.
+    static func restoredDoHBackup(from storedValue: String?) -> String? {
+        guard let storedValue, !storedValue.isEmpty else { return nil }
+        guard let reason = DoHUpstreamValidator.rejectionReason(for: storedValue) else { return storedValue }
+        PSLog.error(PSLog.helper, "Rejected stored DoH backup `\(storedValue)`: \(public: reason). Running without a backup.")
+        return nil
     }
 
     // MARK: - HelperProtocol
@@ -910,7 +953,11 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             answersRefreshOutcome: true,
             dnsQueries: dnsStats.queries,
             systemDNS: systemDNSStatus,
-            answersRememberRule: true
+            answersRememberRule: true,
+            rebindProtection: dns.rebindProtection,
+            blocklistSchedule: blocklists.schedule,
+            dohBackup: DoHBackupStatus(url: dns.backupDoHURL,
+                                       answeredRecently: dns.backupAnswers.count())
         )
         reply((try? FreeSnitchWireCodec.encode(s)) ?? Data())
     }
@@ -1303,6 +1350,23 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         }
     }
 
+    func setBlocklistRefreshInterval(hours: Int, reply: @escaping (Bool, String?) -> Void) {
+        guard BlocklistSchedule.choices.contains(hours) else {
+            reply(false, "Blocklists can't be updated every \(hours) hours. Choose one of: \(BlocklistSchedule.choices.map(String.init).joined(separator: ", ")).")
+            return
+        }
+        PSLog.error(PSLog.helper, "AUDIT: blocklist updates every \(public: hours) hours requested")
+        do {
+            try blocklists.setRefreshInterval(hours: hours)
+        } catch {
+            PSLog.error(PSLog.helper, "the blocklist update interval could not be saved: \(error: error)")
+            reply(false, "The setting could not be saved: \(error.localizedDescription)")
+            return
+        }
+        reply(true, nil)
+        Task { await blocklists.refreshIfDue() }
+    }
+
     /// The address feeds as the user should see them. Whether they block
     /// anything depends on the pf anchor actually being loaded, so that is what
     /// the report is told, not the preference (#22, #209).
@@ -1394,6 +1458,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         reply(true, nil)
     }
 
+    func setRebindProtectionEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void) {
+        PSLog.error(PSLog.helper, "AUDIT: dns rebind protection \(public: enabled ? "on" : "off") requested")
+        do {
+            try store.setSetting(rebindProtectionSettingKey, enabled ? "on" : "off")
+            dns.rebindProtection = enabled
+            reply(true, nil)
+        } catch {
+            reply(false, "The setting could not be saved: \(error.localizedDescription)")
+        }
+    }
+
     /// Puts the Mac's own DNS settings back. The helper calls it when launchd
     /// stops it (#160).
     func restoreSystemDNSBeforeExit() {
@@ -1417,12 +1492,58 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             reply(false, "Invalid DoH upstream “\(url)”: \(reason). \(DoHUpstreamValidator.remediation)")
             return
         }
+        guard url != dns.backupDoHURL else {
+            reply(false, "“\(url)” is already the backup DoH server. Remove the backup first, or choose a different server.")
+            return
+        }
         do {
             try store.setSetting("doh_url", url)
             dns.dohURL = url
+            publishResolverAddresses()
             reply(true, nil)
         } catch {
             reply(false, "Could not save DoH upstream “\(url)”: \(error.localizedDescription)")
+        }
+    }
+
+    func setDoHBackup(url: String, reply: @escaping (Bool, String?) -> Void) {
+        if !url.isEmpty, let reason = DoHUpstreamValidator.rejectionReason(for: url) {
+            reply(false, "Invalid DoH backup “\(url)”: \(reason). \(DoHUpstreamValidator.remediation)")
+            return
+        }
+        guard url != dns.dohURL else {
+            reply(false, "“\(url)” is already the first DoH server. Choose a different one as the backup.")
+            return
+        }
+        do {
+            try store.setSetting(dohBackupSettingKey, url)
+            dns.backupDoHURL = url.isEmpty ? nil : url
+            publishResolverAddresses()
+            reply(true, nil)
+        } catch {
+            reply(false, "Could not save DoH backup “\(url)”: \(error.localizedDescription)")
+        }
+    }
+
+    /// pf records it even while enforcement is off, so turning it on later
+    /// renders the right denies (#181).
+    func setExtensionRules(_ rulesJSON: Data, reply: @escaping (Bool, String?) -> Void) {
+        let rules: [Rule]
+        do {
+            try RuleTransportBoundary.validateRuleBatchBytes(rulesJSON)
+            rules = try FreeSnitchWireCodec.decode([Rule].self, from: rulesJSON)
+            try RuleTransportBoundary.validateBounds(rules: rules)
+        } catch {
+            PSLog.error(PSLog.helper, "the rules the network extension holds could not be read: \(error: error)")
+            reply(false, error.localizedDescription)
+            return
+        }
+        do {
+            if try pf.setExtensionRules(rules) { clearPFError() }
+            reply(true, nil)
+        } catch {
+            recordPFError(error)
+            reply(false, error.localizedDescription)
         }
     }
 
@@ -1758,6 +1879,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                                     answer: answer,
                                                     profile: try store.readActiveProfileName(),
                                                     suffixes: PublicSuffixList.bundled,
+                                                    stored: try store.activeLayeredRules(),
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,

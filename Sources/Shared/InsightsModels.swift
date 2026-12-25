@@ -70,6 +70,13 @@ public enum InsightsLimits {
     public static let maxContactCount = 10_000
     public static let maxContactSnapshotAge: TimeInterval = 5 * 60
     public static let maxVersionLength = 256
+    /// The most name lookups the log keeps (#888). They are not part of any
+    /// rollup, so the oldest simply go; 200,000 took about 18 MB when measured,
+    /// a small part of the budget above, however busy the Mac's DNS is.
+    public static let maxDNSLookupRows = 200_000
+    /// The most blocklists one lookup names, and the longest search text.
+    public static let maxLookupLists = 16
+    public static let maxLogSearchLength = 128
     /// How many distinct process names an unresolved-IP row may name inline.
     public static let maxUnresolvedAppNames = 5
 }
@@ -781,6 +788,9 @@ public enum InsightsQueryKind: String, Codable, Sendable {
     case findings
     /// Store-wide counters used to describe the quality of the picture.
     case overview
+    /// Single connections and name lookups, newest first, or grouped by
+    /// name with the most blocked first (#888).
+    case log
 }
 
 /// Which storage answered a query. Raw events keep byte counts, ports and
@@ -832,6 +842,9 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
     /// The same line for the DNS answers, which decide what No Name hides
     /// (#576).
     public let namesRecordedThrough: Int64?
+    /// What the log shows. Only for `.log`; nil shows everything. Optional so
+    /// a query without it still decodes.
+    public let log: InsightsLogFilter?
 
     public init(kind: InsightsQueryKind,
                 appIdentity: String? = nil,
@@ -842,7 +855,9 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
                 limit: Int = 50,
                 offset: Int = 0,
                 recordedThrough: Int64? = nil,
-                namesRecordedThrough: Int64? = nil) {
+                namesRecordedThrough: Int64? = nil,
+                log: InsightsLogFilter? = nil) {
+        self.log = log
         self.schemaVersion = InsightsLimits.schemaVersion
         self.kind = kind
         self.appIdentity = appIdentity
@@ -897,11 +912,140 @@ public struct InsightsQuery: Codable, Sendable, Hashable {
                 throw InsightsValidationError.invalidField("destinationKey")
             }
         }
+        if let log {
+            guard kind == .log, (log.search?.utf8.count ?? 0) <= InsightsLimits.maxLogSearchLength * 4,
+                  (log.blocklist?.utf8.count ?? 0) <= InsightsLimits.maxPathLength else {
+                throw InsightsValidationError.invalidField("log")
+            }
+        }
         if kind == .destinations {
             guard let appIdentity, !appIdentity.isEmpty else {
                 throw InsightsValidationError.invalidField("appIdentity")
             }
         }
+    }
+}
+
+/// Which part of the log to show (#888).
+public struct InsightsLogFilter: Codable, Sendable, Hashable {
+    /// Matched anywhere in the name, the address or the app's name.
+    public var search: String?
+    /// The search also means Apple's shared web process, which carries
+    /// Safari's traffic but not its name. Only the app knows how that process
+    /// is called on screen, so it says so.
+    public var searchFindsWebContent = false
+    public var decision: FlowDecision?
+    /// Only what this blocklist blocked, by its name.
+    public var blocklist: String?
+    /// One row per name instead of one per request, most blocked first.
+    public var groupedByName: Bool
+
+    public init(search: String? = nil, decision: FlowDecision? = nil, blocklist: String? = nil,
+                groupedByName: Bool = false) {
+        self.search = search
+        self.decision = decision
+        self.blocklist = blocklist
+        self.groupedByName = groupedByName
+    }
+}
+
+/// What decided a name lookup (#888). A lookup nothing decided, because no
+/// rule or list covers it, has none.
+public enum DNSLookupCause: String, Codable, Hashable, Sendable {
+    /// A blocklist has the name. `detail` is the matching entry.
+    case blocklist
+    /// A rule, allow or deny. `detail` is the host it names, if any.
+    case rule
+    /// No rule covers it and the mode is Silent Deny.
+    case mode
+    /// The user answered Deny on an alert.
+    case alert
+    /// DNS rebind protection. `detail` is the private address.
+    case privateAddress
+    /// Allowed, but the DNS server gave no usable answer.
+    case unanswered
+}
+
+/// One settled name lookup on its way into the log (#888).
+public struct DNSLookup: Hashable, Sendable {
+    public let observedAt: Date
+    public let domain: String
+    public let blocked: Bool
+    public let cause: DNSLookupCause?
+    public let detail: String?
+    /// The name the answer led to, when that one was refused.
+    public let target: String?
+    /// The blocklists that have the name; filled in off the DNS path.
+    public var blocklists: [String] = []
+
+    public init(observedAt: Date = Date(), domain: String, blocked: Bool, cause: DNSLookupCause? = nil,
+                detail: String? = nil, target: String? = nil, blocklists: [String] = []) {
+        self.observedAt = observedAt
+        self.domain = domain
+        self.blocked = blocked
+        self.cause = cause
+        self.detail = detail
+        self.target = target
+        self.blocklists = blocklists
+    }
+}
+
+/// One line of the log: a connection, a name lookup, or, grouped by name,
+/// every request for one name (#888).
+public struct InsightsLogEntry: Codable, Sendable, Hashable, Identifiable {
+    public enum Kind: String, Codable, Sendable { case connection, lookup, group }
+
+    public let id: String
+    public let kind: Kind
+    /// When it happened; for a group, the latest time.
+    public let time: Date
+    /// The name when one is known, otherwise the address.
+    public let destination: String
+    public let remoteIP: String?
+    /// The app behind a connection. A lookup reaches the DNS proxy without one.
+    public let appName: String?
+    public let processBundleId: String?
+    public let processPath: String?
+    public let count: Int
+    public let decisions: InsightsDecisionCounts
+    /// Why a lookup was answered the way it was; for a group, why its latest
+    /// blocked lookup was blocked.
+    public let cause: DNSLookupCause?
+    public let detail: String?
+    /// The name the answer led to, when that name and not the one looked up
+    /// is what got the lookup blocked.
+    public let target: String?
+    /// Every enabled blocklist that had the name when it was blocked.
+    public let blocklists: [String]
+
+    public init(id: String, kind: Kind, time: Date, destination: String, remoteIP: String? = nil,
+                appName: String? = nil, processBundleId: String? = nil, processPath: String? = nil,
+                count: Int = 1, decisions: InsightsDecisionCounts, cause: DNSLookupCause? = nil,
+                detail: String? = nil, target: String? = nil, blocklists: [String] = []) {
+        self.id = id
+        self.kind = kind
+        self.time = time
+        self.destination = destination
+        self.remoteIP = remoteIP
+        self.appName = appName
+        self.processBundleId = processBundleId
+        self.processPath = processPath
+        self.count = count
+        self.decisions = decisions
+        self.cause = cause
+        self.detail = detail
+        self.target = target
+        self.blocklists = blocklists
+    }
+
+    public var status: InsightsDecisionCounts.Status { decisions.status(total: count) }
+    /// The name a rule has to allow to let this through: the one the answer
+    /// led to when that is what was blocked.
+    public var blockedName: String { target ?? destination }
+    /// Blocked by a list or by rebind protection, which an allow rule for the
+    /// exact name overrides.
+    public var canAllowAnyway: Bool {
+        decisions.blocked > 0 && (cause == .blocklist || cause == .privateAddress)
     }
 }
 
@@ -1217,6 +1361,8 @@ public struct InsightsReport: Codable, Sendable {
     public let proposals: [InsightsProposedRule]
     public let findings: [InsightsBehaviourFinding]
     public let overview: InsightsOverview?
+    /// Log lines (#888). A helper from before the log never sends them.
+    public let log: [InsightsLogEntry]
     /// The destination the apps were narrowed to, echoed from the query. A
     /// helper from before that filter never sets it, which is how the app
     /// tells an unfiltered list from a narrowed one (#435).
@@ -1241,7 +1387,7 @@ public struct InsightsReport: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, generatedAt, rangeStart, rangeEnd, source, recordingEnabled,
-             limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview,
+             limit, offset, hasMore, apps, destinations, unresolved, proposals, findings, overview, log,
              destinationKey, incomplete, recordedThrough, namesRecordedThrough, rowsRead
     }
 
@@ -1263,6 +1409,7 @@ public struct InsightsReport: Codable, Sendable {
         proposals = try c.decode([InsightsProposedRule].self, forKey: .proposals)
         findings = try c.decodeIfPresent([InsightsBehaviourFinding].self, forKey: .findings) ?? []
         overview = try c.decodeIfPresent(InsightsOverview.self, forKey: .overview)
+        log = try c.decodeIfPresent([InsightsLogEntry].self, forKey: .log) ?? []
         destinationKey = try c.decodeIfPresent(String.self, forKey: .destinationKey)
         incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
         recordedThrough = try c.decodeIfPresent(Int64.self, forKey: .recordedThrough)
@@ -1288,6 +1435,7 @@ public struct InsightsReport: Codable, Sendable {
         try c.encode(proposals, forKey: .proposals)
         try c.encode(findings, forKey: .findings)
         try c.encodeIfPresent(overview, forKey: .overview)
+        try c.encode(log, forKey: .log)
         try c.encodeIfPresent(destinationKey, forKey: .destinationKey)
         try c.encode(incomplete, forKey: .incomplete)
         try c.encodeIfPresent(recordedThrough, forKey: .recordedThrough)
@@ -1310,6 +1458,7 @@ public struct InsightsReport: Codable, Sendable {
                 proposals: [InsightsProposedRule] = [],
                 findings: [InsightsBehaviourFinding] = [],
                 overview: InsightsOverview? = nil,
+                log: [InsightsLogEntry] = [],
                 destinationKey: String? = nil,
                 incomplete: Bool = false,
                 recordedThrough: Int64? = nil,
@@ -1336,13 +1485,14 @@ public struct InsightsReport: Codable, Sendable {
         self.proposals = proposals
         self.findings = findings
         self.overview = overview
+        self.log = log
     }
 
     /// How far the next page of this list starts past this one's offset:
     /// the history rows the helper read when it says (#777), else the rows
     /// it sent. Never fewer than the rows sent, never more than a page.
     public var pageAdvance: Int {
-        let sent = apps.count + destinations.count + unresolved.count + proposals.count + findings.count
+        let sent = apps.count + destinations.count + unresolved.count + proposals.count + findings.count + log.count
         guard let rowsRead else { return sent }
         return max(sent, min(rowsRead, limit))
     }
@@ -1357,7 +1507,7 @@ public struct InsightsReport: Codable, Sendable {
         guard schemaVersion == InsightsLimits.schemaVersion else {
             throw InsightsValidationError.unsupportedVersion(schemaVersion)
         }
-        let rows = apps.count + destinations.count + unresolved.count + proposals.count + findings.count
+        let rows = apps.count + destinations.count + unresolved.count + proposals.count + findings.count + log.count
         guard rows <= InsightsLimits.maxReportRowCount else {
             throw InsightsValidationError.tooManyRows(rows)
         }

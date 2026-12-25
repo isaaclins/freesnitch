@@ -200,6 +200,65 @@ check(remembered(noApp, .anywhere).map { $0.remoteIP == "203.0.113.10" } == true
 check(remembered(flow(ip: "0.0.0.0", port: 443), .thisHost) == nil && remembered(flow(ip: "::", port: 443), .thisHost) == nil,
       "an unspecified destination remembers nothing")
 
+// #880: allowing an app everywhere is Silent Allow for that app. It stops the
+// questions and leaves every deny and ask rule the user made in force.
+let browser = Connection(pid: 501, processName: "Demo",
+                         processPath: "/Applications/Demo.app/Contents/MacOS/Demo",
+                         processBundleId: "com.example.demo",
+                         remoteHost: "new.example.com", remoteIP: "203.0.113.20", remotePort: 443, direction: .outgoing)
+var tracker = browser
+tracker.remoteHost = "ads.example.net"
+let deniedBefore = remembered(tracker, .thisHost)!
+let everywhere = browser.placingBelowOtherRules(remembered(browser, .anywhere, allow: true)!, stored: [deniedBefore])
+// The store hands over the newest rule first at equal priority.
+check(matcher.decision(for: browser, rules: [everywhere, deniedBefore], defaultMode: .alert) == .allow,
+      "an app allowed everywhere is not asked about a new destination")
+check(matcher.decision(for: tracker, rules: [everywhere, deniedBefore], defaultMode: .alert) == .deny,
+      "a destination denied before stays denied when the app is allowed everywhere")
+let askAlways = Rule(processBundleId: browser.processBundleId, processPath: browser.processPath,
+                     processName: "Demo", direction: .outgoing, action: .ask, scope: .process, priority: 100)
+let overAsk = browser.placingBelowOtherRules(remembered(browser, .anywhere, allow: true)!, stored: [askAlways])
+check(matcher.decision(for: browser, rules: [overAsk, askAlways], defaultMode: .alert) == .allow,
+      "an answer to an ask rule's own question still stops that question")
+// A rule for the same destination stored while the question waited is not an ask.
+for action in [true, false] {
+    let meanwhile = remembered(browser, .thisHost, allow: action)!
+    let after = browser.placingBelowOtherRules(remembered(browser, .anywhere, allow: true)!, stored: [meanwhile, deniedBefore])
+    check(matcher.decision(for: tracker, rules: [after, meanwhile, deniedBefore], defaultMode: .alert) == .deny,
+          "a stored \(action ? "allow" : "deny") for the same host does not make the new rule lift other denies")
+}
+// An ask rule that names only the bundle id the app claims raises a lower allow
+// to a question, although the allow is the rule that matched (#351).
+var claiming = browser
+claiming.processBundleId = nil
+claiming.claimedBundleId = "com.example.demo"
+let askClaimed = Rule(processBundleId: "com.example.demo", processPath: nil, processName: "Demo",
+                      direction: .outgoing, action: .ask, scope: .process, priority: 100)
+check(matcher.decision(for: claiming, rules: [askClaimed], defaultMode: .silentAllow) == .ask,
+      "the ask rule for the claimed bundle id asks")
+let overClaimed = claiming.placingBelowOtherRules(remembered(claiming, .anywhere, allow: true)!, stored: [askClaimed])
+check(matcher.decision(for: claiming, rules: [overClaimed, askClaimed], defaultMode: .alert) == .allow,
+      "an answer stops the questions of an ask rule for a claimed bundle id")
+let denyEverywhere = remembered(browser, .anywhere)!
+check(browser.placingBelowOtherRules(denyEverywhere, stored: []).priority == denyEverywhere.priority
+        && browser.placingBelowOtherRules(deniedBefore, stored: []).priority == deniedBefore.priority,
+      "denies and narrower answers keep their priority")
+let answeredInTerminal = try PendingAlertRuleFactory.rule(
+    for: PendingAlertDescriptor(id: UUID(), connection: browser, expiresAt: Date().addingTimeInterval(60)),
+    answer: PendingAlertAnswer(allow: true, scope: .process, remember: .forever),
+    profile: Profile.alwaysName, stored: [deniedBefore])!
+check(matcher.decision(for: browser, rules: [answeredInTerminal, deniedBefore], defaultMode: .alert) == .allow
+        && matcher.decision(for: tracker, rules: [answeredInTerminal, deniedBefore], defaultMode: .alert) == .deny,
+      "the same answer from the command line stops the questions and keeps the deny")
+let claimedInTerminal = try PendingAlertRuleFactory.rule(
+    for: PendingAlertDescriptor(id: UUID(), connection: claiming, expiresAt: Date().addingTimeInterval(60)),
+    answer: PendingAlertAnswer(allow: true, scope: .process, remember: .forever),
+    profile: Profile.alwaysName, stored: [askClaimed])!
+check(matcher.decision(for: claiming, rules: [claimedInTerminal, askClaimed], defaultMode: .alert) == .allow,
+      "the command line answer stops an ask rule for a claimed bundle id too")
+check(source.contains("alert.connection.placingBelowOtherRules(remembered, stored: rules)"),
+      "AppState stores the rule at that priority")
+
 // The GUI is wired to it: AppState stores what rememberedRule returns and the
 // dialog offers only availableRememberScopes, plus the host's domain levels
 // when the bundled suffix list could be read.

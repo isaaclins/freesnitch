@@ -86,6 +86,24 @@ final class AppState: ObservableObject {
     @Published var systemDNSChangePending = false
     /// Why the last flip did not take.
     @Published var systemDNSFailure: String?
+    /// DNS rebind protection as the helper reports it (#852). Nil while no
+    /// helper that has the switch is connected.
+    @Published var rebindProtection: Bool?
+    @Published var rebindProtectionChangePending = false
+    @Published var rebindProtectionFailure: String?
+    /// The backup DNS over HTTPS server (#899). Nil until a helper that has
+    /// it says so.
+    @Published var dohBackup: DoHBackupStatus?
+    @Published var dohBackupChangePending = false
+    @Published var dohBackupFailure: String?
+    /// How often the helper updates the blocklists, as it reports it (#869).
+    /// Nil until a helper that has the choice has answered. It stays from the
+    /// last answer when the helper goes away, so views also check
+    /// `helperConnected`.
+    @Published var blocklistSchedule: BlocklistSchedule?
+    @Published var blocklistScheduleChangePending = false
+    /// Why the last change of the interval did not take.
+    @Published var blocklistScheduleFailure: String?
     /// When lookups last reached the DNS proxy, from the helper's count (#437).
     @Published private(set) var dnsLookupArrivals = DNSLookupArrivals()
     /// The port the helper says the proxy is on, rather than the port the GUI
@@ -121,6 +139,17 @@ final class AppState: ObservableObject {
     @Published var filterSnapshotStatus = SharedRuleBridge.SnapshotStatus.unavailable(
         String(localized: "Network extension IPC is not connected.")
     )
+    /// What the network extension last said about the rules it holds. A helper
+    /// that can't be read doesn't change it: the extension keeps filtering
+    /// with those rules (#863).
+    @Published private(set) var extensionRules = ExtensionRulesHeld()
+    /// The last rules the extension accepted from this app, nil before it
+    /// accepted any since it was last found not filtering (#181).
+    private var acceptedRules: [Rule]?
+    /// The rules the extension enforces, as last told to the helper. Nil
+    /// until known: a relaunched app must not take back what the app before
+    /// it said while the extension went on filtering.
+    private var extensionPolicy: [Rule]?
     @Published var authoritativeSnapshotGeneration: UInt64?
     /// The helper session the last authoritative snapshot came from. Shown
     /// beside the generation because only the pair explains an ordering
@@ -253,11 +282,18 @@ final class AppState: ObservableObject {
         helperUpdateRestartRunning = true
     }
 
+    /// The extension filters with the rules it has while the helper did not
+    /// return the current ones (#863).
+    func showDemoSlowHelper() {
+        extensionRules.answered(SharedRuleBridge.SnapshotStatus(state: .ready))
+        filterSnapshotStatus = .unavailable(HelperClient.snapshotTimeoutMessage)
+    }
+
     /// pf holds the rules but the DNS proxy lost a 127.0.0.1 listener, so
     /// enforcement stays on while lookups are only partly filtered (#500).
     /// The switch keeps showing on: pf is loaded and the listener that
     /// survived still answers, and the user never turned it off. Settings and
-    /// the Rules sidebar say so and how to restart the proxy. Cleared by the
+    /// the switch on Profiles say so and how to restart the proxy. Cleared by the
     /// next status once pf is unloaded or the proxy runs again.
     @Published var dnsProxyLostListeners: [DNSListenerFailure] = []
 
@@ -272,8 +308,8 @@ final class AppState: ObservableObject {
 
     /// Demo only: shows enforcement as on without asking a helper and
     /// without saving the preference, so a demo run leaves nothing behind.
-    func showDemoEnforcement() {
-        enforcementToggle.showDemo()
+    func showDemoEnforcement(on: Bool = true) {
+        enforcementToggle.showDemo(on: on)
         applyEnforcementToggle()
     }
 
@@ -298,6 +334,69 @@ final class AppState: ObservableObject {
                 self.systemDNS = current
             } else {
                 self.systemDNSFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
+    /// Sets the backup DNS over HTTPS server, or removes it with an empty URL
+    /// (#899). A demo never reaches a helper.
+    func setDoHBackup(_ url: String) {
+        guard var current = dohBackup, !dohBackupChangePending else { return }
+        dohBackupFailure = nil
+        current.url = url.isEmpty ? nil : url
+        if DemoMode.isOn { dohBackup = current; return }
+        dohBackupChangePending = true
+        helper.setDoHBackup(url: url) { [weak self] ok, message in
+            guard let self else { return }
+            self.dohBackupChangePending = false
+            if ok {
+                self.dohBackup = current
+            } else {
+                self.dohBackupFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
+    /// Flips DNS rebind protection (#852). The switch shows the new value only
+    /// once the helper agreed. A demo never reaches a helper.
+    func setRebindProtection(_ enabled: Bool) {
+        guard rebindProtection != nil, !rebindProtectionChangePending else { return }
+        rebindProtectionFailure = nil
+        if DemoMode.isOn { rebindProtection = enabled; return }
+        rebindProtectionChangePending = true
+        helper.setRebindProtectionEnabled(enabled) { [weak self] ok, message in
+            guard let self else { return }
+            self.rebindProtectionChangePending = false
+            if ok {
+                self.rebindProtection = enabled
+            } else {
+                self.rebindProtectionFailure = message ?? String(localized: "The helper refused the change.")
+            }
+            self.helper.refreshStatus()
+        }
+    }
+
+    /// Changes how often the blocklists are updated (#869). The picker shows
+    /// the new value only once the helper saved it.
+    func setBlocklistInterval(hours: Int) {
+        guard var current = blocklistSchedule, current.everyHours != hours, !blocklistScheduleChangePending else { return }
+        blocklistScheduleFailure = nil
+        if DemoMode.isOn {
+            blocklistSchedule = BlocklistSchedule(everyHours: hours, next: Date().addingTimeInterval(Double(hours) * 3600))
+            return
+        }
+        blocklistScheduleChangePending = true
+        helper.setBlocklistRefreshInterval(hours: hours) { [weak self] ok, message in
+            guard let self else { return }
+            self.blocklistScheduleChangePending = false
+            if ok {
+                // When the next one is due comes with the status below.
+                current.everyHours = hours
+                self.blocklistSchedule = current
+            } else {
+                self.blocklistScheduleFailure = message ?? String(localized: "The helper refused the change.")
             }
             self.helper.refreshStatus()
         }
@@ -337,6 +436,11 @@ final class AppState: ObservableObject {
         dnsProxyEnabled = status.dnsProxyActive
         dnsProxyPort = status.dnsProxyPort
         if !systemDNSChangePending, status.systemDNS != systemDNS { systemDNS = status.systemDNS }
+        if !rebindProtectionChangePending, status.rebindProtection != rebindProtection { rebindProtection = status.rebindProtection }
+        if !dohBackupChangePending, status.dohBackup != dohBackup { dohBackup = status.dohBackup }
+        if !blocklistScheduleChangePending, status.blocklistSchedule != blocklistSchedule {
+            blocklistSchedule = status.blocklistSchedule
+        }
         var arrivals = dnsLookupArrivals
         arrivals.record(count: status.dnsProxyActive ? status.dnsQueries : nil, at: Date())
         if arrivals != dnsLookupArrivals { dnsLookupArrivals = arrivals }
@@ -383,6 +487,8 @@ final class AppState: ObservableObject {
         let bytesIn: Int64
         let bytesOut: Int64
         let icon: NSImage?
+        /// The Network Monitor's row this app stands for in the menu bar panel.
+        let monitorRow: MenubarActivityPicks.MonitorRow?
         var total: Int64 { bytesIn + bytesOut }
     }
 
@@ -469,6 +575,10 @@ final class AppState: ObservableObject {
     /// time the app launches.
     func bootstrap() {
         helper.startMonitoring()
+        // Before enforcement is turned on below, so pf does not start out
+        // blocking what only the extension can tell apart (#181). A helper
+        // that restarted has forgotten it.
+        if let extensionPolicy { helper.setExtensionRules(extensionPolicy) }
         refreshRules()
         refreshContactClassifier()
         if contactRefreshTimer == nil {
@@ -601,7 +711,12 @@ final class AppState: ObservableObject {
             }
             IPCConnection.shared.sendSnapshot(data) { [weak self] status in
                 Task { @MainActor in
-                    guard let self, request == self.snapshotRequestSequence else { return }
+                    guard let self else { return }
+                    // Also when a newer request is running: the extension has
+                    // these rules whatever becomes of that one.
+                    self.extensionRules.answered(status)
+                    if status.isReady { self.acceptedRules = ExtensionHeldRules.accepted(snapshot.rules) }
+                    guard request == self.snapshotRequestSequence else { return }
                     self.publishFilterSnapshotStatus(status)
                 }
             }
@@ -631,6 +746,30 @@ final class AppState: ObservableObject {
     func adoptDemoRulesInEveryProfile(_ every: [Rule]) {
         everyProfileReads.finishRead(everyProfileReads.beginRead(), with: every)
         rulesInEveryProfile = everyProfileReads.rules
+    }
+
+    /// The extension's answer when the app connects to it. It can hold rules
+    /// from its last start before the helper has answered anything.
+    func extensionRegistered(_ status: SharedRuleBridge.SnapshotStatus) {
+        extensionRules.answered(status)
+        filterSnapshotStatus = status
+    }
+
+    /// The link to the extension dropped, or its filter was stopped.
+    func extensionRulesLost() {
+        extensionRules.lost()
+    }
+
+    /// The extension filters with the rules it last accepted, or not at all.
+    /// Passes a change on to the helper; `bootstrap` repeats it to a helper
+    /// that was not reachable or restarted. An extension that has only
+    /// answered from its saved rules is not reported: which ones it holds is
+    /// known once it accepts the current ones, which are sent right after.
+    func setExtensionFiltering(_ filtering: Bool) {
+        if !filtering { acceptedRules = nil }
+        guard let policy = filtering ? acceptedRules : [], policy != extensionPolicy else { return }
+        extensionPolicy = policy
+        helper.setExtensionRules(policy)
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {
@@ -702,11 +841,14 @@ final class AppState: ObservableObject {
     /// enforced (#452). The snapshot is fetched again on every ping until the
     /// app holds the one for the status's generation, because that snapshot is
     /// what the extension enforces.
+    /// After a failed fetch it is also fetched again for a generation the app
+    /// already has, or the app would keep saying the rules are not applied
+    /// after the helper is back (#863).
     func adoptHelperStatus(mode statusMode: AppMode, generation: UInt64?) {
         let sync = EnforcedModeSync.decide(statusMode: statusMode,
                                            statusGeneration: generation,
                                            shownMode: mode,
-                                           snapshotGeneration: authoritativeSnapshotGeneration,
+                                           snapshotGeneration: lastSnapshotFailure == nil ? authoritativeSnapshotGeneration : nil,
                                            fetchInFlight: snapshotFetchInFlight)
         if let shown = sync.showMode {
             mode = shown
@@ -716,7 +858,7 @@ final class AppState: ObservableObject {
     }
 
     func updateConnections(_ conns: [Connection]) {
-        let enriched = conns.map { connection -> Connection in
+        let enriched = WebContentOwner.attribute(conns).map { connection -> Connection in
             var connection = connection
             if let geo = IPGeoCache.shared.lookup(connection.remoteIP) {
                 connection.country = geo.country
@@ -785,7 +927,9 @@ final class AppState: ObservableObject {
         return encoded
     }
 
-    func presentAlert(for c: Connection, reply: @escaping (Bool, Bool) -> Void) {
+    func presentAlert(for connection: Connection, reply: @escaping (Bool, Bool) -> Void) {
+        // Now, while the process waits for the answer and is sure to run.
+        let c = WebContentOwner.attribute([connection])[0]
         rollCountersIfDayChanged()
         // Alert mode's known-contact verdict is the settled #26 behavior:
         // allow silently, like the existing Silent Allow fallback, because a
@@ -943,7 +1087,22 @@ final class AppState: ObservableObject {
     func firstContactContext(for connection: Connection) -> String? {
         guard contactClassifier.isAvailable else { return nil }
         let count = contactClassifier.knownDestinationCount(for: connection) ?? 0
+        // The history is kept per process, and this one is every app's.
+        if WebContentProcess.matchesRule(processName: connection.processName, path: connection.processPath) {
+            return String(localized: "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach \(count) other places in retained history.")
+        }
         return String(localized: "First time this app has contacted this destination. You have allowed it to reach \(count) other places in retained history.")
+    }
+
+    /// Whether this app has been allowed to enough places that the alert
+    /// should say how to stop the questions about it (#880).
+    func asksOften(about connection: Connection) -> Bool {
+        (contactClassifier.knownDestinationCount(for: connection) ?? 0) >= 5
+    }
+
+    /// Demo mode has no helper to load the history from.
+    func loadDemoContacts(_ contacts: [InsightsContact]) {
+        contactCache.apply(InsightsContactSnapshot(contacts: contacts), for: contactCache.beginRefresh())
     }
 
     /// How much of the connection a remembered answer should cover, in
@@ -988,8 +1147,8 @@ final class AppState: ObservableObject {
         withdrawPendingAlertFromHelper(alert.id)
         guard remember else { return }
         let expiresAt = duration.interval.map { Date().addingTimeInterval($0) }
-        guard let rule = alert.connection.rememberedRule(scope: scope, allow: allow,
-                                                         profile: activeProfile, expiresAt: expiresAt) else {
+        guard let remembered = alert.connection.rememberedRule(scope: scope, allow: allow,
+                                                               profile: activeProfile, expiresAt: expiresAt) else {
             // The dialog does not offer "This address and port" without both,
             // so this only catches an answer that arrives anyway (#223).
             if scope == .thisAddressAndPort {
@@ -997,6 +1156,7 @@ final class AppState: ObservableObject {
             }
             return
         }
+        let rule = alert.connection.placingBelowOtherRules(remembered, stored: rules)
         // The same app often asks again for the host's other addresses or
         // ports while this question waited. The rule just made decides those
         // too, so they close with this answer instead of each needing one.
@@ -1085,17 +1245,33 @@ final class AppState: ObservableObject {
             var name = ""
             var icon: NSImage?
         }
+        // A web page counts for the app that loads it, together with what that
+        // app connects to itself (#881).
+        var bundleIDs: [String: String?] = [:]
+        func identity(_ c: Connection) -> (key: String, name: String, icon: () -> NSImage?) {
+            if let app = c.webContentApp, let name = c.webContentAppName {
+                let bundleID = bundleIDs[app] ?? Bundle(path: app)?.bundleIdentifier
+                bundleIDs[app] = .some(bundleID)
+                return (bundleID ?? app, name, { AppIcon.resolve(bundleId: bundleID, path: app, name: name) })
+            }
+            let key = c.processBundleId ?? c.processPath
+            let name = WebContentProcess.matches(processName: c.processName, path: c.processPath)
+                ? WebContentProcess.title : c.processName
+            return (key, name, { AppIcon.resolve(bundleId: c.processBundleId, path: c.processPath, name: c.processName) })
+        }
         var byProc: [String: ProcAggregate] = [:]
+        let monitorRows = MenubarActivityPicks.monitorRows(for: conns) { identity($0).key }
         var byDom: [String: (Int64, Int64)] = [:]
         var byCountry: [String: (String, Int64, Int64)] = [:]
         for c in conns {
-            let pkey = c.processBundleId ?? c.processPath
+            let who = identity(c)
+            let pkey = who.key
             var entry = byProc[pkey] ?? ProcAggregate()
             entry.connectionIn += c.bytesIn
             entry.connectionOut += c.bytesOut
-            if entry.name.isEmpty { entry.name = c.processName }
+            if entry.name.isEmpty { entry.name = who.name }
             if entry.icon == nil {
-                entry.icon = AppIcon.resolve(bundleId: c.processBundleId, path: c.processPath, name: c.processName)
+                entry.icon = who.icon()
             }
             byProc[pkey] = entry
             let dom = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
@@ -1109,18 +1285,21 @@ final class AppState: ObservableObject {
         for usage in usages {
             let connection = usage.pid.flatMap { pid in
                 conns.first { $0.pid == pid }
-            } ?? conns.first { $0.processName == usage.processName }
+            } ?? conns.first {
+                // Every app's web process has the same name, so only a pid
+                // says whose traffic this is.
+                $0.processName == usage.processName && (usage.pid == nil || $0.webContentApp == nil)
+            }
             guard let connection else { continue }
-            let pkey = connection.processBundleId ?? connection.processPath
+            let who = identity(connection)
+            let pkey = who.key
             var entry = byProc[pkey] ?? ProcAggregate()
             entry.usageIn += usage.bytesIn
             entry.usageOut += usage.bytesOut
             entry.hasUsage = true
-            if entry.name.isEmpty { entry.name = connection.processName }
+            if entry.name.isEmpty { entry.name = who.name }
             if entry.icon == nil {
-                entry.icon = AppIcon.resolve(bundleId: connection.processBundleId,
-                                             path: connection.processPath,
-                                             name: connection.processName)
+                entry.icon = who.icon()
             }
             byProc[pkey] = entry
         }
@@ -1132,7 +1311,8 @@ final class AppState: ObservableObject {
                                 name: displayName,
                                 bytesIn: v.hasUsage ? v.usageIn : v.connectionIn,
                                 bytesOut: v.hasUsage ? v.usageOut : v.connectionOut,
-                                icon: v.icon)
+                                icon: v.icon,
+                                monitorRow: monitorRows[k])
         }.sorted { $0.total > $1.total }.prefix(20).map { $0 }
         topDomains = byDom.map { (k, v) in
             DomainStats(id: k, domain: k, bytesIn: v.0, bytesOut: v.1)

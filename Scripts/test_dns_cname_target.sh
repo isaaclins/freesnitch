@@ -75,20 +75,15 @@ func retyped(_ answer: Data, to type: UInt16) -> Data {
 /// A one-answer DoH server: every POST gets `recorded` back, with the
 /// query's own id so the client accepts it.
 final class FakeUpstream {
-    let listener: NWListener
+    let listener = standInListener("the stand-in DoH server")
     let port: UInt16
-    let queue = DispatchQueue(label: "upstream")
-    init() throws {
-        port = freePort()
-        listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: port)!)
-        listener.newConnectionHandler = { [queue] conn in
+    init() {
+        let queue = DispatchQueue(label: "upstream")
+        listener.newConnectionHandler = { conn in
             conn.start(queue: queue)
             FakeUpstream.read(conn, Data())
         }
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-        listener.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 5)
+        port = startStandIn("the stand-in DoH server", listener, on: queue)
     }
     static func read(_ conn: NWConnection, _ buf: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, err in
@@ -121,27 +116,7 @@ func query(_ name: String, id: UInt16, type: UInt16 = 1) -> Data {
     return d
 }
 
-func ask(_ port: UInt16, _ payload: Data) -> Data? {
-    let conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-    let got = DispatchSemaphore(value: 0)
-    var answer: Data?
-    conn.stateUpdateHandler = { state in
-        if case .ready = state {
-            conn.send(content: payload, completion: .contentProcessed { _ in })
-            conn.receiveMessage { data, _, _, _ in answer = data; got.signal() }
-        }
-    }
-    conn.start(queue: DispatchQueue(label: "client"))
-    _ = got.wait(timeout: .now() + 4)
-    conn.cancel()
-    return answer
-}
-
-func freePort() -> UInt16 {
-    // A random high port; a collision only makes a bind fail, which the
-    // harness reports.
-    UInt16.random(in: 40000...60000)
-}
+func ask(_ port: UInt16, _ payload: Data) -> Data? { udpLookup(payload, port: port, timeout: 4) }
 
 @main
 struct Verify {
@@ -153,19 +128,12 @@ struct Verify {
 
     static func main() {
         setvbuf(stdout, nil, _IONBF, 0)
-        let upstream = try! FakeUpstream()
+        let upstream = FakeUpstream()
         let proxy = DNSProxy()
-        var port = freePort()
-        while port == upstream.port { port = freePort() }
         let blockLock = NSLock(); var blocks: [(String, String?)] = []
         proxy.onBlock = { d, r in blockLock.lock(); blocks.append((d, r)); blockLock.unlock() }
         proxy.dohURL = "http://127.0.0.1:\(upstream.port)/dns-query"
-        do { try proxy.start(port: port) } catch { print("cname: FAIL: start: \(error)"); exit(1) }
-        // `running` is set before the bind finishes, so wait for the proxy
-        // to answer a real query instead of guessing how long that takes.
-        var answered = false
-        for _ in 0..<20 where !answered { answered = ask(port, query("www.microsoft.com", id: 1)) != nil }
-        guard answered else { print("cname: FAIL: the proxy on \(port) never answered"); exit(1) }
+        let port = startOnFreePort(proxy)
         var id: UInt16 = 0x4000
 
         enum Outcome: Equatable { case passed, nxdomain, other(String) }
@@ -287,5 +255,5 @@ xcrun swiftc -O -sdk "$SDK" -target arm64-apple-macos13.0 -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"

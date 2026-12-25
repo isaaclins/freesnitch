@@ -94,7 +94,7 @@ MONITOR="$ROOT/Sources/GUI/Views/NetworkMonitor.swift"
 
 # The Rules window and the Profiles counts list every profile's rules.
 # (The export guard below reads both on purpose.)
-grep -v '^\s*///' "$RULES_MANAGER" | grep -Fv 'state.rules.isEmpty && state.displayedRules.isEmpty' | grep -Eq 'state\.rules\.(count|filter|first|isEmpty)|= state\.rules$' \
+grep -Eq 'state\.rules\.(count|filter|first|isEmpty)|= state\.rules$' <<<"$(grep -v '^\s*///' "$RULES_MANAGER" | grep -Fv 'state.rules.isEmpty && state.displayedRules.isEmpty')" \
   && fail "RulesManager lists state.rules, which holds only the active profile's rules"
 grep -q 'state\.rules\.filter' "$PROFILES" && fail "ProfilesSettings counts rules from state.rules"
 grep -Fq 'var rules = state.displayedRules' "$RULES_MANAGER" || fail "the Rules window does not list displayedRules"

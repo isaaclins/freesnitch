@@ -15,7 +15,7 @@ struct BlocklistEntriesView: View {
     @EnvironmentObject var state: AppState
     @ObservedObject private var profileClient = ProfileClient.shared
     let blocklist: BlocklistInfo
-    /// The window's toolbar search field, shared with the rest of the page.
+    /// The search field above the list.
     let searchText: String
     /// Creating the override rule goes through the page's own rule path, so
     /// this view never talks to the helper about rules itself.
@@ -167,6 +167,20 @@ struct BlocklistEntriesView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             Spacer(minLength: 8)
+            // The two things to do about a wrong name, for the selected row.
+            // In a right-click menu alone they were hard to find (#874).
+            Button("Allow Anyway") { if let selection { onAllow(selection) } }
+                .controlSize(.small)
+                .disabled(selection == nil || !state.helperConnected)
+                .help(selection == nil
+                      ? "Select a name first."
+                      : "Add a rule that allows this name although it is on the list.")
+            if onRemoveEntry != nil {
+                Button("Remove\u{2026}") { pendingEntryRemoval = selection }
+                    .controlSize(.small)
+                    .disabled(selection == nil || !profileClient.isAvailable)
+                    .help(selection == nil ? "Select a name first." : "Take this name off the list.")
+            }
             Button {
                 offset = max(0, offset - Self.pageSize)
                 load(resettingOffset: false)
@@ -234,6 +248,8 @@ struct BlocklistEntriesView: View {
             if let error {
                 errorMessage = error
                 page = nil
+                // Nothing is on screen, so the buttons have nothing to act on.
+                selection = nil
                 return
             }
             show(result, search: search)

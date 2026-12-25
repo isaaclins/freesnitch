@@ -29,7 +29,7 @@ INHERITED_ENTRY="group:everyone allow list,search,read,file_inherit,directory_in
 fail() { printf 'store ACL: FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'store ACL: PASS: %s\n' "$*"; }
 
-has_acl() { "$LS" -lde "$1" | sed -n '2,$p' | grep -q .; }
+has_acl() { grep -q . <<<"$("$LS" -lde "$1" | sed -n '2,$p')"; }
 
 # Rules: an existing install, seeded by a first open, then given entries.
 mkdir -p "$TMP/rules-old" "$TMP/build"
@@ -97,8 +97,9 @@ struct Verify {
         let oldDir = base + "/rules-old/FreeFirewall"
         let oldDB = oldDir + "/freesnitch.sqlite"
         do {
-            let store = try RuleStore(path: oldDB)
+            var store: RuleStore! = try RuleStore(path: oldDB)
             try store.mutatePolicy { $0.appendToActiveProfile(rule("kept.example")) }
+            RuleStore.closeForTesting(&store)
         }
         // An empty rollback journal, as a crash can leave behind.
         FileManager.default.createFile(atPath: oldDB + "-journal", contents: nil,
@@ -123,13 +124,14 @@ struct Verify {
         let newDir = base + "/rules-new-parent/FreeFirewall"
         let newDB = newDir + "/freesnitch.sqlite"
         do {
-            let store = try RuleStore(path: newDB)
+            var store: RuleStore! = try RuleStore(path: newDB)
             try store.mutatePolicy { $0.appendToActiveProfile(rule("new.example")) }
             check(entries(newDir) == 0, "a new rules folder keeps no inherited entry")
             for suffix in ["", "-wal", "-shm"] {
                 check(FileManager.default.fileExists(atPath: newDB + suffix) && entries(newDB + suffix) == 0,
                       "a new freesnitch.sqlite\(suffix) has no ACL entry")
             }
+            RuleStore.closeForTesting(&store)
         }
 
         // Insights, existing install.
@@ -173,7 +175,8 @@ struct Verify {
         // An entry that cannot be removed stops the open.
         let lockedDir = base + "/locked-rules/FreeFirewall"
         let lockedDB = lockedDir + "/freesnitch.sqlite"
-        _ = try RuleStore(path: lockedDB)
+        var locked: RuleStore? = try RuleStore(path: lockedDB)
+        RuleStore.closeForTesting(&locked)
         addEntry(read, lockedDB)
         lock(lockedDB, true)
         do {

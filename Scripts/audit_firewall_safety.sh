@@ -737,7 +737,8 @@ fi
 # off (#309).
 for writer in 'private func flushPersistence()' 'private func disableFilter()' \
               'private func removeFilterConfiguration(' 'private func restartFilterProvider()' \
-              'private func refreshFilterOffState()' 'private func reportAbandonedSettingsTurnOn('; do
+              'private func refreshFilterOffState()' 'private func reportAbandonedSettingsTurnOn(' \
+              'private func connectIfFilterIsOn()'; do
   writer_body="$(awk -v w="$writer" 'index($0, w) {a=1} a {print} a && /^    }$/ {exit}' "$SYSTEM_EXTENSION_MANAGER")"
   grep -Fq 'filterPreferences.run {' <<<"$writer_body" \
     || fail "${writer} changes the content filter preferences without waiting for the other writers"
@@ -745,7 +746,7 @@ done
 outside_writers="$(awk '
   /^    (private )?func / { fn = $0 }
   /NEFilterManager\.shared\(\)/ {
-    if (fn !~ /func (disableFilter|removeFilterConfiguration|runPersistenceCycle|runFilterRestart|refreshFilterOffState|reportAbandonedSettingsTurnOn)\(/) print NR
+    if (fn !~ /func (disableFilter|removeFilterConfiguration|runPersistenceCycle|runFilterRestart|refreshFilterOffState|reportAbandonedSettingsTurnOn|connectIfFilterIsOn)\(/) print NR
   }' "$SYSTEM_EXTENSION_MANAGER")"
 [[ -z "$outside_writers" ]] \
   || fail "NEFilterManager is used outside the serialized writers (line ${outside_writers//$'\n'/, })"
@@ -1747,11 +1748,17 @@ require_text "$DNS_PROXY" "static let loopbackHosts: [NWEndpoint.Host] = [.ipv4(
 if grep -Eq 'NWListener\(using:.*, on:' "$DNS_PROXY"; then
   fail "the DNS proxy creates a listener on a bare port, which binds every interface"
 fi
-for path in UDP TCP; do
-  if ! text_within_block "$DNS_PROXY" "private func handle${path}[(]" 'guard Self.isLoopbackPeer(conn.endpoint) else'; then
-    fail "the DNS proxy ${path} path does not refuse non-loopback peers"
-  fi
-done
+text_within_block "$DNS_PROXY" "private func handleTCP[(]" 'guard Self.isLoopbackPeer(conn.endpoint) else' \
+  || fail "the DNS proxy TCP path does not refuse non-loopback peers"
+text_within_block "$DNS_PROXY" "private func handleUDP[(]" 'guard Self.isLoopbackPeer(peer) else' \
+  || fail "the DNS proxy UDP path does not refuse non-loopback peers"
+# UDP has a socket of its own (#903). It binds the address it is given and has
+# no way to bind them all.
+require_text "$DNS_PROXY" "DNSUDPListener(host: host, port: port, queue: queue)" \
+  "the DNS proxy UDP listener is not bound to a loopback address"
+if grep -Eq 'INADDR_ANY|in6addr_any' "$CODE_ROOT/Sources/Helper/DNSUDPListener.swift"; then
+  fail "the DNS proxy UDP listener can bind every interface"
+fi
 if grep -Fq 'didSet { preparedRules' "$DNS_PROXY"; then
   fail "DNSProxy still rebuilds its prepared rules in a didSet, which tears the pairing"
 fi
@@ -1882,6 +1889,13 @@ grep -Fq 'case .allow: return true' <<<"$reaches_body" \
   || fail "the pf anchor no longer renders every live allow rule, so an address feed could block what the user allowed"
 grep -Fq 'case .ask: return false' <<<"$reaches_body" \
   || fail "the pf anchor renders ask rules as passes, which turns the address feeds off for their whole address or port"
+# A deny leaves the anchor only when the rules the app reported make the
+# extension enforce it, or nothing would; a helper starts out with none
+# (issue #181). Scripts/test_pf_extension_handover.sh exercises the choice.
+grep -Fq 'let leaveOut = PFManager.deniesLeftToExtension(in: liveRules, held: heldRules)' <<<"$anchor_body" \
+  || fail "the pf anchor leaves out denies without asking what the network extension holds, so nothing enforces them"
+require_text "$PF_MANAGER" 'private var extensionRules: [Rule] = []' \
+  "the helper assumes the network extension holds rules before the app says so"
 if grep -Eq 'for [a-z]+ in rules\b' <<<"$anchor_body"; then
   fail "the pf anchor renders the unfiltered rule set somewhere"
 fi

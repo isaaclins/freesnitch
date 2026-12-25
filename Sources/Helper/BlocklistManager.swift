@@ -61,15 +61,20 @@ final class BlocklistManager: @unchecked Sendable {
     var ipFeedFetcher: (@Sendable (IPBlocklistFeed) async -> IPFeedFetchResult)?
 
     /// How long the helper waits before downloading every enabled list and
-    /// address feed again (#491). Without this a helper that runs for weeks
-    /// keeps whatever it fetched at start.
-    static let scheduledRefreshInterval: TimeInterval = 24 * 60 * 60
+    /// address feed again (#491), unless the user picked another interval
+    /// (#869). Without this a helper that runs for weeks keeps whatever it
+    /// fetched at start.
+    static let scheduledRefreshInterval = TimeInterval(BlocklistSchedule.defaultHours) * 60 * 60
+    static let refreshHoursSettingKey = "blocklist_refresh_hours"
+    /// The user's choice. Guarded by `queue`.
+    private var refreshHours = BlocklistSchedule.defaultHours
     /// How soon a scheduled download that failed is tried again. A feed that
     /// fails before its first good download enforces nothing (fail open), and
     /// one that fails later enforces an ageing copy (#525), so waiting a whole
     /// day to recover from a network that was briefly down would leave the
     /// user unprotected or out of date for it.
-    /// The wait doubles with every failure in a row, up to the normal day, so
+    /// The wait doubles with every failure in a row, up to a day or the chosen
+    /// interval, whichever is shorter, so
     /// one source that is gone for good does not make the helper download
     /// everything every hour. Domain lists and address feeds keep their own
     /// count, so a dead domain list never stretches a feed's retry.
@@ -83,13 +88,17 @@ final class BlocklistManager: @unchecked Sendable {
         var failuresInARow = 0
         var running = false
 
-        func isDue(at now: Date) -> Bool {
+        func wait(everyHours hours: Int) -> TimeInterval {
+            BlocklistManager.scheduledWait(afterFailuresInARow: failuresInARow, interval: TimeInterval(hours) * 60 * 60)
+        }
+
+        func isDue(at now: Date, everyHours hours: Int) -> Bool {
             guard !running else { return false }
             guard let last else { return true }
             let elapsed = now.timeIntervalSince(last)
             // A clock set back makes `elapsed` negative; that is treated as
             // due rather than as "wait until the clock catches up".
-            return elapsed < 0 || elapsed >= BlocklistManager.scheduledWait(afterFailuresInARow: failuresInARow)
+            return elapsed < 0 || elapsed >= wait(everyHours: hours)
         }
 
         mutating func record(at now: Date, succeeded: Bool) {
@@ -100,14 +109,43 @@ final class BlocklistManager: @unchecked Sendable {
     private var domainSchedule = DownloadSchedule()
     private var feedSchedule = DownloadSchedule()
 
-    static func scheduledWait(afterFailuresInARow failures: Int) -> TimeInterval {
-        guard failures > 0 else { return scheduledRefreshInterval }
+    static func scheduledWait(afterFailuresInARow failures: Int,
+                              interval: TimeInterval = scheduledRefreshInterval) -> TimeInterval {
+        guard failures > 0 else { return interval }
         let doubled = failedRefreshRetryInterval * pow(2, Double(min(failures - 1, 16)))
-        return min(doubled, scheduledRefreshInterval)
+        // A weekly schedule still retries a failure at least once a day.
+        return min(doubled, interval, scheduledRefreshInterval)
+    }
+
+    /// The chosen interval and when the next download is due (#869): the
+    /// earlier of the two kinds, since a kind that failed is retried sooner.
+    var schedule: BlocklistSchedule {
+        let now = clock()
+        return queue.sync {
+            let kinds = [domainSchedule, feedSchedule]
+            guard !kinds.contains(where: \.running) else { return BlocklistSchedule(everyHours: refreshHours) }
+            let next = kinds.map { kind in
+                kind.isDue(at: now, everyHours: refreshHours)
+                    ? now : (kind.last ?? now).addingTimeInterval(kind.wait(everyHours: refreshHours))
+            }.min()
+            return BlocklistSchedule(everyHours: refreshHours, next: next)
+        }
+    }
+
+    /// Saves how often the lists are downloaded. It counts from the last
+    /// download, so a shorter interval can make one due at once; the caller
+    /// asks `refreshIfDue()` next.
+    func setRefreshInterval(hours: Int) throws {
+        try store.setSetting(Self.refreshHoursSettingKey, String(hours))
+        queue.sync { refreshHours = hours }
     }
 
     init(store: RuleStore) {
         self.store = store
+        if let saved = store.getSetting(Self.refreshHoursSettingKey).flatMap({ Int($0) }),
+           BlocklistSchedule.choices.contains(saved) {
+            refreshHours = saved
+        }
         // Only copies of feeds that are on, at the address they came from:
         // a copy whose removal at switch-off didn't reach the disk must not
         // come back with the helper.
@@ -165,9 +203,10 @@ final class BlocklistManager: @unchecked Sendable {
         return result
     }
 
-    /// Downloads whichever kind is due: a day after its last clean download,
-    /// an hour after a first failure and twice as long after each further
-    /// one, never longer than a day. Meant to be called on a short tick;
+    /// Downloads whichever kind is due: the chosen interval (a day unless the
+    /// user changed it) after its last clean download, an hour after a first
+    /// failure and twice as long after each further one, never longer than a
+    /// day. Meant to be called on a short tick;
     /// wall-clock time is compared rather than a timer relied on, because a
     /// timer does not count while the Mac sleeps. Returns whether anything
     /// was downloaded.
@@ -176,7 +215,8 @@ final class BlocklistManager: @unchecked Sendable {
         let now = clock()
         // Checked and claimed in one step, so two ticks can't both start.
         let (domainsDue, feedsDue): (Bool, Bool) = queue.sync {
-            let due = (domainSchedule.isDue(at: now), feedSchedule.isDue(at: now))
+            let due = (domainSchedule.isDue(at: now, everyHours: refreshHours),
+                       feedSchedule.isDue(at: now, everyHours: refreshHours))
             if due.0 { domainSchedule.running = true }
             if due.1 { feedSchedule.running = true }
             return due
@@ -184,6 +224,22 @@ final class BlocklistManager: @unchecked Sendable {
         guard domainsDue || feedsDue else { return false }
         await refresh(domains: domainsDue, feeds: feedsDue)
         return true
+    }
+
+    static let tickInterval: TimeInterval = 60
+    private var lastTick: Date?
+
+    /// `refreshIfDue()` for the repeating timer. The first tick after a sleep
+    /// only notes the time: Wi-Fi is often not back yet, and a download that
+    /// fails for that would mark every list as failed and wait an hour (#869).
+    @discardableResult
+    func scheduledTick() async -> Bool {
+        let now = clock()
+        let slept: Bool = queue.sync {
+            defer { lastTick = now }
+            return lastTick.map { now.timeIntervalSince($0) > 2 * Self.tickInterval } ?? false
+        }
+        return slept ? false : await refreshIfDue()
     }
 
     @discardableResult
@@ -205,6 +261,7 @@ final class BlocklistManager: @unchecked Sendable {
             // applyIPEntries; one a toggle overtook leaves that to the newer one.
             if feeds { feedSchedule.running = false }
         }
+        onScheduleChanged?()
         let overtaken = feedsDone.flatMap { $0.published ? nil : $0.generation }
         return (domainDone, feedsDone?.failed ?? [], overtaken, feedsDone?.saved ?? true)
     }
@@ -268,8 +325,8 @@ final class BlocklistManager: @unchecked Sendable {
                 // without anyone holding one in memory (#79). Hand edits are
                 // reapplied after every download, which is the whole reason
                 // they are stored apart from the entries (#97). The store
-                // reads them in the same transaction that saves the download,
-                // so a name added by hand while this one finishes is in the
+                // reads them again in every turn that saves the download, so
+                // a name added by hand while this one finishes is in the
                 // saved copy (#535). A list deleted meanwhile, or whose
                 // address changed while this downloaded the old one, keeps
                 // nothing of this download (#529). A download that could not
@@ -316,6 +373,12 @@ final class BlocklistManager: @unchecked Sendable {
     /// Called after every domain list download round, whoever started it, so
     /// the app can read the lists' new counts and failures (#513).
     var onDomainRefreshFinished: (() -> Void)?
+
+    /// Called once a download is over and the next one is scheduled, also
+    /// after switching an address feed, so the app can show when that is
+    /// (#869). `onDomainRefreshFinished` comes
+    /// before that, while the download still counts as running.
+    var onScheduleChanged: (() -> Void)?
 
     /// Two rounds can overlap (switching a list on during a scheduled one).
     /// Each round gets the next number. A failure is saved only when no
@@ -383,18 +446,15 @@ final class BlocklistManager: @unchecked Sendable {
         onUpdate?(merged.count)
     }
 
-    /// Everything stored for one list, read in bounded pages.
+    /// Everything stored for one list, read in short turns. What was read
+    /// before a page that fails still counts, as it is saved and wanted.
     private func storedEntries(of list: BlocklistInfo) -> Set<String> {
         var entries: Set<String> = []
-        var offset = 0
-        while true {
-            let page = store.blocklistEntries(blocklistID: list.id,
-                                              search: "",
-                                              offset: offset,
-                                              limit: BlocklistEntryQuery.maximumLimit)
-            entries.formUnion(page.entries)
-            offset += page.entries.count
-            if page.entries.isEmpty || offset >= page.total { break }
+        do {
+            try store.forEachBlocklistEntryPage(id: list.id) { entries.formUnion($0) }
+        } catch {
+            PSLog.error(PSLog.helper,
+                        "the saved entries of blocklist \(list.name) could not all be read: \(error: error)")
         }
         return entries
     }
@@ -410,6 +470,12 @@ final class BlocklistManager: @unchecked Sendable {
         static let maxEntries = 3_000_000
     }
 
+    /// How long one list or feed may take to download in total. The largest
+    /// lists people use (about 27 MB, see above) still fit at 50 KB a second,
+    /// so this only ends a download that would hold a refresh open (#915).
+    /// A variable only so a test can set a shorter one between refreshes.
+    var downloadTimeLimit: TimeInterval = 600
+
     /// A failure carries a short reason for the user; an empty set means the
     /// source really carried no entries.
     private func fetch(_ list: BlocklistInfo) async -> DomainListFetch {
@@ -422,12 +488,14 @@ final class BlocklistManager: @unchecked Sendable {
         guard let url = URL(string: list.url) else { return .failed(.invalidURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
+        let session = URLSession.limited(toTotalSeconds: downloadTimeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // `data(for:)` holds the whole response before anything here can
             // look at its size, so a huge or endless body would grow the
             // helper without bound. Reading the bytes lets the download stop
             // at the ceiling instead (#208).
-            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+            let (bytes, response) = try await session.bytes(for: req)
             // Without this check an error page parses into junk "domains":
             // GitHub's 404 body alone yields an entry called "Found".
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -468,6 +536,8 @@ final class BlocklistManager: @unchecked Sendable {
     /// part of what it says, so it is refused whole.
     static func parse(_ text: String, maxEntries: Int) -> Set<String>? {
         var out: Set<String> = []
+        // Names whose Adblock rule the list itself switches off again.
+        var cancelled: Set<String> = []
         out.reserveCapacity(min(50_000, maxEntries))
         // One line at a time: `split` would first build an array of every
         // line, which for a body of tiny lines costs many times the body.
@@ -477,6 +547,8 @@ final class BlocklistManager: @unchecked Sendable {
             let line = raw.trimmingCharacters(in: .whitespaces)
             // "[Adblock Plus]" heads every Adblock-syntax list.
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("!") || line.hasPrefix("[") { return true }
+            // An Adblock exception (`@@||lan^`) says what not to block (#852).
+            if line.hasPrefix("@@") { return true }
             let separator: (Character) -> Bool = { $0 == " " || $0 == "\t" }
             let names: [Substring]
             if let end = line.firstIndex(where: separator),
@@ -502,27 +574,99 @@ final class BlocklistManager: @unchecked Sendable {
                 // contain spaces (`||site^$csp=script-src 'self'`). Such a
                 // rule rewrites or restricts a page, so it must not block
                 // the whole site.
-                if first.hasPrefix("||") && words.count > 1 { return true }
+                if hasAdblockSyntax(first) && words.count > 1 { return true }
                 names = [first]
             }
             for name in names {
                 var host = String(name)
-                if host.hasPrefix("||") {
-                    let idx = host.firstIndex(of: "^") ?? host.endIndex
-                    host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+                var cancels = false
+                if hasAdblockSyntax(name) {
+                    guard let rule = adblockRule(name) else { continue }
+                    (host, cancels) = rule
                 }
                 // DNSWire.readName omits the root dot from absolute names.
                 if host.last == "." { host.removeLast() }
                 host = host.lowercased()
-                if host.contains("/") { continue }
-                if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
-                if host.isEmpty { continue }
-                out.insert(host)
-                if out.count > maxEntries { overLimit = true; return false }
+                // "*.example.org" keeps its "*.", which `DNSPolicy` reads as
+                // the names below example.org (#866).
+                let base = host.hasPrefix("*.") ? String(host.dropFirst(2)) : host
+                if base == "localhost" || base == "0.0.0.0" || base == "broadcasthost" { continue }
+                guard canBeLookedUp(base) else { continue }
+                if cancels { cancelled.insert(host) } else { out.insert(host) }
+                if max(out.count, cancelled.count) > maxEntries { overLimit = true; return false }
             }
             return true
         }
-        return overLimit ? nil : out
+        return overLimit ? nil : out.subtracting(cancelled)
+    }
+
+    /// Adblock options that still mean "block this site". `$important` only
+    /// ranks a rule. `$all` and `$document` are how malware lists say that a
+    /// site must not open at all.
+    private static let wholeSiteOptions: Set<Substring> = ["important", "all", "document", "doc"]
+
+    /// Whether a word is written as an Adblock rule, with or without the `||`
+    /// in front (`example.org^`, #912). None of these characters is ever part
+    /// of a plain name.
+    private static func hasAdblockSyntax(_ word: Substring) -> Bool {
+        word.utf8.contains { $0 == UInt8(ascii: "^") || $0 == UInt8(ascii: "|") || $0 == UInt8(ascii: "$") }
+    }
+
+    /// Whether a lookup can ever ask for this name, given without a leading
+    /// `*.`. A `*`, a port, a path or an empty label (`ads*.example.org`,
+    /// `.example.org`) never comes up in one, and neither does an address
+    /// (`192.0.2.1^`), so it would count as an entry and block nothing (#912).
+    /// Names outside ASCII are left as they are.
+    private static func canBeLookedUp(_ host: String) -> Bool {
+        var labelIsEmpty = true
+        for byte in host.utf8 {
+            switch byte {
+            case UInt8(ascii: "."):
+                if labelIsEmpty { return false }
+                labelIsEmpty = true
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+                 UInt8(ascii: "-"), UInt8(ascii: "_"), 0x80...:
+                labelIsEmpty = false
+            default:
+                return false
+            }
+        }
+        if labelIsEmpty { return false }
+        // Only a name ending in a digit can be an address, which spares the
+        // check for nearly every line of a large list.
+        guard let last = host.utf8.last, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(last) else { return true }
+        return IPBlocklistAddress.ipv4(host) == nil
+    }
+
+    /// The name an Adblock rule blocks, or `nil` when the rule covers less
+    /// than the whole name. DNS can only block a name whole,
+    /// so a rule for one path (`||site^*/ad.js`) or with a narrowing option
+    /// (`$denyallow=`, `$third-party`, `$script`) is left out, like any option
+    /// not known here (#872). `cancels` marks a `$badfilter` rule, which
+    /// switches the same rule off elsewhere in the list.
+    ///
+    /// Without the `||` a rule matches any address that contains its text, so
+    /// `example.org^` always covers example.org and its subdomains, and those
+    /// are what it blocks. `*.example.org^` covers the subdomains only. Text
+    /// without a dot (`banner^`) is a piece of an address rather than a site
+    /// and is left out.
+    private static func adblockRule(_ text: Substring) -> (host: String, cancels: Bool)? {
+        let isAnchored = text.hasPrefix("||")
+        let rule = isAnchored ? text.dropFirst(2) : text
+        let optionsStart = rule.firstIndex(of: "$") ?? rule.endIndex
+        let pattern = rule[..<optionsStart]
+        let hostEnd = pattern.firstIndex { $0 == "^" || $0 == "|" } ?? pattern.endIndex
+        guard ["", "^", "|", "^|"].contains(pattern[hostEnd...]) else { return nil }
+        guard isAnchored || pattern[..<hostEnd].dropLast().contains(".") else { return nil }
+        var cancels = false
+        for option in rule[optionsStart...].dropFirst().lowercased().split(separator: ",") {
+            if option == "badfilter" {
+                cancels = true
+            } else if !wholeSiteOptions.contains(option) {
+                return nil
+            }
+        }
+        return (String(pattern[..<hostEnd]), cancels)
     }
 
     // MARK: - IP and CIDR feeds
@@ -815,6 +959,7 @@ final class BlocklistManager: @unchecked Sendable {
         // save is known, so feed settings that could not be saved are retried
         // after an hour like a failed download (#628).
         queue.sync { feedSchedule.record(at: finished, succeeded: failed.isEmpty && saved) }
+        onScheduleChanged?()
         saveIPFeedCopies(published.copiesToSave, of: published.feeds, from: lastGood)
         onIPBlocklistUpdate?(set, published.feeds)
         // Released once pf has the set, so a waiting toggle answers with what
@@ -883,14 +1028,22 @@ final class BlocklistManager: @unchecked Sendable {
         guard let url = URL(string: feed.url), url.scheme == "https" else {
             return .failure(IPFeedFailure.notHTTPS.helperText)
         }
+        return await downloadIPFeed(from: url)
+    }
+
+    /// Apart from `fetchIPFeed` so a test can read from a local server, which
+    /// has no HTTPS.
+    func downloadIPFeed(from url: URL) async -> IPFeedFetchResult {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
+        let session = URLSession.limited(toTotalSeconds: downloadTimeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // `data(for:)` waits for and allocates the complete response before
             // this code can inspect its size. AsyncBytes lets us stop at the
             // hard byte ceiling, so a hostile or accidentally huge feed never
             // becomes an unbounded allocation.
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 return .failure(IPFeedFailure.http(status: http.statusCode).helperText)
             }

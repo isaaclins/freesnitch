@@ -159,6 +159,81 @@ enum InsightsDemoData {
                                  connectionCount: 44, versionKnown: false)
     ]
 
+    /// `FREESNITCH_DEMO_INSIGHTS_GROUPED=1`: the log opens grouped by name.
+    static var logGrouped: Bool {
+        isEnabled && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_INSIGHTS_GROUPED"] == "1"
+    }
+
+    /// The log's sample lines (#888), filtered the way the helper does it.
+    static func log(_ filter: InsightsLogFilter) -> [InsightsLogEntry] {
+        let rows = logLines.filter { entry in
+            let search = (filter.search ?? "").lowercased()
+            return (search.isEmpty || entry.destination.contains(search) || entry.appName?.lowercased().contains(search) == true
+                    || (filter.searchFindsWebContent && entry.appName?.hasPrefix("com.apple.WebKit") == true))
+                && (filter.blocklist.map(entry.blocklists.contains) ?? true)
+                && (filter.decision.map { $0 == decision(entry) } ?? true)
+        }
+        guard filter.groupedByName else { return rows }
+        return Dictionary(grouping: rows, by: \.destination).map { name, rows in
+            // More than the lines above, as a real week would have.
+            let times = 7 + name.count * 13 % 90
+            let blocked = rows.filter { decision($0) == .blocked }.count * times
+            let unfiltered = rows.filter { decision($0) == .unfiltered }.count * times
+            let latest = rows.first { decision($0) == .blocked && $0.cause != nil }
+            return InsightsLogEntry(id: "group-" + name, kind: .group, time: rows[0].time, destination: name,
+                                    remoteIP: rows.compactMap(\.remoteIP).first, count: rows.count * times,
+                                    decisions: InsightsDecisionCounts(allowed: rows.count * times - blocked - unfiltered,
+                                                                      blocked: blocked, unfiltered: unfiltered),
+                                    cause: latest?.cause, detail: latest?.detail, target: latest?.target,
+                                    blocklists: latest?.blocklists ?? [])
+        }.sorted { ($0.decisions.blocked, $0.count, $1.destination) > ($1.decisions.blocked, $1.count, $0.destination) }
+    }
+
+    private static func decision(_ entry: InsightsLogEntry) -> FlowDecision {
+        entry.decisions.blocked > 0 ? .blocked : entry.decisions.unfiltered > 0 ? .unfiltered : .allowed
+    }
+
+    private static let logLines: [InsightsLogEntry] = {
+        func line(_ ago: TimeInterval, _ name: String, app: String? = nil, _ decision: FlowDecision = .allowed,
+                  _ cause: DNSLookupCause? = nil, _ detail: String? = nil, target: String? = nil,
+                  lists: [String] = []) -> InsightsLogEntry {
+            let known = app.flatMap { app in catalogue.first { $0.name == app } }
+            // Safari's web pages come from the process it shares with other apps.
+            let web = "com.apple.WebKit.Networking"
+            return InsightsLogEntry(
+                id: "\(ago)-\(name)-\(app ?? "")", kind: app == nil ? .lookup : .connection,
+                time: now.addingTimeInterval(-ago), destination: name,
+                remoteIP: known?.rows.first { $0.domain == name || $0.ip == name }?.ip,
+                appName: app == "Safari" ? web : app, processBundleId: app == "Safari" ? web : known?.identity,
+                processPath: app == "Safari"
+                    ? "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/\(web).xpc/Contents/MacOS/\(web)" : known?.path,
+                decisions: InsightsDecisionCounts(allowed: decision == .allowed ? 1 : 0, blocked: decision == .blocked ? 1 : 0,
+                                                  unfiltered: decision == .unfiltered ? 1 : 0),
+                cause: cause, detail: detail, target: target, blocklists: lists)
+        }
+        return [
+            line(4, "ssl.google-analytics.com", .blocked, .blocklist, "google-analytics.com", lists: ["HaGeZi Multi Light", "OISD"]),
+            line(7, "www.apple.com", app: "Safari"),
+            line(7, "www.apple.com"),
+            line(12, "www.googletagmanager.com", app: "Safari", .blocked),
+            line(18, "ad.doubleclick.net", .blocked, .blocklist, "doubleclick.net", lists: ["HaGeZi Multi Light"]),
+            line(25, "imap.gmail.com", app: "Mail"),
+            line(31, "xp.apple.com", app: "TV", .blocked),
+            line(44, "metrics.example.org", .blocked, .blocklist, "tracker.example.net", target: "tracker.example.net", lists: ["OISD"]),
+            line(52, "aod.itunes.apple.com", app: "Music"),
+            line(53, "aod.itunes.apple.com"),
+            line(71, "198.51.100.77", app: "Weather", .unfiltered),
+            line(96, "router.example.org", .blocked, .privateAddress, "192.168.1.1"),
+            line(140, "pixel.example.net", .blocked, .rule, "*.example.net"),
+            line(180, "en.wikipedia.org", app: "Safari"),
+            line(181, "en.wikipedia.org"),
+            line(300, "updates.example.com", .allowed, .rule, "*.example.com"),
+            line(420, "intranet.example.org", .allowed, .unanswered),
+            line(93_000, "podcasts.apple.com", app: "Podcasts"),
+            line(93_100, "ad.doubleclick.net", .blocked, .blocklist, "doubleclick.net", lists: ["HaGeZi Multi Light"]),
+        ]
+    }()
+
     /// One demo destination row. A row with no decisions at all stands for one
     /// recorded before decisions were kept (#447).
     private struct Row {

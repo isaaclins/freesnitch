@@ -81,7 +81,7 @@ VIEW="$ROOT/Sources/GUI/Views/InsightsView.swift"
 branch="$(awk '/private func loadOverview\(\)/ {inside=1} inside && /guard let report else [{]/ {grab=1} grab {print} grab && /^ *return$/ {exit}' "$VIEW")"
 if [ -z "$branch" ]; then
   fail "could not find loadOverview's failure branch in InsightsView.swift"
-elif printf '%s\n' "$branch" | grep -q 'self\.overview = nil'; then
+elif grep -q 'self\.overview = nil' <<<"$branch"; then
   pass "a failed overview clears the old one"
 else
   fail "a failed overview leaves the old overview in place"

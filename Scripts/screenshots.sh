@@ -88,7 +88,7 @@ shoot() { # <window> <appearance>
   # The largest window is the screen under review: the main window, the alert
   # panel or the popover. The status item itself is a few points tall.
   local id
-  id=$(window_ids | sort -k3 -n -r | awk '$3 > 60 { print $1; exit }')
+  id=$(window_ids | sort -k3 -n -r | awk '$3 > 60 && !found { print $1; found = 1 }')
   if [ -z "$id" ]; then echo "no window for $window" >&2; return 1; fi
   screencapture -x -o -l "$id" "$OUT/$window-$appearance.png"
   stop_demo

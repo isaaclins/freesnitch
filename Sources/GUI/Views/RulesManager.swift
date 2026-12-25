@@ -12,13 +12,6 @@ struct RulesManagerView: View {
     @State private var selectedRuleIDs: Set<UUID> = []
     @State private var sortOrder: [KeyPathComparator<Rule>] = [KeyPathComparator(\Rule.displayProcessName)]
     @State private var sidebarAcceptsSelection = false
-    @State private var showingBlocklistHelp = false
-    /// Pending hover-open for the blocklist popover, cancelled when the pointer
-    /// leaves before the dwell elapses.
-    @State private var blocklistHelpHover: DispatchWorkItem?
-    /// How many entries the open blocklist pane is actually showing, which is
-    /// the match count while a search is running (#135).
-    @State private var openBlocklistMatchCount: Int?
     /// The open Add Rule sheet, carrying the app it starts with. One value,
     /// so the sheet can never open with the app from before a drop.
     @State private var ruleEditorRequest: RuleEditorRequest?
@@ -35,9 +28,6 @@ struct RulesManagerView: View {
     @State private var errorTitle = ""
     @State private var errorMessage: String?
     @State private var showingError = false
-    /// The list being edited, if any (#97).
-    @State private var editingBlocklist: BlocklistInfo?
-    @State private var showingAddBlocklist = false
     /// Which pane owns the keyboard. Tab moves it, and the focused list shows
     /// the focused selection colour instead of the unfocused grey (#85).
     @FocusState private var focusedPane: RulesPane?
@@ -49,24 +39,8 @@ struct RulesManagerView: View {
     @State private var inspectorDragStart: Double?
     @ObservedObject private var profileClient = ProfileClient.shared
 
-    /// The query. It comes from the window's toolbar on the rules table, and
-    /// from this page's own field while a blocklist is open (#96).
+    /// The query, from the window's toolbar.
     private var searchText: String { window.searchText }
-
-    private var searchBinding: Binding<String> {
-        Binding(get: { window.searchText }, set: { window.searchText = $0 })
-    }
-
-    /// Every list the helper knows, from the profile snapshot, which is the
-    /// only place blocklist state lives. This page used to read a second copy
-    /// that nothing kept up to date, so the two could disagree on screen (#135).
-    private var blocklists: [BlocklistInfo] { profileClient.snapshot?.blocklists ?? [] }
-
-    /// The blocklist currently open in the content pane, if any.
-    private var openBlocklist: BlocklistInfo? {
-        guard case .blocklist(let id) = selectedCategory else { return nil }
-        return blocklists.first(where: { $0.id == id })
-    }
 
     enum Category: Hashable {
         case all
@@ -78,7 +52,6 @@ struct RulesManagerView: View {
         case unapproved
         case profile(String)
         case group(String)
-        case blocklist(UUID)
     }
 
     var body: some View {
@@ -113,12 +86,6 @@ struct RulesManagerView: View {
         }
         // Escape clears the selection, which also dismisses the inspector.
         .onExitCommand { clearSelection() }
-        // The window's toolbar drops its search field while a blocklist is
-        // open, because the pane has its own (#96). Clearing the query on the
-        // way in and out keeps a rules search from silently filtering a
-        // blocklist, and the reverse.
-        .onAppear { window.contentOwnsSearch = openBlocklist != nil }
-        .onDisappear { window.contentOwnsSearch = false }
         // Hits and Last used change while the page is open (#434). Only the
         // counters are read; the rules themselves are not reloaded or resent.
         .task {
@@ -127,21 +94,10 @@ struct RulesManagerView: View {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             }
         }
-        .onChange(of: selectedCategory) { _ in
-            openBlocklistMatchCount = nil
-            let ownsSearch = openBlocklist != nil
-            if ownsSearch != window.contentOwnsSearch {
-                window.searchText = ""
-                window.contentOwnsSearch = ownsSearch
-            }
-        }
-        // The header counts what the pane is showing. While a blocklist search
-        // was running it counted the whole list and the footer counted the
-        // matches, so one screen carried two numbers for one thing (#135).
-        .onChange(of: searchText) { _ in openBlocklistMatchCount = nil }
         .sheet(item: $ruleEditorRequest) { request in
             RuleEditorView(initialApp: request.app,
                            existingRule: request.rule,
+                           initialAction: request.action,
                            profiles: profileClient.profiles,
                            activeProfileName: profileClient.activeProfileName,
                            onSave: { rule in addRule(rule) },
@@ -161,12 +117,6 @@ struct RulesManagerView: View {
                     .strokeBorder(Color.accentColor, lineWidth: 3)
                     .allowsHitTesting(false)
             }
-        }
-        .sheet(item: $editingBlocklist) { blocklist in
-            BlocklistEditorView(blocklist: blocklist)
-        }
-        .sheet(isPresented: $showingAddBlocklist) {
-            BlocklistEditorView(blocklist: nil)
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
             importRules(from: result)
@@ -228,11 +178,7 @@ struct RulesManagerView: View {
         HeaderedPane {
             PaneHeader("Rules", count: state.displayedRules.count)
         } content: {
-            VStack(spacing: 0) {
-                sidebarList
-                Divider()
-                addBlocklistFooter
-            }
+            sidebarList
         }
     }
 
@@ -270,18 +216,6 @@ struct RulesManagerView: View {
                 }
             }
 
-            // No section header: the toggle is the header. Two lines saying
-            // "Blocklists", one of them a title and one of them a switch, made
-            // the reader look for the difference between them (#95).
-            Section {
-                enforcementRow
-                ForEach(blocklists) { b in
-                    blocklistRow(b)
-                }
-            }
-        }
-        .contextMenu(forSelectionType: Category.self) { categories in
-            sidebarContextMenu(for: categories)
         }
         // Content, not a sidebar. A window gets exactly one translucent band,
         // the window's own sidebar; a second source list inside the content
@@ -292,188 +226,6 @@ struct RulesManagerView: View {
         .onAppear {
             DispatchQueue.main.async { sidebarAcceptsSelection = true }
         }
-    }
-
-    static let blocklistExplanation = String(localized: "Blocklists filter DNS names only. They do not stop connections made to hardcoded IP addresses or names resolved by an app's own encrypted DNS, such as Chrome and Firefox DoH.")
-    static let enforcementOffExplanation = String(localized: "Enforcement is off, so enabled blocklists are currently blocking nothing.")
-
-    /// The one thing a reader wants when they learn enforcement is off is to
-    /// turn it on, so this is a real toggle rather than a warning label (#80).
-    ///
-    /// It carries the information affordance itself, because the explanation is
-    /// about this switch and not about the heading above it (#95), and it is
-    /// labelled from `EnforcementControl` so that this copy and the one in
-    /// Settings cannot drift apart again (#139).
-    ///
-    /// It shows what the helper reports, not what the GUI last asked for: the
-    /// switch is disabled and reads as pending while a change is in flight, and
-    /// a refusal puts it back and says why, right here where it was flipped.
-    private var enforcementRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Toggle(isOn: enforcementBinding) {
-                Label {
-                    HStack(spacing: 4) {
-                        // The pane is 220 points wide with a switch and a help
-                        // button on the same line, so one line truncated this
-                        // to "Enforce rules...", which reads as an unfinished
-                        // sentence rather than a label (#122).
-                        // Three lines, not two: longer languages need them.
-                        Text(EnforcementControl.title)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        blocklistHelpButton
-                    }
-                } icon: {
-                    Image(systemName: state.enforcementEnabled ? "shield.lefthalf.filled" : "shield.slash")
-                        .foregroundStyle(enforcementTint)
-                }
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .disabled(state.enforcementChangePending || !state.helperConnected)
-            .help(EnforcementControl.help)
-            enforcementCaption
-        }
-        .padding(.vertical, 2)
-    }
-
-    @ViewBuilder
-    private var enforcementCaption: some View {
-        if let failure = state.enforcementFailure {
-            enforcementCaptionText(failure, tint: .orange)
-        } else if state.enforcementChangePending {
-            enforcementCaptionText(state.enforcementEnabled
-                                   ? String(localized: "Turning enforcement on…")
-                                   : String(localized: "Turning enforcement off…"),
-                                   tint: .secondary)
-        } else if !state.helperConnected {
-            enforcementCaptionText(String(localized: "Approve the FreeFirewall helper to change this."), tint: .secondary)
-        } else if state.enforcementOnlyLeftover {
-            enforcementCaptionText(EnforcementControl.leftoverWarning, tint: .orange)
-        } else if EnforcementControl.showsDNSProxyLost(state) {
-            enforcementCaptionText(DNSProxyLostMessage.caption(state.dnsProxyLostListeners), tint: .orange)
-        } else if state.enforcementEnabled, state.pfAnchorWaitsForRestart {
-            enforcementCaptionText(EnforcementControl.restartCaption, tint: .orange)
-        } else if state.enforcementEnabled {
-            enforcementCaptionText(String(localized: "On: rules and blocklists are in force."), tint: .secondary)
-        } else if blocklists.contains(where: { activeProfileUses($0) }) {
-            enforcementCaptionText(Self.enforcementOffExplanation, tint: .secondary)
-        } else {
-            enforcementCaptionText(String(localized: "Off: FreeFirewall is only watching."), tint: .secondary)
-        }
-    }
-
-    private func enforcementCaptionText(_ text: String, tint: Color) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(tint)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var enforcementTint: Color {
-        if state.enforcementChangePending { return .secondary }
-        if state.enforcementOnlyLeftover || EnforcementControl.showsDNSProxyLost(state) { return .orange }
-        return state.enforcementEnabled ? .accentColor : .orange
-    }
-
-    /// Writes go through `AppState`, which is the single place that talks to
-    /// the helper about enforcement, so this toggle uses exactly the path the
-    /// Settings toggle does.
-    private var enforcementBinding: Binding<Bool> {
-        Binding(
-            get: { state.enforcementEnabled },
-            set: { newValue in
-                guard !state.enforcementChangePending else { return }
-                state.enforcementEnabled = newValue
-            }
-        )
-    }
-
-    /// Six lines of explanation used to sit permanently in the sidebar, which
-    /// is not what a Mac app does with reference text. It lives behind the info
-    /// affordance next to the header.
-    ///
-    /// The affordance is a real `Button`, so it takes keyboard focus and opens
-    /// with Space or Return; hovering also opens it, but only after a delay, so
-    /// that passing the pointer over the header on the way somewhere else does
-    /// not throw a popover in the reader's face (#84).
-    /// Adding a list of your own, under the lists (#97).
-    ///
-    /// It is a footer beneath the list rather than a last row inside it: a
-    /// button placed in a `List` row never receives the click here, because the
-    /// `NSTableView` underneath takes the event first, which is the same reason
-    /// the row context menus had to move to the list itself.
-    private var addBlocklistFooter: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Button {
-                    showingAddBlocklist = true
-                } label: {
-                    Label("Add custom blocklist", systemImage: "plus")
-                        .font(.callout)
-                }
-                .buttonStyle(.borderless)
-                .disabled(!profileClient.isAvailable)
-                .help(profileClient.isAvailable
-                      ? "Add a list of your own, from a URL or by typing its entries."
-                      : "Approve the FreeFirewall helper to add a blocklist.")
-                Spacer(minLength: 0)
-                // The refresh belongs where the lists are, and it reports
-                // through the caption below rather than vanishing (#135).
-                Button("Refresh Lists") { profileClient.refreshBlocklists() }
-                    .buttonStyle(.borderless)
-                    .font(.callout)
-                    .disabled(!profileClient.isAvailable || profileClient.blocklistRefresh == .running)
-                    .help("Download every list again from its source.")
-            }
-            BlocklistRefreshStatus(state: profileClient.blocklistRefresh)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-    }
-
-    private var blocklistHelpButton: some View {
-        Button {
-            cancelBlocklistHelpHover()
-            showingBlocklistHelp.toggle()
-        } label: {
-            Image(systemName: "info.circle")
-                .imageScale(.small)
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
-        .accessibilityLabel("About blocklists")
-        .onHover { hovering in
-            if hovering {
-                scheduleBlocklistHelpHover()
-            } else {
-                cancelBlocklistHelpHover()
-                showingBlocklistHelp = false
-            }
-        }
-        // The width has to be set before fixedSize, or the text is measured
-        // unwrapped and the popover clips its last lines.
-        .popover(isPresented: $showingBlocklistHelp, arrowEdge: .trailing) {
-            Text(Self.blocklistExplanation)
-                .font(.callout)
-                .frame(width: 250, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
-        }
-    }
-
-    /// Hover opens the popover only after the pointer has stayed put. 0.75s is
-    /// the dwell the report asked for and is close to the system tooltip delay.
-    private func scheduleBlocklistHelpHover() {
-        cancelBlocklistHelpHover()
-        let work = DispatchWorkItem { showingBlocklistHelp = true }
-        blocklistHelpHover = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75, execute: work)
-    }
-
-    private func cancelBlocklistHelpHover() {
-        blocklistHelpHover?.cancel()
-        blocklistHelpHover = nil
     }
 
     /// `List` owns selection, so category changes arrive through this binding
@@ -559,70 +311,9 @@ struct RulesManagerView: View {
 
     private var activeProfileName: String { profileClient.activeProfileName }
 
-    /// The checkbox means one thing, the same thing it means in Profiles: this
-    /// list applies while that profile is active. It used to write the helper's
-    /// global enabled flag instead, which the store recomputes from the active
-    /// profile's selection, so the two checkboxes contradicted each other
-    /// (#135).
-    private func blocklistRow(_ b: BlocklistInfo) -> some View {
-        HStack(spacing: 8) {
-            Toggle("", isOn: Binding(
-                get: { activeProfileUses(b) },
-                set: { setBlocklist(b, usedInActiveProfile: $0) }
-            ))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
-            .disabled(!profileClient.isAvailable)
-            .help("Use “\(b.name)” while “\(activeProfileName)” is the active profile.")
-            // The checkbox's own label is hidden for the layout, so VoiceOver
-            // needs the list's name on it or it reads an unnamed checkbox.
-            .accessibilityLabel(Text(verbatim: b.name))
-            Label {
-                Text(b.name).lineLimit(1)
-            } icon: {
-                Image(systemName: "shield.lefthalf.filled").foregroundStyle(.red)
-            }
-            // A failed download shows where the list is, whichever download
-            // it was (#513); the line itself is on the tooltip and in Settings.
-            if activeProfileUses(b), let failure = b.failureLine {
-                Spacer(minLength: 4)
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .help(failure)
-                    .accessibilityLabel(Text(verbatim: failure))
-            }
-        }
-        .tag(Category.blocklist(b.id))
-    }
-
-    private func activeProfileUses(_ b: BlocklistInfo) -> Bool {
-        profileClient.snapshot?.selectedBlocklistIDs.contains(b.id) ?? false
-    }
-
-    /// The same calls the checkbox and the refresh button make (#78).
-    ///
-    /// This is installed on the list rather than on the row: a per-row
-    /// .contextMenu inside a List never sees the right click, because the
-    /// NSTableView underneath takes the event first.
-    @ViewBuilder
-    private func sidebarContextMenu(for categories: Set<Category>) -> some View {
-        if case .blocklist(let id) = categories.first,
-           let blocklist = blocklists.first(where: { $0.id == id }) {
-            let inUse = activeProfileUses(blocklist)
-            Button(inUse ? "Stop Using in \(Profile.quoted(activeProfileName))" : "Use in \(Profile.quoted(activeProfileName))") {
-                setBlocklist(blocklist, usedInActiveProfile: !inUse)
-            }
-            .disabled(!profileClient.isAvailable)
-            Divider()
-            Button("Refresh Lists") { profileClient.refreshBlocklists() }
-                .disabled(!profileClient.isAvailable || profileClient.blocklistRefresh == .running)
-            CopyMenuItem(title: "Copy Name", value: blocklist.name)
-        }
-    }
-
     private var mainPane: some View {
         HeaderedPane {
-            toolbar
+            rulesHeader
         } content: {
             rulesList
         }
@@ -631,39 +322,24 @@ struct RulesManagerView: View {
     /// The section header for the content pane: title, count, and the actions
     /// that apply to what is in it.
     ///
-    /// For rules, search is not here: it is an `NSSearchToolbarItem` in the
-    /// window's real toolbar, like Finder's. A blocklist is a different kind of
-    /// content with a different scope, so it carries its own field beside its
-    /// own name, and the toolbar's field steps aside while it does (#96).
-    @ViewBuilder
-    private var toolbar: some View {
-        if let blocklist = openBlocklist {
-            blocklistHeader(blocklist)
-        } else {
-            rulesHeader
-        }
-    }
-
-    private func blocklistHeader(_ blocklist: BlocklistInfo) -> some View {
-        PaneHeader(blocklist.name, count: paneCount) {
-            PaneSearchField(text: searchBinding,
-                            placeholder: String(localized: "Search \(blocklist.name)"),
-                            focusToken: window.searchFocusToken)
-                .frame(width: 220, height: 22)
-                .accessibilityLabel("Search this blocklist")
-            Button {
-                editingBlocklist = blocklist
-            } label: {
-                Image(systemName: "square.and.pencil")
-            }
-            .buttonStyle(.borderless)
-            .help("Edit this blocklist")
-            .accessibilityLabel("Edit this blocklist")
-        }
-    }
-
+    /// Search is not here: it is an `NSSearchToolbarItem` in the window's real
+    /// toolbar, like Finder's.
     private var rulesHeader: some View {
-        PaneHeader(categoryTitle, count: paneCount) {
+        PaneHeader(categoryTitle, count: filteredRules.count) {
+            // The words where they fit, a symbol where they don't: next to the
+            // inspector in a small window the pane is narrower than the row.
+            ViewThatFits(in: .horizontal) {
+                Button("Block App\u{2026}") { blockApp() }
+                    .controlSize(.small)
+                    .fixedSize()
+                Button { blockApp() } label: { Image(systemName: "nosign") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Block App\u{2026}")
+            }
+                .disabled(!state.helperConnected)
+                .help(state.helperConnected
+                      ? "Choose an app to block, even one that has never connected."
+                      : "Approve the FreeFirewall helper before adding rules.")
             Button(action: { showingImporter = true }) {
                 Image(systemName: "tray.and.arrow.down.fill")
             }
@@ -692,46 +368,15 @@ struct RulesManagerView: View {
         }
     }
 
-    @ViewBuilder
     private var rulesList: some View {
-        // A blocklist is not a set of rules, so this pane shows what is on it
-        // instead of an empty rules table (#79).
-        if case .blocklist(let id) = selectedCategory,
-           let blocklist = blocklists.first(where: { $0.id == id }) {
-            BlocklistEntriesView(blocklist: blocklist,
-                                 searchText: searchText,
-                                 onAllow: { domain in allowDespiteBlocklist(domain, from: blocklist) },
-                                 onRemoveEntry: { domain in removeEntry(domain, from: blocklist) },
-                                 onCountChange: { count in openBlocklistMatchCount = count })
-        } else {
-            VStack(spacing: 0) {
-                if filteredRules.isEmpty {
-                    emptyState
-                } else {
-                    rulesTable
-                }
+        VStack(spacing: 0) {
+            EnforcementNotice { window.page = .profiles }
+            if filteredRules.isEmpty {
+                emptyState
+            } else {
+                rulesTable
             }
         }
-    }
-
-    /// Taking a name off a list can be refused by the helper, for example once
-    /// the list holds as many hand edits as it can keep. The refusal is shown
-    /// here, where the name was removed, and says the name is still on the
-    /// list (#221).
-    private func removeEntry(_ domain: String, from blocklist: BlocklistInfo) {
-        profileClient.removeBlocklistEntries(blocklist.id, domains: [domain]) { ok, message in
-            guard !ok else { return }
-            showError(String(localized: "Could not remove \(domain) from \(blocklist.name)"),
-                      message ?? String(localized: "The helper rejected the change and did not say why."))
-        }
-    }
-
-    /// The override the report asked for: one name allowed even though a list
-    /// carries it. It is an ordinary allow rule with a high priority, created
-    /// through the same path every other rule is created through, and it says
-    /// in its notes where it came from.
-    private func allowDespiteBlocklist(_ domain: String, from blocklist: BlocklistInfo) {
-        addRule(BlocklistDomain.allowAnywayRule(for: domain, listName: blocklist.name))
     }
 
     /// A real `Table`, which brings sortable and resizable column headers,
@@ -753,20 +398,6 @@ struct RulesManagerView: View {
     /// The widths are min/max, never `ideal`: an `ideal` width is taken as the
     /// layout width rather than a hint, so the columns refused to shrink and
     /// scrolled instead.
-    /// What the header counts: rules for a rule category, entries for a
-    /// blocklist, because a blocklist pane holds no rules and reporting 0 there
-    /// reads as an empty list rather than a different kind of content.
-    private var paneCount: Int {
-        if case .blocklist(let id) = selectedCategory {
-            // What the pane is showing, which is the matches while a search is
-            // running, so the header and the footer agree (#135).
-            return openBlocklistMatchCount
-                ?? blocklists.first(where: { $0.id == id })?.entryCount
-                ?? 0
-        }
-        return filteredRules.count
-    }
-
     private var rulesTable: some View {
         Table(sortedRules, selection: $selectedRuleIDs, sortOrder: $sortOrder) {
             TableColumn("Process", value: \.displayProcessName) { rule in
@@ -791,7 +422,7 @@ struct RulesManagerView: View {
                 .help(rule.enabled && rule.namesAppOnlyByName
                       ? Rule.nameOnlyWarning
                       : rule.isWebContent
-                        ? WebContentProcess.explanation
+                        ? WebContentProcess.ruleExplanation
                         : rule.processPath ?? rule.displayProcessName)
             }
             .width(min: 104)
@@ -861,6 +492,8 @@ struct RulesManagerView: View {
         let rules = state.displayedRules.filter { ids.contains($0.id) }
         if rules.isEmpty {
             Button("New Rule…") { openRuleEditor(for: nil) }
+                .disabled(!state.helperConnected)
+            Button("Block App\u{2026}") { blockApp() }
                 .disabled(!state.helperConnected)
         } else {
             if rules.count == 1, let rule = rules.first {
@@ -939,35 +572,18 @@ struct RulesManagerView: View {
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
             }
-            // The action, next to the sentence that asks for it. It used to
-            // send the reader to a Settings section that does not exist (#135).
-            if showsBlocklistRefreshButton {
-                Button("Refresh Lists") { profileClient.refreshBlocklists() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!profileClient.isAvailable || profileClient.blocklistRefresh == .running)
-                    .padding(.top, 4)
-                BlocklistRefreshStatus(state: profileClient.blocklistRefresh)
-            }
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Only for the "helper not approved" state, and not while a blocklist is
-    /// selected, where the empty pane is about the list rather than the helper.
+    /// Only for the "helper not approved" state.
     private var showsLoginItemsButton: Bool {
-        if case .blocklist = selectedCategory { return false }
         if !searchText.isEmpty { return false }
         return !state.helperConnected
     }
 
-    private var showsBlocklistRefreshButton: Bool {
-        if case .blocklist = selectedCategory { return true }
-        return false
-    }
-
     private var emptyIcon: String {
-        if case .blocklist = selectedCategory { return "shield.lefthalf.filled" }
         if !searchText.isEmpty { return "magnifyingglass" }
         // Was `bolt.horizontal.circle`, which reads as a squiggle and says
         // nothing about a helper waiting for approval (#83).
@@ -976,9 +592,6 @@ struct RulesManagerView: View {
     }
 
     private var emptyTitle: String {
-        if case .blocklist(let id) = selectedCategory {
-            return blocklists.first(where: { $0.id == id })?.name ?? String(localized: "Blocklist")
-        }
         // A search that matched nothing answers for itself. Blaming the helper
         // here was wrong whenever both were true at once.
         if !searchText.isEmpty { return String(localized: "No Results") }
@@ -991,12 +604,6 @@ struct RulesManagerView: View {
     }
 
     private var emptySubtitle: String {
-        if case .blocklist(let id) = selectedCategory {
-            let count = blocklists.first(where: { $0.id == id })?.entryCount ?? 0
-            return count == 0
-                ? String(localized: "Nothing has been downloaded for this list yet.")
-                : String(localized: "This blocklist contains \(count) domain entries.")
-        }
         if !searchText.isEmpty {
             return String(localized: "No rule matches \u{201C}\(searchText)\u{201D}.")
         }
@@ -1022,7 +629,6 @@ struct RulesManagerView: View {
         case .unapproved: return String(localized: "Unapproved")
         case .profile(let n): return n == Profile.alwaysName ? String(localized: "Always", comment: "The rule layer that applies in every profile") : n
         case .group(let n): return n
-        case .blocklist(let id): return blocklists.first(where: { $0.id == id })?.name ?? String(localized: "Blocklist")
         }
     }
 
@@ -1057,9 +663,6 @@ struct RulesManagerView: View {
             rules = rules.filter { $0.profile == name }
         case .group(let name):
             rules = rules.filter { $0.groupName == name }
-        case .blocklist:
-            // Blocklists are domain sets, not per-process rules; shown as info.
-            rules = []
         }
         if !searchText.isEmpty {
             rules = rules.filter {
@@ -1383,6 +986,15 @@ struct RulesManagerView: View {
         ruleEditorRequest = RuleEditorRequest(app: app, rule: nil)
     }
 
+    /// Asks for the app first, then shows the Add Rule sheet already set to
+    /// Deny, so an app can be blocked before it ever connects (#854).
+    private func blockApp() {
+        guard let app = RuleApplication.choose(rejected: {
+            showError(RuleApplication.notAnAppTitle, RuleApplication.notAnAppDetail)
+        }) else { return }
+        ruleEditorRequest = RuleEditorRequest(app: app, rule: nil, action: .deny)
+    }
+
     /// The same sheet as Add Rule, filled in with the rule (#433).
     private func openRuleEditor(editing rule: Rule) {
         guard state.helperConnected else {
@@ -1591,19 +1203,6 @@ struct RulesManagerView: View {
         }
     }
 
-    /// The refusal is shown here, where the checkbox is, rather than only as a
-    /// line of red text on the Profiles page nobody is looking at (#135). The
-    /// helper answers with a whole snapshot, so nothing is written back locally.
-    private func setBlocklist(_ blocklist: BlocklistInfo, usedInActiveProfile used: Bool) {
-        profileClient.setBlocklistForActiveProfile(blocklist.id,
-                                                   enabled: used,
-                                                   seenActiveProfile: activeProfileName) { ok, message in
-            guard !ok else { return }
-            showError(String(localized: "Could not change \(blocklist.name)"),
-                      message ?? String(localized: "The helper rejected the change and did not say why."))
-        }
-    }
-
     /// A rule the way the user reads it in the table: the process and where it
     /// was going, never the identifier the helper stores it under.
     static func describe(_ rule: Rule) -> String {
@@ -1774,6 +1373,8 @@ struct RuleEditorRequest: Identifiable {
     /// Fields filled in from what was recorded, when the rule is started from
     /// Insights instead of from scratch (#446).
     var draft: RuleDraft? = nil
+    /// What a new rule's Action starts on.
+    var action: RuleAction = .allow
 }
 
 struct RuleApplication: Equatable {
@@ -1827,9 +1428,11 @@ struct RuleApplication: Equatable {
         return true
     }
 
-    /// The standard Open panel, limited to apps and executables.
+    /// The standard Open panel, limited to apps and executables. Nil when it
+    /// was cancelled, and also, after `rejected`, when the chosen file can't
+    /// be used, such as an app bundle without an executable.
     @MainActor
-    static func choose() -> RuleApplication? {
+    static func choose(rejected: () -> Void) -> RuleApplication? {
         let panel = NSOpenPanel()
         panel.title = String(localized: "Choose an App")
         panel.prompt = String(localized: "Choose")
@@ -1839,7 +1442,11 @@ struct RuleApplication: Equatable {
         panel.treatsFilePackagesAsDirectories = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return RuleApplication(url: url)
+        guard let app = RuleApplication(url: url) else {
+            rejected()
+            return nil
+        }
+        return app
     }
 }
 
@@ -1849,6 +1456,8 @@ struct RuleEditorView: View {
     /// Set when the sheet edits a rule instead of making one (#433).
     let existingRule: Rule?
     var draft: RuleDraft? = nil
+    /// Deny when the sheet was opened with Block App (#854).
+    var initialAction: RuleAction = .allow
     let profiles: [Profile]
     let activeProfileName: String
     let onSave: (Rule) -> Void
@@ -1876,7 +1485,7 @@ struct RuleEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(existingRule == nil ? "Add Rule" : "Edit Rule")
+            Text(title)
                 .font(.title2.weight(.semibold))
             Form {
                 Section {
@@ -1969,10 +1578,17 @@ struct RuleEditorView: View {
             }
         }
         .onAppear {
+            action = initialAction
             if let existingRule { load(existingRule) }
             if let draft { apply(draft) }
             if let initialApp { pick(initialApp) }
         }
+    }
+
+    /// Says "Block App" only while the sheet would still block one.
+    private var title: LocalizedStringKey {
+        if existingRule != nil { return "Edit Rule" }
+        return initialAction == .deny && action == .deny && app != nil ? "Block App" : "Add Rule"
     }
 
     private var hasProcess: Bool {
@@ -1987,7 +1603,7 @@ struct RuleEditorView: View {
         guard !path.isEmpty else {
             return String(localized: "Covers the app and the helpers inside it. Web pages shown in Apple's web views, as in Safari or Mail, load through a macOS process outside the app.")
         }
-        if WebContentProcess.matches(processName: nil, path: path) { return WebContentProcess.explanation }
+        if WebContentProcess.matches(processName: nil, path: path) { return WebContentProcess.ruleExplanation }
         let probe = Rule(processPath: path, direction: .any, action: action, scope: .process)
         guard probe.locationCoverage == .insideFolder else {
             return String(localized: "Covers only what is at this path. A copy at another path is not covered.")
@@ -2058,7 +1674,7 @@ struct RuleEditorView: View {
                 Spacer(minLength: 8)
             }
             Button(hasProcess ? "Change…" : "Choose…") {
-                if let chosen = RuleApplication.choose() { pick(chosen) }
+                if let chosen = RuleApplication.choose(rejected: { dropRejected = true }) { pick(chosen) }
             }
         }
         .padding(4)
@@ -2075,6 +1691,7 @@ struct RuleEditorView: View {
         remoteHost = draft.remoteHost
         remoteIP = draft.remoteIP
         scope = draft.scope
+        if let suggested = draft.action { action = suggested }
         if let path = draft.appFilePath,
            let loaded = RuleApplication(url: URL(fileURLWithPath: path)) {
             pick(loaded)

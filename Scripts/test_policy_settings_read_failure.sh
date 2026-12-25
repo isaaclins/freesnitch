@@ -77,7 +77,7 @@ struct Verify {
 
     static func main() throws {
         let path = CommandLine.arguments[1]
-        let store = try RuleStore(path: path)
+        var store: RuleStore! = try RuleStore(path: path)
         _ = store.beginPolicySession()
 
         let rule = Rule(remoteHost: "tracker.example", direction: .outgoing, action: .deny,
@@ -254,6 +254,7 @@ struct Verify {
         //    into Always, and the seeding would give the default profile back
         //    the lists it no longer selects. Opening must fail instead.
         try store.setProfileBlocklists(profileName: Profile.defaultName, blocklistIDs: [])
+        RuleStore.closeForTesting(&store)
         let defaultRules = value(path, "SELECT count(*) FROM rules WHERE profile='\(Profile.defaultName)';")
         check((Int(defaultRules ?? "") ?? 0) > 0, "the default profile has rules of its own before reopening")
         for marker in ["profiles_rules_migrated", "profiles_blocklists_seeded"] {

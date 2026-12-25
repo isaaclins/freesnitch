@@ -235,8 +235,8 @@ fi
 # The helper checks a level before it claims the alert, so a refused level
 # answers nothing. The claim is the first call that resolves the flow.
 HELPER="$ROOT/Sources/Helper/HelperService.swift"
-CHECK_LINE="$(grep -n 'PendingAlertRuleFactory.refusalBeforeAnswer(decoded' "$HELPER" | cut -d: -f1 | head -1)"
-CLAIM_LINE="$(grep -n 'pendingAlerts.answer(id: decoded.id' "$HELPER" | cut -d: -f1 | head -1)"
+CHECK_LINE="$(grep -n 'PendingAlertRuleFactory.refusalBeforeAnswer(decoded' "$HELPER" | cut -d: -f1 | sed -n 1p)"
+CLAIM_LINE="$(grep -n 'pendingAlerts.answer(id: decoded.id' "$HELPER" | cut -d: -f1 | sed -n 1p)"
 if [[ -z "$CHECK_LINE" || -z "$CLAIM_LINE" || "$CHECK_LINE" -ge "$CLAIM_LINE" ]]; then
   echo "answer domain levels: FAIL: the helper must check a domain level before it claims the alert" >&2
   exit 1

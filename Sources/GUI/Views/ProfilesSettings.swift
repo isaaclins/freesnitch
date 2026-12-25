@@ -4,6 +4,8 @@ import SwiftUI
 /// which networks select it, and the rules that only apply there.
 struct ProfilesSettingsView: View {
     @ObservedObject var profileClient: ProfileClient
+    /// The Find command's focus token, for the search in an open blocklist.
+    let searchFocusToken: Int
     /// Only for the rule counts in the summary line, which come from the
     /// helper's rule list rather than from the profile snapshot.
     @EnvironmentObject var state: AppState
@@ -13,6 +15,7 @@ struct ProfilesSettingsView: View {
     @State private var showingCreateSheet = false
     @State private var selectedBlocklistID: UUID?
     @State private var editingBlocklist: BlocklistInfo?
+    @State private var openBlocklist: BlocklistInfo?
     @State private var showingAddBlocklist = false
     @State private var pendingBlocklistRemoval: BlocklistInfo?
     @State private var pendingProfileDeletion: String?
@@ -32,6 +35,8 @@ struct ProfilesSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             notices
+            EnforcementRow()
+            Divider()
             HStack(spacing: 0) {
                 profileList
                     .frame(width: 220)
@@ -61,6 +66,9 @@ struct ProfilesSettingsView: View {
         }
         .sheet(item: $editingBlocklist) { blocklist in
             BlocklistEditorView(blocklist: blocklist)
+        }
+        .sheet(item: $openBlocklist) { blocklist in
+            BlocklistNamesSheet(opened: blocklist, searchFocusToken: searchFocusToken)
         }
         .sheet(isPresented: $showingAddBlocklist) {
             BlocklistEditorView(blocklist: nil)
@@ -384,23 +392,24 @@ struct ProfilesSettingsView: View {
             .frame(maxHeight: .infinity)
             .contextMenu(forSelectionType: UUID.self) { ids in
                 if let id = ids.first, let blocklist = blocklistNamed(id) {
+                    Button("Show Names\u{2026}") { openBlocklist = blocklist }
                     Button("Edit\u{2026}") { editingBlocklist = blocklist }
                         .disabled(!profileClient.isAvailable)
                     Button("Refresh Lists") { profileClient.refreshBlocklists() }
                         .disabled(!profileClient.isAvailable
                                   || profileClient.blocklistRefresh == .running)
+                    CopyMenuItem(title: "Copy Name", value: blocklist.name)
                     Divider()
                     Button("Remove\u{2026}", role: .destructive) { pendingBlocklistRemoval = blocklist }
                         .disabled(!profileClient.isAvailable)
                 }
+            } primaryAction: { ids in
+                if let id = ids.first { openBlocklist = blocklistNamed(id) }
             }
             // The list scrolls under this row, so it needs its own edge and
             // its own background or a half scrolled row bleeds through it.
             Divider()
             HStack(spacing: 8) {
-                // One way to add a list, shared with the Rules sidebar. Two
-                // different forms for the same thing, one of them a bare pair
-                // of text fields, was two answers to one question (#101).
                 Button {
                     editingBlocklist = nil
                     showingAddBlocklist = true
@@ -411,7 +420,20 @@ struct ProfilesSettingsView: View {
                 .buttonStyle(.borderless)
                 .disabled(!profileClient.isAvailable)
                 .help("Add a list of your own, from a URL or by typing its entries.")
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                // They act on the selected row: a button inside a row never
+                // receives the click here (#101).
+                let selected = selectedBlocklistID.flatMap(blocklistNamed)
+                Button("Show Names\u{2026}") { openBlocklist = selected }
+                    .controlSize(.small)
+                    .disabled(selected == nil)
+                    .help(selected == nil
+                          ? "Select a blocklist first."
+                          : "See and search the names on the selected list.")
+                Button("Edit\u{2026}") { editingBlocklist = selected }
+                    .controlSize(.small)
+                    .disabled(selected == nil || !profileClient.isAvailable)
+                    .help(selected == nil ? "Select a blocklist first." : "Edit this blocklist")
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -420,6 +442,14 @@ struct ProfilesSettingsView: View {
             BlocklistRefreshStatus(state: profileClient.blocklistRefresh)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
+            HStack(spacing: 8) {
+                BlocklistScheduleControl()
+                    .controlSize(.small)
+                    .font(.callout)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
             captionText("Deny lists stack and filter DNS names only.", tint: .secondary)
         }
     }
@@ -683,9 +713,9 @@ struct RuleAppliesToPicker: View {
 
 /// What the shared "refresh every list" is doing, wherever one can be started.
 ///
-/// Every control drives the same call and reads the same state, so the Rules
-/// page and the Profiles page cannot report different things about one download
-/// (#135).
+/// Every control drives the same call and reads the same state, so the
+/// Profiles page and an open list cannot report different things about one
+/// download (#135).
 struct BlocklistRefreshStatus: View {
     let state: ProfileClient.BlocklistRefresh
 

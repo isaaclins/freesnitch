@@ -29,6 +29,21 @@ final class PFManager: @unchecked Sendable {
     /// feed can let them through without that allow being `quick` (#328).
     static let appAllowTag = "freesnitch_app_allow"
 
+    /// What a TCP pass for connections that are already open ends with (#935).
+    ///
+    /// A pass keeps state, and pf adds `flags S/SA` to it, so for TCP it only
+    /// matches the packet that opens a connection. One opened before the
+    /// anchor was loaded has no state, so its packets would skip the pass and
+    /// meet a lower-priority deny or a feed. A second pass with these options
+    /// takes them: `flags /S` is every packet without SYN, so it can never
+    /// open a connection or answer one (SYN+ACK), and `no state` because a
+    /// state made midway lacks the window scale from the handshake, and pf
+    /// would drop packets it takes for out of window (pf.conf(5), `flags`).
+    static let openTCP = " flags /S no state"
+    /// macOS gives the Mac's own outgoing connections a local port from here
+    /// up (`net.inet.ip.portrange.first`).
+    static let firstEphemeralPort = 49152
+
     private let stateLock = NSLock()
     private var ipBlocklist: IPBlocklistSet = .empty
     /// True after pf refused the anchor with the address table in it and the
@@ -37,6 +52,11 @@ final class PFManager: @unchecked Sendable {
     private var ipBlocklistRefused = false
     private var resolverAddresses: [String] = []
     private var lastRules: [Rule] = []
+    /// The rules the app last said the Network Extension is filtering with
+    /// (`ExtensionHeldRules.accepted`), so the denies pf would apply too
+    /// widely can be left to it (#181). Empty until the app says so. Guarded
+    /// by `stateLock`.
+    private var extensionRules: [Rule] = []
     /// Whether the running pf ruleset sends packets through the anchor, as
     /// last read from `pfctl -s rules`: nil while enforcement is off or the
     /// read failed. Guarded by `stateLock` (#485).
@@ -310,16 +330,69 @@ final class PFManager: @unchecked Sendable {
     /// Rendering is skipped entirely while the anchor is not loaded, for the
     /// same reason rules are: enforcement is off, so the feed is blocking
     /// nothing and must not say otherwise.
-    func setIPBlocklist(_ set: IPBlocklistSet, resolverAddresses: [String] = []) throws {
+    ///
+    /// `resolverAddresses` is read under `applyLock`, as rules are in
+    /// `applyRules`, so a feed update cannot put back the address of a DNS
+    /// server the user has just replaced (issue #902).
+    func setIPBlocklist(_ set: IPBlocklistSet,
+                        resolverAddresses readResolvers: @autoclosure () -> [String] = []) throws {
         applyLock.lock()
         defer { applyLock.unlock() }
+        let resolvers = readResolvers()
         stateLock.lock()
         ipBlocklist = set
-        self.resolverAddresses = resolverAddresses
+        resolverAddresses = resolvers
         let rules = lastRules
         stateLock.unlock()
         guard loaded else { return }
         try writeAndLoad(rules: rules)
+    }
+
+    /// Records the DNS servers no address feed may block and, only while the
+    /// anchor is loaded with a feed in it, writes and loads it, so a server the
+    /// user just chose is reachable without waiting for the next feed update
+    /// (issue #902). Without a feed the anchor holds no exemptions, and servers
+    /// given by name add none. Returns whether the anchor was written.
+    @discardableResult
+    func setResolverAddresses(_ readResolvers: @autoclosure () -> [String]) throws -> Bool {
+        applyLock.lock()
+        defer { applyLock.unlock() }
+        let resolvers = readResolvers()
+        stateLock.lock()
+        let changesAnchor = !ipBlocklist.isEmpty && !(resolverAddresses.isEmpty && resolvers.isEmpty)
+        resolverAddresses = resolvers
+        let rules = lastRules
+        stateLock.unlock()
+        guard loaded, changesAnchor else { return false }
+        try writeAndLoad(rules: rules)
+        return true
+    }
+
+    /// Records the rules the Network Extension is filtering with and, only
+    /// while the anchor is loaded and this changes what it holds, writes and
+    /// loads it (#181). The last answer stands when the app quits: the
+    /// extension keeps filtering with those rules, and putting the denies back
+    /// then would block what the user allowed. Denies those rules do not
+    /// enforce, such as after a profile switch, stay in pf. Returns whether
+    /// the anchor was written.
+    @discardableResult
+    func setExtensionRules(_ held: [Rule]) throws -> Bool {
+        applyLock.lock()
+        defer { applyLock.unlock() }
+        stateLock.lock()
+        let previous = extensionRules
+        extensionRules = held
+        let rules = lastRules
+        stateLock.unlock()
+        guard loaded, held != previous else { return false }
+        let now = Date()
+        guard renderAnchor(rules: rules, extensionRules: previous, now: now)
+                != renderAnchor(rules: rules, extensionRules: held, now: now) else {
+            scheduleExpiryRender(for: rules)
+            return false
+        }
+        try writeAndLoad(rules: rules)
+        return true
     }
 
     /// Writes the anchor and loads it. If the load fails with the address feed
@@ -358,7 +431,7 @@ final class PFManager: @unchecked Sendable {
     /// render schedules the next one. It runs on the wall clock, so a Mac that
     /// slept through the expiry re-renders as soon as it wakes.
     private func scheduleExpiryRender(for rules: [Rule], now: Date = Date()) {
-        scheduleRender(at: PFManager.nextExpiry(of: rules, after: now), now: now)
+        scheduleRender(at: nextRenderExpiry(of: rules, after: now), now: now)
     }
 
     private func scheduleRender(at deadline: Date?, now: Date = Date()) {
@@ -372,11 +445,23 @@ final class PFManager: @unchecked Sendable {
         expiryTimer = timer
     }
 
-    /// The earliest moment a rule the anchor carries runs out. Rules pf never
-    /// carries, such as an app's temporary deny, need no render.
-    static func nextExpiry(of rules: [Rule], after now: Date) -> Date? {
+    private func nextRenderExpiry(of rules: [Rule], after now: Date) -> Date? {
+        stateLock.lock()
+        let filtering = !extensionRules.isEmpty
+        stateLock.unlock()
+        return PFManager.nextExpiry(of: rules, after: now, extensionFiltering: filtering)
+    }
+
+    /// The earliest moment a rule the anchor depends on runs out. Rules pf
+    /// never carries, such as an app's temporary deny, need no render. A
+    /// temporary ask rule does while the extension filters: it can keep a
+    /// lower-priority deny out of pf, which goes back in once it expires.
+    static func nextExpiry(of rules: [Rule], after now: Date, extensionFiltering: Bool = false) -> Date? {
         rules
-            .filter { $0.enabled && !hasExpired($0, at: now) && reachesPF($0) }
+            .filter {
+                $0.enabled && !hasExpired($0, at: now)
+                    && (reachesPF($0) || (extensionFiltering && $0.action == .ask))
+            }
             .compactMap(\.expiresAt)
             .min()
     }
@@ -399,7 +484,7 @@ final class PFManager: @unchecked Sendable {
                 + "\(Int(PFManager.expiryRetryInterval)) seconds: \(error.localizedDescription)")
             let now = Date()
             let retry = now.addingTimeInterval(PFManager.expiryRetryInterval)
-            scheduleRender(at: min(retry, PFManager.nextExpiry(of: rules, after: now) ?? retry), now: now)
+            scheduleRender(at: min(retry, nextRenderExpiry(of: rules, after: now) ?? retry), now: now)
         }
     }
 
@@ -411,11 +496,13 @@ final class PFManager: @unchecked Sendable {
         stateLock.lock()
         let set = includeIPBlocklist ? ipBlocklist : .empty
         let resolvers = resolverAddresses
+        let held = extensionRules
         stateLock.unlock()
         let content = renderAnchor(
             rules: rules,
             ipBlocklist: set,
-            resolverAddresses: resolvers
+            resolverAddresses: resolvers,
+            extensionRules: held
         ) { [weak self] rule, reason in
             self?.reportRejected(rule: rule, reason: reason)
         }
@@ -429,6 +516,7 @@ final class PFManager: @unchecked Sendable {
         rules: [Rule],
         ipBlocklist: IPBlocklistSet = .empty,
         resolverAddresses: [String] = [],
+        extensionRules: [Rule] = [],
         now: Date = Date(),
         onRejected: ((Rule, String) -> Void)? = nil
     ) -> String {
@@ -447,6 +535,8 @@ final class PFManager: @unchecked Sendable {
         lines.append("# which only this anchor enforces, never block what the user allowed. An app's incoming")
         lines.append("# allow is written without quick: it keeps state for the replies, and a later block still wins.")
         lines.append("# An app's outgoing allow is also written without quick; it tags its packets so the feed lets them by.")
+        lines.append("# A pass opens TCP connections only (pf adds flags S/SA). The ones with flags /S no state keep a")
+        lines.append("# connection that was open before these rules were loaded; they can't open a new one.")
         lines.append("# Rules are written in priority order, the order the Network Extension consults them.")
         lines.append("set block-policy drop")
         lines.append("set skip on lo0")
@@ -457,15 +547,28 @@ final class PFManager: @unchecked Sendable {
         // #181), so the lines follow the matcher's own order: priority first,
         // then the snapshot's order. An app's allow has no quick (#313,
         // #328), so in pf a lower-priority deny for every app still blocks
-        // it; the order changes nothing for it.
+        // it; the order changes nothing for it. While the extension filters,
+        // such a deny is left to it instead, see deniesLeftToExtension.
         let liveRules = PreparedRuleSet(rules: rules).ordered.filter { !PFManager.hasExpired($0, at: now) }
         let renderedRules = liveRules.filter { PFManager.reachesPF($0) }
+
+        let heldRules = extensionRules.filter { !PFManager.hasExpired($0, at: now) }
+        let leaveOut = PFManager.deniesLeftToExtension(in: liveRules, held: heldRules)
+        var leftToExtension = 0
 
         for rule in renderedRules {
             let verb = rule.action == .deny ? "block" : "pass"
             if let ruleLines = pfLines(rule: rule, verb: verb, onRejected: onRejected) {
-                lines.append(contentsOf: ruleLines)
+                if leaveOut.contains(rule.id) {
+                    leftToExtension += 1
+                } else {
+                    lines.append(contentsOf: ruleLines)
+                }
             }
+        }
+        if leftToExtension > 0 {
+            lines.append("# Denies left to the Network Extension, which is filtering with them: \(leftToExtension). A rule ahead of")
+            lines.append("# each one covers some of the same traffic in a way pf cannot follow.")
         }
 
         lines.append(contentsOf: ipBlocklistLines(ipBlocklist, resolverAddresses: resolverAddresses))
@@ -498,14 +601,96 @@ final class PFManager: @unchecked Sendable {
     /// do not name an app (issue #155). Ask rules stay out: the address feeds
     /// live only in pf, after the user's rules, so an ask rule written as a
     /// pass would turn the feeds off for its whole address or port, for every
-    /// app (issue #181). A lower-priority deny behind an ask rule still blocks
-    /// in pf.
+    /// app (issue #181). A lower-priority deny behind an ask rule blocks in pf
+    /// unless it is left to the extension (`deniesLeftToExtension`).
     static func reachesPF(_ rule: Rule) -> Bool {
         switch rule.action {
         case .allow: return true
         case .deny: return !namesAnApp(rule)
         case .ask: return false
         }
+    }
+
+    /// The denies pf leaves to the Network Extension (#181): pf would apply
+    /// them to traffic a rule ahead of them allows or asks about, because it
+    /// cannot follow that rule (an app's allow, a hostname, an octet wildcard,
+    /// an ask), and the extension is sure to enforce them. It is when it holds
+    /// the same deny and every allow or ask it consults before that deny, for
+    /// traffic the deny covers, still stands ahead of it in `ordered`. An old
+    /// profile's allow would otherwise win there with nothing left to block
+    /// it. The other denies stay in pf.
+    ///
+    /// Both lists are in the matcher's order without expired rules; `held` is
+    /// `ExtensionHeldRules.accepted`.
+    static func deniesLeftToExtension(in ordered: [Rule], held: [Rule]) -> Set<UUID> {
+        guard !held.isEmpty else { return [] }
+        let current = ordered.map(ExtensionHeldRules.matchingPart)
+        let positions = Dictionary(zip(current, current.indices), uniquingKeysWith: min)
+        // Each with where it stands in `ordered`; nil when it is gone.
+        var heldAhead: [(position: Int?, traffic: Traffic)] = []
+        var heldDenies: [UUID: (rule: Rule, ahead: Int)] = [:]
+        for rule in held {
+            if rule.action == .deny {
+                heldDenies[rule.id] = (rule, heldAhead.count)
+            } else {
+                heldAhead.append((positions[rule], Traffic(rule)))
+            }
+        }
+
+        var tooWideForPF: [Traffic] = []
+        var denies = Set<UUID>()
+        for (position, rule) in ordered.enumerated() {
+            guard rule.action == .deny else {
+                if !passIsExactInPF(rule) { tooWideForPF.append(Traffic(rule)) }
+                continue
+            }
+            guard reachesPF(rule), let copy = heldDenies[rule.id],
+                  copy.rule == current[position] else { continue }
+            let denied = Traffic(rule)
+            guard tooWideForPF.contains(where: { $0.mayOverlap(denied) }) else { continue }
+            if heldAhead.prefix(copy.ahead).allSatisfy({ ($0.position ?? .max) < position || !$0.traffic.mayOverlap(denied) }) {
+                denies.insert(rule.id)
+            }
+        }
+        return denies
+    }
+
+    /// An allow whose pf lines let through exactly what the matcher does, so
+    /// they win over a later block for all of it. The incoming half of an
+    /// allow without an address is never written (see `pfLines`).
+    private static func passIsExactInPF(_ rule: Rule) -> Bool {
+        guard rule.action == .allow, !passIsWiderInPF(rule) else { return false }
+        if let address = literalAddress(rule) {
+            return PFHostValidator.kind(for: address).map { $0 != .hostname } ?? false
+        }
+        return (rule.remoteHost ?? "").isEmpty && rule.direction == .outgoing && (rule.remotePort ?? 0) != 0
+    }
+
+    /// What a rule covers as far as pf could compare it, without the app.
+    private struct Traffic {
+        let direction: RuleDirection
+        /// Nil for any port.
+        let port: Int?
+        /// Nil for any address, and for a hostname, which can lead to any.
+        let network: PFHostValidator.Network?
+
+        init(_ rule: Rule) {
+            direction = rule.direction
+            port = rule.remotePort.flatMap { $0 == 0 ? nil : $0 }
+            network = literalAddress(rule).flatMap(PFHostValidator.Network.init)
+        }
+
+        func mayOverlap(_ other: Traffic) -> Bool {
+            if direction != .any, other.direction != .any, direction != other.direction { return false }
+            if let port, let otherPort = other.port, port != otherPort { return false }
+            if let network, let otherNetwork = other.network { return network.overlaps(otherNetwork) }
+            return true
+        }
+    }
+
+    /// The address a rule names, also one typed into the hostname field.
+    private static func literalAddress(_ rule: Rule) -> String? {
+        rule.remoteIP.flatMap { $0.isEmpty ? nil : $0 } ?? rule.addressInHostField
     }
 
     /// The matcher's own test: a rule still applies at the instant it expires.
@@ -540,6 +725,7 @@ final class PFManager: @unchecked Sendable {
             lines.append("# Truncated to \(entries.count) of \(set.acceptedEntryCount) entries by the anchor size bound.")
         }
         lines.append("pass out quick proto { tcp udp } to any port 53")
+        lines.append("pass out quick proto tcp to any port 53" + PFManager.openTCP)
         lines.append("pass out quick proto { tcp udp } to any port { 67 68 }")
         lines.append("pass out quick proto { tcp udp } to any port { 546 547 }")
         for resolver in resolverAddresses {
@@ -548,6 +734,7 @@ final class PFManager: @unchecked Sendable {
             // become a pf token.
             guard let kind = PFHostValidator.kind(for: resolver), kind != .hostname else { continue }
             lines.append("pass out quick to \(resolver)")
+            lines.append("pass out quick proto tcp to \(resolver)" + PFManager.openTCP)
         }
         lines.append("table <\(PFManager.ipBlocklistTable)> persist { \(entries.joined(separator: ", ")) }")
         lines.append("block out quick proto { tcp udp } to <\(PFManager.ipBlocklistTable)> ! tagged \(PFManager.appAllowTag)")
@@ -662,9 +849,12 @@ final class PFManager: @unchecked Sendable {
                 // quick block would win, so the pass tags its packets and
                 // the feed lets tagged packets by, see ipBlocklistLines.
                 if PFManager.passIsWiderInPF(r) {
-                    passes.append("pass out proto { tcp udp }" + target + " tag \(PFManager.appAllowTag)")
+                    let tag = " tag \(PFManager.appAllowTag)"
+                    passes.append("pass out proto { tcp udp }" + target + tag)
+                    passes.append("pass out proto tcp" + target + PFManager.openTCP + tag)
                 } else {
                     passes.append("pass out quick proto { tcp udp }" + target)
+                    passes.append("pass out quick proto tcp" + target + PFManager.openTCP)
                 }
             }
             if r.direction != .outgoing {
@@ -674,8 +864,22 @@ final class PFManager: @unchecked Sendable {
                     // still wins (one before it still loses, #327), and its
                     // state lets the replies past the feed, see
                     // ipBlocklistLines.
-                    let quick = PFManager.passIsWiderInPF(r) ? "" : " quick"
+                    let wider = PFManager.passIsWiderInPF(r)
+                    let quick = wider ? "" : " quick"
                     passes.append("pass in\(quick) proto { tcp udp } from" + host)
+                    // For a connection the peer already had open, only this
+                    // Mac's replies can be blocked: the anchor's incoming TCP
+                    // blocks stop nothing but a SYN. pf can't see who opened
+                    // it, so the pass takes only replies from a port below
+                    // the ephemeral range, where services listen. Otherwise
+                    // it would also keep the Mac's own open connections to
+                    // that peer, which this rule doesn't allow. A service on
+                    // an ephemeral port is not covered. A rule for both
+                    // directions has the wider pass above.
+                    if r.direction == .incoming {
+                        passes.append("pass out\(quick) proto tcp from any port < \(PFManager.firstEphemeralPort)" + target
+                            + PFManager.openTCP + (wider ? " tag \(PFManager.appAllowTag)" : ""))
+                    }
                 } else {
                     onRejected?(r, "the incoming half of an allow with only a port is enforced by the Network Extension filter layer when active and is not emitted to PF, where it would let any sender using that source port reach every local port; only the outgoing half is written")
                 }

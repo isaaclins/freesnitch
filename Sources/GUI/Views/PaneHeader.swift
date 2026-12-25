@@ -32,6 +32,9 @@ struct PaneHeader<Trailing: View>: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    // A tight pane shortens the title; the number never wraps.
+                    .lineLimit(1)
+                    .fixedSize()
             }
             Spacer(minLength: 8)
             trailing()

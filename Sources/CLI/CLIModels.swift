@@ -25,6 +25,8 @@ struct StatusReport: Encodable {
     let modeLabel: String
     let enforcement: Bool
     let dohUpstream: String
+    /// The backup DoH server, absent when none is set.
+    let dohBackup: String?
     let helper: HelperReport
     let extensionStatus: ExtensionReport
 }

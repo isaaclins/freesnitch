@@ -131,7 +131,7 @@ make_tool() {  # make_tool <name> <entitlements plist>
 # need a provisioning profile, and without one the tool would not launch.
 "$PB" -c "Add :com.apple.security.app-sandbox bool true" "$TMP/plain.plist" >/dev/null
 cp "$TMP/plain.plist" "$TMP/extension.plist"
-"$PB" -c "Print :com.apple.security.app-sandbox" "$ENTITLEMENTS" | grep -qx true || fail "the extension is not sandboxed any more"
+grep -qx true <<<"$("$PB" -c "Print :com.apple.security.app-sandbox" "$ENTITLEMENTS")" || fail "the extension is not sandboxed any more"
 key=com.apple.security.temporary-exception.files.absolute-path.read-only
 if "$PB" -c "Print :$key" "$ENTITLEMENTS" >/dev/null 2>&1; then
   "$PB" -c "Add :$key array" "$TMP/extension.plist"
@@ -181,7 +181,7 @@ if ! plain="$(run plain)" || ! grep -qx 'sandboxed true' <<<"$plain"; then
   exit 0
 fi
 expect() {  # expect <report> <path> <field=value>
-  grep -F "$2"$'\t' <<<"$1" | grep -Fq "$3" || fail "$WHO: $2: expected $3"
+  grep -Fq "$3" <<<"$(grep -F "$2"$'\t' <<<"$1")" || fail "$WHO: $2: expected $3"
 }
 filemerge=com.apple.FileMerge/apple
 check() {  # check <plain report> <extension report>: both runs as expected

@@ -76,6 +76,13 @@ import Foundation
     @objc optional func getDoHUpstream(reply: @escaping (String) -> Void)
     func setDoHUpstream(url: String, reply: @escaping (Bool, String?) -> Void)
 
+    /// The rules the network extension is filtering with, as an encoded
+    /// `ExtensionHeldRules.accepted`; empty when it is not filtering (#181).
+    /// pf then leaves it the denies it would apply too widely. Optional because
+    /// older helpers do not have it; one that does not drops the call and
+    /// keeps every deny in pf.
+    @objc optional func setExtensionRules(_ rulesJSON: Data, reply: @escaping (Bool, String?) -> Void)
+
     func installPF(reply: @escaping (Bool, String?) -> Void)
     func uninstallPF(reply: @escaping (Bool, String?) -> Void)
     func flushAll(reply: @escaping (Bool, String?) -> Void)
@@ -124,6 +131,21 @@ import Foundation
     /// Optional because older helpers do not have it; the status says whether
     /// one does (`HelperStatus.systemDNS`).
     @objc optional func setSystemDNSEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
+
+    /// DNS rebind protection (#852). Optional because older helpers do not
+    /// have it; the status says whether one does (`rebindProtection`).
+    @objc optional func setRebindProtectionEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)
+
+    /// Sets the backup DNS over HTTPS server (#899); an empty URL removes it.
+    /// Optional because older helpers do not have it; the status says whether
+    /// one does, and which server is set (`HelperStatus.dohBackup`).
+    @objc optional func setDoHBackup(url: String, reply: @escaping (Bool, String?) -> Void)
+
+    /// How often the domain lists and address feeds are downloaded again
+    /// (#869), one of `BlocklistSchedule.choices`. Optional because older
+    /// helpers do not have it; the status says whether one does
+    /// (`HelperStatus.blocklistSchedule`).
+    @objc optional func setBlocklistRefreshInterval(hours: Int, reply: @escaping (Bool, String?) -> Void)
 
     func getInsightsRecordingEnabled(reply: @escaping (Bool) -> Void)
     func setInsightsRecordingEnabled(_ enabled: Bool, reply: @escaping (Bool, String?) -> Void)

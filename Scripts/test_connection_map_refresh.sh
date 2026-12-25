@@ -141,6 +141,7 @@ swiftc -O \
   -target arm64-apple-macos13.0 \
   "$ROOT"/Sources/Shared/*.swift \
   "$ENGINE" \
+  "$ROOT/Sources/GUI/Views/MonitorTree.swift" \
   "$GEOMETRY" \
   "$TMP/main.swift" \
   -lsqlite3 \

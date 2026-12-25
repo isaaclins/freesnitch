@@ -160,6 +160,10 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
     /// connection itself carries only the address (#168). Never a rule target:
     /// rules are written from `remoteHost` and `remoteIP`.
     public var resolvedName: String?
+    /// The bundle path of the app Apple's shared web process made this
+    /// connection for, when the app could find it (#881). For display only and
+    /// never a rule target: a rule for that process covers every app's pages.
+    public var webContentApp: String?
 
     public init(
         id: UUID = UUID(),
@@ -215,6 +219,16 @@ public struct Connection: Identifiable, Codable, Hashable, Sendable {
 }
 
 extension Connection {
+    /// "Safari" for a `webContentApp` of `/Applications/Safari.app/`.
+    public var webContentAppName: String? {
+        webContentApp.flatMap(Self.appName(ofBundle:))
+    }
+
+    public static func appName(ofBundle path: String) -> String? {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        return name.isEmpty ? nil : name
+    }
+
     /// One row per socket: the latest. The helper saves every open connection
     /// again on each poll, under a new id and with the bytes that socket had
     /// moved by then, so summing saved rows counted one socket once per poll
@@ -357,6 +371,10 @@ public struct ProfilePolicy: Hashable, Sendable {
     public let profileRules: [Rule]
     public let rules: [Rule]
     public let selectedBlocklistIDs: Set<UUID>
+    /// Set on the policy a switch, edit or delete returns: whether that change
+    /// turned any blocklist on or off. The lists are downloaded again only
+    /// then, never for a mode change (#859).
+    public var appliedBlocklistsChanged = false
 
     public init(
         profile: Profile,
@@ -457,6 +475,24 @@ public struct MonitorSourceFailure: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// How often the helper downloads the blocklists by itself, and when it does
+/// so next (#869).
+public struct BlocklistSchedule: Codable, Sendable, Equatable {
+    /// The choices the app offers. The helper refuses anything else, so a
+    /// caller can't make it download in a loop.
+    public static let choices = [1, 2, 4, 6, 12, 24, 48, 72, 168]
+    public static let defaultHours = 24
+
+    public var everyHours: Int
+    /// Nil while a download is running.
+    public var next: Date?
+
+    public init(everyHours: Int = defaultHours, next: Date? = nil) {
+        self.everyHours = everyHours
+        self.next = next
+    }
+}
+
 /// Where the switch "Use FreeFirewall for this Mac's DNS" stands (#160).
 public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// The user's setting.
@@ -472,7 +508,7 @@ public struct SystemDNSStatus: Codable, Sendable, Equatable {
     /// `unencryptedWindowMinutes` minutes because the DNS over HTTPS server
     /// could not answer them (#806). Nil from a helper that does not count.
     public var unencryptedRecently: Int?
-    /// The DNS tab's sentence says "10 minutes": change both together.
+    /// The DNS tab's sentences say "10 minutes": change them together.
     public static let unencryptedWindowMinutes = 10
 
     public init(enabled: Bool, pointed: Bool, skipped: [String] = [], problem: String? = nil,
@@ -482,6 +518,20 @@ public struct SystemDNSStatus: Codable, Sendable, Equatable {
         self.skipped = skipped
         self.problem = problem
         self.unencryptedRecently = unencryptedRecently
+    }
+}
+
+/// The optional second DNS over HTTPS server (#899).
+public struct DoHBackupStatus: Codable, Sendable, Equatable {
+    /// Its URL, nil when none is set.
+    public var url: String?
+    /// Lookups it answered in the last `SystemDNSStatus.unencryptedWindowMinutes`
+    /// minutes because the first server could not be reached.
+    public var answeredRecently: Int
+
+    public init(url: String? = nil, answeredRecently: Int = 0) {
+        self.url = url
+        self.answeredRecently = answeredRecently
     }
 }
 
@@ -573,7 +623,18 @@ public struct HelperStatus: Codable, Sendable {
     /// True when this helper answers `rememberRule`. Nil from helpers that
     /// predate it; the app then stores a remembered answer with `addRule`.
     public var answersRememberRule: Bool?
-    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil) {
+    /// Whether DNS rebind protection is on (#852). Nil from a helper that
+    /// predates it, so the app can hide the switch there.
+    public var rebindProtection: Bool?
+    /// The backup DNS over HTTPS server (#899). Nil from a helper that
+    /// predates it, so the app can hide the field there.
+    public var dohBackup: DoHBackupStatus?
+    /// Nil from a helper that predates the choice, so the app can hide it.
+    public var blocklistSchedule: BlocklistSchedule?
+    public init(version: String, running: Bool, pfctlActive: Bool, pfctlError: String? = nil, dnsProxyActive: Bool, dnsProxyPort: Int, activeRules: Int, blockedToday: Int, mode: AppMode = .alert, policyGeneration: UInt64? = nil, installedVersion: String? = nil, appPath: String? = nil, dnsProxyFailedListeners: [DNSListenerFailure]? = nil, connectionHistoryWriteFailure: ConnectionHistoryWriteFailure? = nil, monitorSourceFailures: [MonitorSourceFailure]? = nil, pfctlLeftover: Bool? = nil, pfAnchorAttached: Bool? = nil, answersRefreshOutcome: Bool? = nil, dnsQueries: Int? = nil, systemDNS: SystemDNSStatus? = nil, answersRememberRule: Bool? = nil, rebindProtection: Bool? = nil, blocklistSchedule: BlocklistSchedule? = nil, dohBackup: DoHBackupStatus? = nil) {
+        self.blocklistSchedule = blocklistSchedule
+        self.dohBackup = dohBackup
+        self.rebindProtection = rebindProtection
         self.answersRememberRule = answersRememberRule
         self.systemDNS = systemDNS
         self.answersRefreshOutcome = answersRefreshOutcome

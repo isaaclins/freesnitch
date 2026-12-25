@@ -106,7 +106,7 @@ expect(cliSnapshot.rules.contains { $0.id == rule.id }, "CLI-style returned snap
 expect(guiSnapshot.rules.contains { $0.id == rule.id }, "GUI external refresh lost the CLI mutation")
 expect(before.generation <= cliSnapshot.generation, "generation decreased during CLI mutation")
 expect(cliSnapshot.generation <= guiSnapshot.generation, "generation decreased during GUI refresh")
-store = nil
+RuleStore.closeForTesting(&store)
 let reopened = try RuleStore(path: path)
 let reopenedState = (try! reopened.policyState())
 expect(reopenedState.rules.contains { $0.id == rule.id }, "reopened store lost the committed mutation")

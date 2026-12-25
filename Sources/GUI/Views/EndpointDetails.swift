@@ -72,7 +72,7 @@ private struct EndpointAddressDetails: View {
                     LabeledContent("Network") { CopyableValue(value: organization) }
                 }
                 LabeledContent("ASN") { CopyableValue(value: network.asnText) }
-                LabeledContent("Address range") { CopyableValue(value: network.rangeText) }
+                rangeRow("Address range", network.rangeText)
             } else {
                 note(networkMissingText)
             }
@@ -91,6 +91,20 @@ private struct EndpointAddressDetails: View {
     /// its result can be reviewed in a screenshot.
     private var demoRunsLookup: Bool {
         DemoMode.isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_MONITOR_LOOKUP"] == "1"
+    }
+
+    /// Beside its label a range has too little room in a narrow summary and
+    /// broke inside a number, which reads as another address. Below the label
+    /// it has the whole width and breaks between the two ends.
+    private func rangeRow(_ label: LocalizedStringKey, _ range: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            LabeledContent(label) { CopyableValue(value: range).fixedSize() }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                CopyableValue(value: range)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
     }
 
     // MARK: Offline data
@@ -166,7 +180,7 @@ private struct EndpointAddressDetails: View {
                     LabeledContent("Registered to") { CopyableValue(value: owner) }
                 }
                 if let range = record.rangeText {
-                    LabeledContent("Registered range") { CopyableValue(value: range) }
+                    rangeRow("Registered range", range)
                 }
                 if let country = record.country {
                     LabeledContent("Registry country") {
@@ -256,17 +270,24 @@ enum EndpointOwnerLookup {
         guard let url = RDAPNetworkRecord.lookupURL(for: ip) else {
             return (nil, nil, String(localized: "not a public address"))
         }
+        return await registration(at: url)
+    }
+
+    /// `timeLimit` covers the whole answer, which is a few kilobytes: the
+    /// request's own timeout starts over whenever data arrives (#915).
+    static func registration(at url: URL, timeLimit: TimeInterval = 30) async -> (RDAPNetworkRecord?, String?, String?) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/rdap+json, application/json", forHTTPHeaderField: "Accept")
+        let session = URLSession.limited(toTotalSeconds: timeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // Read at most the cap, so a huge answer is never held in memory.
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             let host = response.url?.host
             var data = Data()
             for try await byte in bytes {
                 data.append(byte)
                 if data.count > RDAPNetworkRecord.maxBodyBytes {
-                    bytes.task.cancel()
                     return (nil, host, String(localized: "the registry's answer could not be read"))
                 }
             }

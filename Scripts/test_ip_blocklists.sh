@@ -103,7 +103,13 @@ func checkPFSyntax(_ name: String, _ anchor: String, _ checks: Checks) {
 /// match stops, and a tag sticks to the packet even when a later rule decides
 /// (pf.conf(5), `tag`). Only the outgoing forms the anchor writes are read;
 /// a line this can't read fails the check instead of being skipped.
-func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String], after: [String] = []) -> String? {
+///
+/// The packet is one that opens a connection, unless `open` is set: then it is
+/// a TCP packet without SYN, of a connection from `localPort` that pf has no
+/// state for. pf adds `flags S/SA` to a pass that keeps state, so only a pass
+/// written with `flags /S` takes that packet.
+func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String], after: [String] = [],
+                  open: Bool = false, localPort: Int = 50000) -> String? {
     let feedSet = IPBlocklistSet(entries: feed)
     var decision = "pass"
     var tag: String?
@@ -115,6 +121,13 @@ func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String
         var quick = false
         if words.first == "quick" { quick = true; words.removeFirst() }
         if Array(words.prefix(5)) == ["proto", "{", "tcp", "udp", "}"] { words.removeFirst(5) }
+        else if Array(words.prefix(2)) == ["proto", "tcp"] { words.removeFirst(2) }
+        var localPortMatches = true
+        if Array(words.prefix(4)) == ["from", "any", "port", "<"] {
+            guard words.count >= 5, let bound = Int(words[4]) else { return nil }
+            localPortMatches = localPort < bound
+            words.removeFirst(5)
+        }
         guard words.first == "to", words.count >= 2 else { return nil }
         let host = words[1]
         words.removeFirst(2)
@@ -134,6 +147,8 @@ func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String
         }
         var setsTag: String?
         var unlessTagged: String?
+        var openOnly = false
+        if Array(words.prefix(4)) == ["flags", "/S", "no", "state"] { openOnly = true; words.removeFirst(4) }
         while !words.isEmpty {
             if words.count >= 2, words[0] == "tag" { setsTag = words[1]; words.removeFirst(2) }
             else if words.count >= 3, words[0] == "!", words[1] == "tagged" { unlessTagged = words[2]; words.removeFirst(3) }
@@ -143,7 +158,8 @@ func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String
         if host == "any" { hostMatches = true }
         else if host == "<\(PFManager.ipBlocklistTable)>" { hostMatches = feedSet.contains(address) }
         else { hostMatches = IPBlocklistSet(entries: [host]).contains(address) }
-        guard hostMatches, rulePort == nil || rulePort == port else { continue }
+        guard hostMatches, localPortMatches, rulePort == nil || rulePort == port else { continue }
+        if verb == "pass" && openOnly != open { continue }
         if let unlessTagged, tag == unlessTagged { continue }
         if let setsTag { tag = setsTag }
         decision = verb
@@ -319,6 +335,117 @@ struct IPBlocklistHarness {
                       "a spaced comment that starts like element hiding must keep the name, got \(String(describing: spacedHash))")
         checks.expect(BlocklistManager.parse("||Dotted.example.^\n", maxEntries: 1) == ["dotted.example"],
                       "an Adblock name with a root dot must match the wire spelling")
+        // What the note in the Add Blocklist sheet promises (#857).
+        let noted = "plain.example\n0.0.0.0 hosts.example\n||adblock.example^\n*.wildcard.example\n"
+        let notedPolicy = DNSPolicy(mode: .silentAllow, blocklist: BlocklistManager.parse(noted, maxEntries: 10) ?? [])
+        for name in ["plain.example", "hosts.example", "adblock.example"] {
+            checks.expect(notedPolicy.verdict(forName: name) == .deny, "DNS must block \(name)")
+            checks.expect(notedPolicy.verdict(forName: "sub." + name) == .deny, "DNS must block subdomains of \(name)")
+        }
+        checks.expect(notedPolicy.verdict(forName: "sub.wildcard.example") == .deny, "DNS must block what a wildcard line names")
+        checks.expect(notedPolicy.verdict(forName: "wildcard.example") == .allow,
+                      "a wildcard line must leave its own name reachable; if it does not now, change the sheet's note")
+        // Wildcards and exceptions in every spelling a list uses (#866).
+        let wild = "*.Example.org.\n0.0.0.0 *.hosts.example\n||*.adblock.example^\n*.both.example\nboth.example\n"
+                 + "*\n*.\n||*^\nads*.example\n*ads.example\n||ads.*.example^\n*.ads.*\n*.*.example\n*.localhost\n"
+                 + "@@||excepted.example^\n@@||excepted.example^|\n@@plain.example\n"
+        let wildNames: Set<String> = ["*.example.org", "*.hosts.example", "*.adblock.example", "*.both.example", "both.example"]
+        let parsedWild = BlocklistManager.parse(wild, maxEntries: wildNames.count)
+        checks.expect(parsedWild == wildNames,
+                      "only leading wildcards may count as entries, got \(String(describing: parsedWild))")
+        let wildPolicy = DNSPolicy(mode: .silentAllow, blocklist: parsedWild ?? [])
+        for name in ["ads.example.org", "a.b.example.org", "x.hosts.example", "x.adblock.example", "both.example", "x.both.example"] {
+            checks.expect(wildPolicy.verdict(forName: name) == .deny, "DNS must block \(name)")
+        }
+        for name in ["example.org", "org", "badexample.org", "hosts.example", "adblock.example",
+                     "excepted.example", "x.excepted.example", "plain.example", "ads1.example"] {
+            checks.expect(wildPolicy.verdict(forName: name) == .allow, "DNS must not block \(name)")
+        }
+        checks.expect(wildPolicy.refusesAliasTarget("ads.example.org") && !wildPolicy.refusesAliasTarget("example.org"),
+                      "a wildcard must judge a CNAME target like a lookup")
+        // A wildcard whose options narrow it must not block everything below it.
+        let narrowed = "||*.top^$denyallow=good.top\n||*.shop^$third-party\n||*.kept.example^$important\n||*.end.example^|\n||*.bare.example$denyallow=a.bare.example\n"
+        checks.expect(BlocklistManager.parse(narrowed, maxEntries: 10) == ["*.kept.example", "*.end.example"],
+                      "a wildcard with narrowing options must be skipped")
+        checks.expect(BlocklistManager.parse("||*.off.example^\n||*.off.example^$badfilter\n||off.example^\n", maxEntries: 10) == ["off.example"],
+                      "$badfilter must switch off a wildcard rule, and only that one")
+        // Options without a "^" must not turn a plain name into an entry either.
+        let bare = BlocklistManager.parse("||plain.example$third-party\n||site.example$removeparam=x\n", maxEntries: 10) ?? []
+        checks.expect(!DNSPolicy.isBlocklisted("plain.example", in: bare) && !DNSPolicy.isBlocklisted("www.site.example", in: bare),
+                      "a name with options and no caret must not block the site")
+        // "Allow Anyway" on a wildcard entry opens it, and nothing else.
+        let wildAllow = BlocklistDomain.allowAnywayRule(for: "*.example.org", listName: "Wild")
+        checks.expect((try? RuleTransportBoundary.validate(rule: wildAllow)) != nil,
+                      "the helper must accept the rule Allow Anyway writes for a wildcard")
+        let wildAllowed = DNSPolicy(mode: .silentAllow, rules: [wildAllow], blocklist: parsedWild ?? [])
+        checks.expect(wildAllowed.verdict(forName: "ads.example.org") == .allow, "Allow Anyway must open a wildcard entry")
+        checks.expect(wildAllowed.verdict(forName: "x.hosts.example") == .deny, "Allow Anyway must leave other wildcards alone")
+        // Adblock rules that cover less than the whole name block nothing;
+        // options that change nothing for DNS keep the name (#872).
+        let narrowing = ["denyallow=cdn.example", "third-party", "3p", "~third-party", "script,image", "popup",
+                         "domain=a.example|b.example", "dnstype=AAAA", "dnstype=~A", "client=10.0.0.1",
+                         "important,third-party", "all,domain=a.example", "badfilter,third-party", "unknown"]
+        for option in narrowing {
+            checks.expect(BlocklistManager.parse("||narrow.example^$\(option)\nkept.example\n", maxEntries: 10) == ["kept.example"],
+                          "an Adblock rule with $\(option) must not block the whole name")
+        }
+        for path in ["^*/ads.js", "^path", "^*", "/ads.js", "^*/ads.js$important"] {
+            checks.expect(BlocklistManager.parse("||narrow.example\(path)\n", maxEntries: 10) == [],
+                          "an Adblock rule for \(path) must not block the whole name")
+        }
+        for tail in ["", "^", "|", "^|", "$all", "^$important", "^$IMPORTANT", "^|$important", "^$all", "^$doc", "^$document,important"] {
+            checks.expect(BlocklistManager.parse("||Whole.example\(tail)\n", maxEntries: 10) == ["whole.example"],
+                          "an Adblock rule ending in '\(tail)' must block the name")
+        }
+        // The same rules written without the `||` (#912): they block the name
+        // they spell out, or nothing, and never count as a dead entry.
+        for tail in ["^", "|", "^|", "$all", "^$important", "^$document,important", "^ # note"] {
+            let bare = BlocklistManager.parse("Bare.example\(tail)\n", maxEntries: 10)
+            checks.expect(bare == ["bare.example"],
+                          "'Bare.example\(tail)' must block the name, got \(String(describing: bare))")
+            let policy = DNSPolicy(mode: .silentAllow, blocklist: bare ?? [])
+            checks.expect(policy.verdict(forName: "bare.example") == .deny && policy.verdict(forName: "sub.bare.example") == .deny,
+                          "DNS must block bare.example and its subdomains for '\(tail)'")
+            checks.expect(policy.verdict(forName: "example") == .allow && policy.verdict(forName: "notbare.example") == .allow,
+                          "'Bare.example\(tail)' must block nothing outside bare.example")
+        }
+        for option in narrowing {
+            for name in ["narrow.example", "*.narrow.example"] {
+                checks.expect(BlocklistManager.parse("\(name)^$\(option)\nkept.example\n", maxEntries: 10) == ["kept.example"],
+                              "\(name)^ with $\(option) must not block or count")
+            }
+        }
+        // With a leading "*." they block the names below, never the name itself.
+        for tail in ["", "^", "|", "^|", "$all", "^$important"] {
+            let below = BlocklistManager.parse("*.Below.example\(tail)\n", maxEntries: 10)
+            checks.expect(below == ["*.below.example"],
+                          "'*.Below.example\(tail)' must keep its wildcard, got \(String(describing: below))")
+            let policy = DNSPolicy(mode: .silentAllow, blocklist: below ?? [])
+            checks.expect(policy.verdict(forName: "sub.below.example") == .deny && policy.verdict(forName: "below.example") == .allow,
+                          "'*.Below.example\(tail)' must block the subdomains only")
+        }
+        checks.expect(BlocklistManager.parse("*.off.example^\n||*.off.example^\noff.example^\n*.off.example^$badfilter\n", maxEntries: 10)
+                        == ["off.example"],
+                      "$badfilter without the || must switch off the wildcard, and only that")
+        for dead in ["*.192.0.2.1^", "*..example.org^", "*.example.org:8080^", "||ads*.example.org^", "*example.org^",
+                     ".example.org^", ".example.org", "|example.org^", "|https://example.org^", "example.org^*/ads.js",
+                     "example.org:8080^", "||example.org:8080^", "banner^", "com^", "example.org^$csp=script-src 'self'",
+                     "example.org^$important other", "*.example.org^$badfilter", "0.0.0.0 ads*.example.org", "ads..example.org",
+                     "192.0.2.1^", "||192.0.2.1^", "192.0.2.1"] {
+            let parsed = BlocklistManager.parse(dead + "\nkept.example\n", maxEntries: 1)
+            checks.expect(parsed == ["kept.example"],
+                          "'\(dead)' must not block or count, got \(String(describing: parsed))")
+        }
+        checks.expect(BlocklistManager.parse("_dmarc.my-site.example\nm\u{FC}ller.example\nzip\n", maxEntries: 3)
+                        == ["_dmarc.my-site.example", "m\u{FC}ller.example", "zip"],
+                      "plain names must stay as they are")
+        checks.expect(BlocklistManager.parse("off.example^\noff.example^$badfilter\n", maxEntries: 10) == [],
+                      "$badfilter must also switch off a rule without the ||")
+        // `$badfilter` switches off its own rule, wherever it stands.
+        let switchedOff = "||early.example^$badfilter\n||early.example^\n||late.example^$important\n"
+                        + "||late.example.^$important,badfilter\n||sub.late.example^\n||alone.example^$badfilter\n"
+        checks.expect(BlocklistManager.parse(switchedOff, maxEntries: 10) == ["sub.late.example"],
+                      "$badfilter must switch its rule off and block nothing itself")
         checks.expect(BlocklistManager.parse("ads.example.\nads.example\n", maxEntries: 1) == ["ads.example"],
                       "dotted and dotless plain-domain spellings must count as one entry")
 
@@ -858,6 +985,80 @@ struct IPBlocklistHarness {
         checks.expect(pfDecidesOut(outgoing, to: "203.0.113.71", port: 443, feed: ["203.0.113.0/24"],
                                    after: ["block out quick proto { tcp udp } to 203.0.113.71"]) == "pass",
                       "an allow for every app keeps quick, so it still decides before /etc/pf.conf")
+
+        // #935: a TCP connection that was open before the anchor was loaded
+        // has no state, so an allow must also take its packets, or a
+        // lower-priority deny cuts it. It may take nothing the allow doesn't
+        // cover, and may not open a connection.
+        let openFeed = ["198.51.100.0/24"]
+        let openDeny = Rule(remoteIP: "203.0.113.0/24", direction: .any, action: .deny, scope: .ip, priority: 50)
+        func openAllow(_ address: String, port: Int? = nil, app: String? = nil, host: String? = nil,
+                       _ direction: RuleDirection) -> Rule {
+            Rule(processBundleId: app, remoteHost: host, remoteIP: address, remotePort: port,
+                 direction: direction, action: .allow, scope: .ip, priority: 100)
+        }
+        let openAnchor = pf.renderAnchor(rules: [
+            openDeny,
+            openAllow("203.0.113.7", .outgoing),
+            openAllow("203.0.113.8", port: 443, .outgoing),
+            openAllow("203.0.113.9", .any),
+            openAllow("203.0.113.10", .incoming),
+            openAllow("203.0.113.11", app: "com.example.client", .outgoing),
+            openAllow("198.51.100.11", app: "com.example.client", .outgoing),
+            openAllow("198.51.100.12", app: "com.example.server", .incoming),
+            openAllow("198.51.100.13", host: "api.example.org", .outgoing)
+        ], ipBlocklist: IPBlocklistSet(entries: openFeed), resolverAddresses: ["198.51.100.53"])
+        checkPFSyntax("open-connections", openAnchor, checks)
+        func openPacket(_ address: String, _ port: Int = 443, from localPort: Int = 50000, in anchor: String? = nil,
+                        after: [String] = []) -> String? {
+            pfDecidesOut(anchor ?? openAnchor, to: address, port: port, feed: openFeed, after: after,
+                         open: true, localPort: localPort)
+        }
+        for (address, port, localPort, expected, why) in [
+            ("203.0.113.7", 443, 50000, "pass", "an open connection to an allowed address must survive a lower-priority deny"),
+            ("203.0.113.8", 443, 50000, "pass", "an allow with a port must keep an open connection to that port"),
+            ("203.0.113.8", 80, 50000, "block", "an allow with a port must not keep an open connection to another port"),
+            ("203.0.113.9", 443, 50000, "pass", "an allow both ways must keep an open connection"),
+            ("203.0.113.6", 443, 50000, "block", "the deny must still cut an open connection to every other address"),
+            ("203.0.113.10", 51000, 22, "pass", "an incoming allow must keep a connection the peer has open to a service here"),
+            ("203.0.113.10", 443, 50000, "block", "an incoming allow must not keep this Mac's own connection to the peer"),
+            ("203.0.113.11", 443, 50000, "block", "an app's allow must not beat an every-app deny for an open connection either"),
+            ("198.51.100.11", 443, 50000, "pass", "an app's allow must keep an open connection past the feed"),
+            ("198.51.100.12", 51000, 22, "pass", "an app's incoming allow must keep an open connection past the feed"),
+            ("198.51.100.12", 443, 50000, "block", "an app's incoming allow must not let this Mac's own connection past the feed"),
+            ("198.51.100.13", 443, 50000, "pass", "an allow with a hostname and an address must keep an open connection past the feed"),
+            ("198.51.100.14", 443, 50000, "block", "the feed must still cut an open connection to every other address in it"),
+            ("198.51.100.53", 443, 50000, "pass", "an open connection to the configured resolver must survive the feed"),
+            ("198.51.100.14", 53, 50000, "pass", "an open DNS connection must survive the feed")
+        ] {
+            let got = openPacket(address, port, from: localPort)
+            checks.expect(got == expected, "\(why), got \(got ?? "an unreadable line")")
+        }
+        checks.expect(openPacket("198.51.100.11", after: ["block out quick proto { tcp udp } to 198.51.100.11"]) == "block",
+                      "a block after the anchor must still win over an app's allow for an open connection")
+        checks.expect(pfDecidesOut(openAnchor, to: "203.0.113.10", port: 443, feed: openFeed, localPort: 22) == "block",
+                      "an incoming allow must not let this Mac open a connection to the peer")
+        var higherDeny = openDeny
+        higherDeny.priority = 200
+        let cutAnchor = pf.renderAnchor(rules: [openAllow("203.0.113.7", .any), higherDeny])
+        checks.expect(openPacket("203.0.113.7", in: cutAnchor) == "block",
+                      "a higher-priority deny must still cut an open connection")
+        // The exact lines: every pass that skips state is for TCP without SYN,
+        // going out. A state made midway would lack the window scale, and one
+        // that took a SYN would open connections pf doesn't track.
+        let openLines = openAnchor.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") && ($0.contains("flags /S") || $0.contains("no state")) }
+        checks.expect(openLines == [
+            "pass out quick proto tcp to 203.0.113.7 flags /S no state",
+            "pass out quick proto tcp to 203.0.113.8 port 443 flags /S no state",
+            "pass out quick proto tcp to 203.0.113.9 flags /S no state",
+            "pass out quick proto tcp from any port < 49152 to 203.0.113.10 flags /S no state",
+            "pass out proto tcp to 203.0.113.11 flags /S no state tag freesnitch_app_allow",
+            "pass out proto tcp to 198.51.100.11 flags /S no state tag freesnitch_app_allow",
+            "pass out proto tcp from any port < 49152 to 198.51.100.12 flags /S no state tag freesnitch_app_allow",
+            "pass out proto tcp to 198.51.100.13 flags /S no state tag freesnitch_app_allow",
+            "pass out quick proto tcp to any port 53 flags /S no state",
+            "pass out quick proto tcp to 198.51.100.53 flags /S no state"
+        ], "the passes for open connections must be exactly these, got \(openLines)")
 
         // A temporary rule leaves pf when it expires, as it leaves the matcher,
         // and the next expiry is when the anchor must be rendered again
@@ -1880,6 +2081,63 @@ struct IPBlocklistHarness {
         // A clock set back is treated as due, not as "wait until it catches up".
         advance(-7 * BlocklistManager.scheduledRefreshInterval)
         checks.expect(await scheduled.refreshIfDue(), "a clock set back must not stall the schedule")
+
+        // The user picks how often (#869). Each interval downloads when it is
+        // over and not before, and the time the app shows is that moment.
+        checks.expect(scheduled.schedule.everyHours == 24, "without a choice the lists must update once a day")
+        for hours in BlocklistSchedule.choices {
+            try? scheduled.setRefreshInterval(hours: hours)
+            await scheduled.refreshAll()
+            let interval = TimeInterval(hours) * 60 * 60
+            checks.expect(scheduled.schedule == BlocklistSchedule(everyHours: hours, next: scheduled.clock().addingTimeInterval(interval)),
+                          "every \(hours) h: the next update must be one interval after a clean download")
+            advance(interval - 60)
+            checks.expect(!(await scheduled.refreshIfDue()), "every \(hours) h: nothing must download before the interval is over")
+            advance(60)
+            checks.expect(await scheduled.refreshIfDue(), "every \(hours) h: the lists must download once the interval is over")
+        }
+        // A shorter interval counts from the last download, so it can be due.
+        advance(3 * 60 * 60)
+        checks.expect(!(await scheduled.refreshIfDue()), "three hours into a week nothing is due")
+        try? scheduled.setRefreshInterval(hours: 2)
+        checks.expect(scheduled.schedule.next == scheduled.clock(), "a shorter interval that is already over must read as due now")
+        checks.expect(await scheduled.refreshIfDue(), "a shorter interval that is already over must download at once")
+        // Switching a feed on whose download fails brings the retry forward,
+        // and the app is told so it can show the new time.
+        try? scheduled.setRefreshInterval(hours: 24)
+        await scheduled.refreshAll()
+        let workingFetcher = scheduled.ipFeedFetcher
+        scheduled.ipFeedFetcher = { _ in .failure("simulated network unreachable") }
+        let scheduleSignals = DownloadCounter()
+        scheduled.onScheduleChanged = { scheduleSignals.bump() }
+        _ = await scheduled.toggleIPFeedAndRefresh(idString: feedID, enabled: true)
+        checks.expect(scheduled.schedule.next == scheduled.clock().addingTimeInterval(BlocklistManager.failedRefreshRetryInterval),
+                      "a switched feed that fails to download must show its retry in an hour")
+        checks.expect(scheduleSignals.count > 0, "switching a feed must tell the app that the next update moved")
+        scheduled.onScheduleChanged = nil
+        scheduled.ipFeedFetcher = workingFetcher
+        try? scheduled.setRefreshInterval(hours: 2)
+        // After a sleep the first tick waits for the network, the next downloads.
+        await scheduled.refreshAll()
+        await scheduled.scheduledTick()
+        advance(8 * 60 * 60)
+        checks.expect(!(await scheduled.scheduledTick()), "the first tick after a sleep must not download before the network is back")
+        advance(BlocklistManager.tickInterval)
+        checks.expect(await scheduled.scheduledTick(), "the second tick after a sleep must download what is due")
+        // The choice outlives the helper; a stored value that is no choice doesn't count.
+        checks.expect(BlocklistManager(store: store).schedule.everyHours == 2, "a restarted helper must keep the chosen interval")
+        try? store.setSetting(BlocklistManager.refreshHoursSettingKey, "0")
+        checks.expect(BlocklistManager(store: store).schedule.everyHours == 24, "an unusable saved interval must fall back to a day")
+        // Failures are retried on a weekly schedule too, at least once a day,
+        // and never later than a short interval would download anyway.
+        let hour = BlocklistManager.failedRefreshRetryInterval
+        checks.expect(BlocklistManager.scheduledWait(afterFailuresInARow: 1, interval: 168 * hour) == hour
+                        && BlocklistManager.scheduledWait(afterFailuresInARow: 40, interval: 168 * hour) == 24 * hour,
+                      "a weekly schedule must retry a failure after an hour and at least daily")
+        checks.expect(BlocklistManager.scheduledWait(afterFailuresInARow: 40, interval: 2 * hour) == 2 * hour,
+                      "a failure must not stretch a two hour schedule")
+        try? scheduled.setRefreshInterval(hours: 24)
+        await scheduled.refreshAll()
 
         // 8. Size and time. A feed of this size is ordinary for this data.
         // Wall-clock limits only apply in the opt-in benchmark (issue #356):

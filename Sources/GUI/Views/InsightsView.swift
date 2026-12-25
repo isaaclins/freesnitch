@@ -64,7 +64,7 @@ struct InsightsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete History", role: .destructive) { model.purge() }
         } message: {
-            Text("This removes every recorded connection, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone.")
+            Text("This removes every recorded connection, every name lookup, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone.")
         }
     }
 
@@ -81,45 +81,20 @@ struct InsightsView: View {
                                    accessibilityLabel: String(localized: "Section"))
                 .onChange(of: model.section) { _ in model.reload() }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 0)
 
-            // Both words stay whole: a squeezed bar broke "Record history"
-            // into "Rec / ord his- / tory" and cut "Delete History…" short.
-            // Where the labels don't fit, Delete History falls back to an
-            // icon first and the switch drops its label only after that, with
-            // their names kept for VoiceOver and the tooltip, instead of
-            // pushing the window wider (#443).
-            ViewThatFits(in: .horizontal) {
-                trailingControls(iconDelete: false, labelledSwitch: true)
-                trailingControls(iconDelete: true, labelledSwitch: true)
-                trailingControls(iconDelete: true, labelledSwitch: false)
+            // Every app is one more helper query, so a long range can take a
+            // moment: say it is working. Its room is always kept, so the bar
+            // does not move mid-export (#443), and the menu stays usable.
+            ZStack {
+                if model.isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .help("Collecting the domains for the export")
+                }
             }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
-    }
+            .frame(width: 16, height: 16)
 
-    // A switch is named for what it does, not for the state it is in, and
-    // deleting history is called deleting history. "Recording" and "Purge…"
-    // were the developer's words for both (#136).
-    private var recordToggle: some View {
-        Toggle("Record history", isOn: Binding(get: { model.recordingEnabled ?? false },
-                                               set: { model.setRecording($0) }))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            // Unknown is not on: when the helper can't read the setting the
-            // switch can't claim either state, so it waits for a read that
-            // works (#267).
-            .disabled(model.recordingEnabled == nil || model.recordingChangePending)
-            .help(model.recordingUnreadable
-                  ? Text("FreeFirewall could not read whether history is being recorded.")
-                  : Text("Record connection history. Rules and blocking are unaffected."))
-    }
-
-    /// The controls that scope what the section shows, with Delete History as
-    /// a button or an icon and the switch with or without its label.
-    private func trailingControls(iconDelete: Bool, labelledSwitch: Bool) -> some View {
-        HStack(spacing: 10) {
             Picker("Range", selection: $model.range) {
                 ForEach(InsightsRange.allCases) { range in
                     Text(range.label).tag(range)
@@ -130,83 +105,52 @@ struct InsightsView: View {
             .fixedSize()
             .onChange(of: model.range) { _ in model.reload() }
 
-            if labelledSwitch {
-                recordToggle.fixedSize()
-            } else {
-                recordToggle.labelsHidden()
-            }
+            moreMenu
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
 
+    /// Everything that is not about what the page shows right now: the
+    /// recording switch, the export, the notes and Delete History. Side by
+    /// side in the bar they were five controls competing with the four
+    /// sections (#874). Recording being off is said on the page itself.
+    private var moreMenu: some View {
+        Menu {
+            // A switch is named for what it does, not for the state it is in
+            // (#136). Unknown is not on: when the helper can't read the
+            // setting the switch waits for a read that works (#267).
+            Toggle("Record history", isOn: Binding(get: { model.recordingEnabled ?? false },
+                                                   set: { model.setRecording($0) }))
+                .disabled(model.recordingEnabled == nil || model.recordingChangePending)
+            Divider()
             // The domains each app reached in this range, for an inventory or a
             // DNS filter elsewhere (#195). Every app, not just the loaded page.
-            Menu {
-                Button("Export Domains as CSV\u{2026}") { model.export(.csv) }
-                Button("Export Domains as JSON\u{2026}") { model.export(.json) }
-            } label: {
-                Image(systemName: "square.and.arrow.up")
+            Button("Export Domains as CSV\u{2026}") { model.export(.csv) }
+                .disabled(model.isExporting)
+            Button("Export Domains as JSON\u{2026}") { model.export(.json) }
+                .disabled(model.isExporting)
+            Divider()
+            Button("Reload") { model.reload() }
+            Button("About this data") { showingSourceNote = true }
+            Divider()
+            Button("Delete History…", role: .destructive) { model.confirmingPurge = true }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Recording, export and history")
+        .accessibilityLabel("Recording, export and history")
+        .popover(isPresented: $showingSourceNote, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.sourceNote)
+                Text(model.namingNote)
             }
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(model.isExporting)
-            .help("Export the domains each app reached in this range")
-            .accessibilityLabel("Export domains")
-            // Every app is one more helper query, so a long range can take a
-            // moment: say it is working instead of only greying out. Over the
-            // menu, not in its label, which macOS draws as a static image, and
-            // not beside it, where it would widen the bar mid-export and could
-            // tip it into its icon-only form and back (#443).
-            .opacity(model.isExporting ? 0 : 1)
-            .overlay {
-                if model.isExporting {
-                    ProgressView()
-                        .controlSize(.small)
-                        .help("Collecting the domains for the export")
-                }
-            }
-
-            Button {
-                model.reload()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .help("Reload")
-            .accessibilityLabel("Reload")
-
-            // The two lines of fine print that used to be pinned across the
-            // bottom of every tab live here, one click away from the controls
-            // they describe (#126).
-            Button {
-                showingSourceNote = true
-            } label: {
-                Image(systemName: "info.circle")
-            }
-            .buttonStyle(.borderless)
-            .help("About this data")
-            .accessibilityLabel("About this data")
-            .popover(isPresented: $showingSourceNote, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(model.sourceNote)
-                    Text(model.namingNote)
-                }
-                .font(.callout)
-                .frame(width: 320, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
-            }
-
-            if iconDelete {
-                Button(role: .destructive) {
-                    model.confirmingPurge = true
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .help("Delete History…")
-                .accessibilityLabel("Delete History")
-            } else {
-                Button("Delete History…", role: .destructive) {
-                    model.confirmingPurge = true
-                }
-                .fixedSize()
-            }
+            .font(.callout)
+            .frame(width: 320, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(14)
         }
     }
 
@@ -216,11 +160,22 @@ struct InsightsView: View {
     /// take space when there is something to say.
     @ViewBuilder private var notices: some View {
         let hasNotice = notBlockingMessage != nil || model.errorMessage != nil || model.ruleAddedMessage != nil
-            || model.exportMessage != nil
+            || model.exportMessage != nil || model.recordingEnabled == false || showsRecordingUnreadable
         if hasNotice {
             VStack(spacing: 8) {
                 if let message = notBlockingMessage {
                     NoticeCard(title: message, icon: "exclamationmark.shield", tint: .orange)
+                }
+                // The switch lives in a menu, so the page says when no new
+                // history is coming in (#874).
+                if model.recordingEnabled == false {
+                    NoticeCard(title: String(localized: "History is not being recorded"),
+                               icon: "record.circle", tint: .orange,
+                               actionTitle: String(localized: "Record History"),
+                               actionEnabled: !model.recordingChangePending) { model.setRecording(true) }
+                } else if showsRecordingUnreadable {
+                    NoticeCard(title: String(localized: "FreeFirewall could not read whether history is being recorded."),
+                               icon: "record.circle", tint: .orange)
                 }
                 if let error = model.errorMessage {
                     NoticeCard(title: error, icon: "exclamationmark.triangle", tint: .red)
@@ -240,6 +195,12 @@ struct InsightsView: View {
         }
     }
 
+    /// A helper that is missing or failed to answer has its own banner or error
+    /// card, and that explains this too. Said on its own only without one.
+    private var showsRecordingUnreadable: Bool {
+        model.recordingUnreadable && state.helperConnected && model.errorMessage == nil
+    }
+
     /// The count of changed apps rides on the segment that shows them, the way
     /// Mail puts a count on the mailbox, instead of a banner that announced the
     /// number without offering a way to go and look (#89). It is not a real
@@ -252,7 +213,7 @@ struct InsightsView: View {
 
     private var notBlockingMessage: String? {
         if !state.enforcementEnabled {
-            return String(localized: "FreeFirewall is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force.")
+            return String(localized: "Enforcement is off: blocklists do nothing, and rules only apply to new connections. Insights still records.")
         }
         switch state.mode {
         case .silentAllow:
@@ -267,6 +228,9 @@ struct InsightsView: View {
     @ViewBuilder private var content: some View {
         switch model.section {
         case .apps: appsSection
+        case .log:
+            InsightsLogView(range: model.range, reloadCount: model.reloadCount,
+                            onAdd: { model.add($0) }, onNewRule: { newRule(for: $0) })
         case .unresolved: unresolvedSection
         case .proposals: proposalsSection
         case .findings: findingsSection
@@ -278,8 +242,7 @@ struct InsightsView: View {
     private var appsSection: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                sectionTitle(String(localized: "Apps"), subtitle: String(localized: "\(model.apps.count) recorded"),
-                             note: String(localized: "Every app that went online in this range. Select one to see where it connected."))
+                sectionTitle(String(localized: "Apps"), subtitle: String(localized: "\(model.apps.count) recorded"))
                 if model.apps.isEmpty && !model.isLoading {
                     emptyState(String(localized: "Nothing recorded in this range yet."))
                 } else {
@@ -385,18 +348,21 @@ struct InsightsView: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.displayName).font(.body).lineLimit(1)
-                // Short enough to survive the list's width. The long form
-                // truncated inside a word ("4.8k connecti..."), which reads as
-                // a layout bug rather than as an abbreviation (#102).
-                Text("\(app.destinationCount) destinations, \(PSFormat.compactCount(app.connectionCount)) connections")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    .help("\(app.destinationCount) destinations, \(app.connectionCount) connections")
-                if app.blockedCount > 0 {
-                    Label("\(PSFormat.compactCount(app.blockedCount)) blocked", systemImage: "xmark.octagon.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.caption).foregroundStyle(.red).lineLimit(1)
-                        .help("FreeFirewall blocked \(app.blockedCount) connections from this app in this range.")
+                // One short line. Every count is on the tooltip, and the
+                // totals head the list on the right (#874).
+                HStack(spacing: 6) {
+                    Text("\(app.destinationCount) destinations")
+                        .foregroundStyle(.secondary)
+                    if app.blockedCount > 0 {
+                        Text("\(PSFormat.compactCount(app.blockedCount)) blocked")
+                            .foregroundStyle(.red)
+                            // In a narrow row the other count gives way.
+                            .layoutPriority(1)
+                            .help("FreeFirewall blocked \(app.blockedCount) connections from this app in this range.")
+                    }
                 }
+                .font(.caption).lineLimit(1)
+                .help("\(app.destinationCount) destinations, \(app.connectionCount) connections")
             }
             Spacer()
             Text(PSFormat.bytes(app.bytesIn + app.bytesOut))
@@ -404,66 +370,83 @@ struct InsightsView: View {
         }
     }
 
-    /// Data only. The action lives under the list, where it works: a button
-    /// placed in a `List` row never receives the click in this app, so the one
-    /// that used to sit on every row was both noise and inert (#102, #106).
+    /// One line: what FreeFirewall did, where, how often and how much. The
+    /// address, the exact split and the other apps are in the strip under the
+    /// list for the selected row, so they are not repeated on every row (#874).
+    /// The actions live there too: a button in a `List` row never receives the
+    /// click in this app (#102, #106).
     private func destinationRow(_ destination: InsightsDestinationSummary, app: InsightsAppSummary) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(destination.displayName).font(.body)
-                if !destination.isNameKnown {
-                    PSChip(String(localized: "No DNS name seen"), color: .orange, icon: "questionmark.circle")
-                }
-                Spacer()
-                decisionChip(destination)
-                Text("\(PSFormat.compactCount(destination.connectionCount)) connections")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                Text(PSFormat.bytes(destination.bytesIn + destination.bytesOut))
-                    .font(.caption).foregroundStyle(.tertiary).monospacedDigit()
-            }
-            HStack(spacing: 8) {
-                if let note = destination.correlationNote {
-                    PSChip(note, color: .accentColor, icon: "person.2")
-                }
-                if destination.isNameKnown, let ip = destination.remoteIP {
-                    Text(ip).font(.caption.monospaced()).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
+        HStack(spacing: 8) {
+            decisionIcon(destination)
+                .frame(width: 16)
+            Text(destination.displayName).font(.body)
+                .lineLimit(1).truncationMode(.middle)
+                .help(destination.displayName)
+            Spacer(minLength: 8)
+            blockedLabel(destination)
+                .font(.caption).monospacedDigit().fixedSize()
+            Text("\(PSFormat.compactCount(destination.connectionCount)) connections")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+            Text(PSFormat.bytes(destination.bytesIn + destination.bytesOut))
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .frame(minWidth: 64, alignment: .trailing).fixedSize()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
     }
 
     /// What FreeFirewall did with the connections in this row (#447). Rows with
     /// no recorded decision (from before decisions were kept) show nothing,
     /// rather than a guess.
     @ViewBuilder
-    private func decisionChip(_ destination: InsightsDestinationSummary) -> some View {
+    private func decisionIcon(_ destination: InsightsDestinationSummary) -> some View {
         if let counts = destination.decisions {
             Group {
                 switch counts.status(total: destination.connectionCount) {
                 case .allowed:
-                    PSChip(String(localized: "Allowed"), color: .green, icon: "checkmark.circle.fill")
+                    Image(systemName: "checkmark").foregroundStyle(.green)
+                        .accessibilityLabel("Allowed")
                 case .blocked:
-                    PSChip(String(localized: "Blocked"), color: .red, icon: "xmark.octagon.fill")
-                case .mixed(let blocked, let total):
-                    PSChip(String(localized: "\(PSFormat.compactCount(blocked)) of \(PSFormat.compactCount(total)) blocked"),
-                           color: .orange, icon: "xmark.octagon")
+                    Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                        .accessibilityLabel("Blocked")
+                case .mixed:
+                    Image(systemName: "xmark.octagon").foregroundStyle(.orange)
+                        .accessibilityHidden(true)
                 case .notBlocked:
-                    PSChip(String(localized: "Not blocked"), color: .green, icon: "checkmark.circle")
+                    Image(systemName: "checkmark").foregroundStyle(.green)
+                        .accessibilityLabel("Not blocked")
                 case .unfiltered:
-                    PSChip(String(localized: "Not filtered"), color: .secondary, icon: "minus.circle")
+                    Image(systemName: "minus").foregroundStyle(.secondary)
+                        .accessibilityLabel("Not filtered")
                 case .unknown:
-                    EmptyView()
+                    Color.clear.accessibilityHidden(true)
                 }
             }
-            .help(Self.decisionHelp(counts, total: destination.connectionCount))
+            .help(Self.decisionParts(counts, total: destination.connectionCount).joined(separator: "\n"))
+        } else {
+            Color.clear.accessibilityHidden(true)
         }
     }
 
-    /// The exact split behind the chip, including connections recorded
+    /// Words only where something was blocked. "Allowed" on nearly every row
+    /// hid the few rows that were not.
+    @ViewBuilder
+    private func blockedLabel(_ destination: InsightsDestinationSummary) -> some View {
+        if let counts = destination.decisions {
+            switch counts.status(total: destination.connectionCount) {
+            case .blocked:
+                Text("Blocked").foregroundStyle(.red).accessibilityHidden(true)
+            case .mixed(let blocked, let total):
+                Text("\(PSFormat.compactCount(blocked)) of \(PSFormat.compactCount(total)) blocked")
+                    .foregroundStyle(.orange)
+            case .allowed, .notBlocked, .unfiltered, .unknown:
+                EmptyView()
+            }
+        }
+    }
+
+    /// The exact split behind the icon, including connections recorded
     /// before decisions were kept.
-    static func decisionHelp(_ counts: InsightsDecisionCounts, total: Int) -> String {
+    static func decisionParts(_ counts: InsightsDecisionCounts, total: Int) -> [String] {
         var parts: [String] = []
         if counts.allowed > 0 { parts.append(String(localized: "\(counts.allowed) connections allowed")) }
         if counts.blocked > 0 { parts.append(String(localized: "\(counts.blocked) connections blocked")) }
@@ -474,58 +457,88 @@ struct InsightsView: View {
         if unknown > 0 {
             parts.append(String(localized: "\(unknown) connections recorded before FreeFirewall kept decisions"))
         }
-        return parts.joined(separator: "\n")
+        return parts
     }
 
-    /// Acts on the selected row, the way Mail's toolbar acts on the selected
-    /// message. Says what it needs when nothing is selected instead of being
-    /// silently inert (#106).
+    /// The selected destination in full, with what can be done about it. Says
+    /// what it needs when nothing is selected instead of being silently inert
+    /// (#106). Always the same height, so selecting a row moves nothing.
+    @ViewBuilder
     private func destinationFooter(app: InsightsAppSummary) -> some View {
+        if model.hasMoreDestinations && !model.isAtPageLimit(loaded: model.destinations.count) {
+            HStack {
+                Button("Load more destinations") { model.loadMoreDestinations() }
+                    .controlSize(.small)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+        Divider()
         HStack(spacing: 8) {
-            Button("New Rule\u{2026}") {
-                guard let id = selectedDestinationID,
-                      let destination = model.destinations.first(where: { $0.id == id }) else { return }
-                newRule(app: app, domain: destination.resolvedDomain, ip: destination.remoteIP)
+            if let destination = selectedDestination {
+                let details = Self.destinationDetails(destination)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(destination.displayName)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(destination.displayName)
+                    Text(details)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .help(details)
+                }
+                .textSelection(.enabled)
+            } else {
+                Text("Select a destination to see its address or make a rule for it.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
-            .controlSize(.small)
-            .disabled(selectedDestinationID == nil)
-            .help(selectedDestinationID == nil
-                  ? "Select a destination first."
-                  : "Make a rule for the selected destination, with the app and address already filled in.")
-            Button("Suggest a Rule\u{2026}") {
-                guard let id = selectedDestinationID,
-                      let destination = model.destinations.first(where: { $0.id == id }) else { return }
-                model.proposeRule(for: destination, app: app)
-            }
-            .controlSize(.small)
-            .disabled(selectedDestinationID == nil)
-            .help(selectedDestinationID == nil
-                  ? "Select a destination first."
-                  : "Draft a rule for the selected destination. Nothing is enforced until you accept it.")
+            Spacer(minLength: 8)
             if let shared = selectedSharedDestination {
                 Button("Show Apps\u{2026}") {
                     selectedReachingAppID = nil
                     model.showApps(reaching: shared)
                 }
-                .controlSize(.small)
+                .fixedSize()
                 .help("See every app that reached \(shared.displayName) in this range.")
             }
-            Spacer(minLength: 8)
-            if model.hasMoreDestinations && !model.isAtPageLimit(loaded: model.destinations.count) {
-                Button("Load more destinations") { model.loadMoreDestinations() }
-                    .controlSize(.small)
+            Button("New Rule\u{2026}") {
+                guard let destination = selectedDestination else { return }
+                newRule(app: app, domain: destination.resolvedDomain, ip: destination.remoteIP)
             }
+            .fixedSize()
+            .disabled(selectedDestination == nil)
+            .help(selectedDestination == nil
+                  ? "Select a destination first."
+                  : "Make a rule for the selected destination, with the app and address already filled in.")
         }
+        .controlSize(.small)
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .frame(height: 58)
         .background(.bar)
+    }
+
+    private var selectedDestination: InsightsDestinationSummary? {
+        model.destinations.first { $0.id == selectedDestinationID }
+    }
+
+    private static func destinationDetails(_ destination: InsightsDestinationSummary) -> String {
+        var parts: [String] = []
+        if !destination.isNameKnown {
+            parts.append(String(localized: "No DNS name seen"))
+        } else if let ip = destination.remoteIP {
+            parts.append(ip)
+        }
+        if let counts = destination.decisions {
+            parts += decisionParts(counts, total: destination.connectionCount)
+        }
+        if let note = destination.correlationNote { parts.append(note) }
+        return parts.joined(separator: " \u{00B7} ")
     }
 
     /// The selected destination when other apps reached it too.
     private var selectedSharedDestination: InsightsDestinationSummary? {
-        guard let id = selectedDestinationID,
-              let destination = model.destinations.first(where: { $0.id == id }),
-              destination.otherAppCount > 0 else { return nil }
+        guard let destination = selectedDestination, destination.otherAppCount > 0 else { return nil }
         return destination
     }
 
@@ -594,16 +607,30 @@ struct InsightsView: View {
     /// Opens the Rules page's Add Rule sheet filled in from what Insights
     /// recorded. Nothing is added until the person presses Add (#446).
     private func newRule(app: InsightsAppSummary?, domain: String?, ip: String?) {
+        openRuleEditor(RuleDraft(processPath: app?.processPath,
+                                 processBundleId: app?.processBundleId,
+                                 domain: domain,
+                                 remoteIP: ip))
+    }
+
+    private func openRuleEditor(_ draft: RuleDraft, action: RuleAction? = nil) {
         guard state.helperConnected else {
             model.errorMessage = String(localized: "Approve the FreeFirewall helper before adding rules.")
             return
         }
         model.ruleAddedMessage = nil
-        let draft = RuleDraft(processPath: app?.processPath,
-                              processBundleId: app?.processBundleId,
-                              domain: domain,
-                              remoteIP: ip)
+        var draft = draft
+        draft.action = action
         ruleEditorRequest = RuleEditorRequest(app: nil, rule: nil, draft: draft)
+    }
+
+    /// The same sheet for a line of the log, set to the opposite of what
+    /// happened to it (#888).
+    private func newRule(for entry: InsightsLogEntry) {
+        let name = PFHostValidator.kind(for: entry.blockedName) == .ip ? nil : entry.blockedName
+        openRuleEditor(RuleDraft(processPath: entry.processPath, processBundleId: entry.processBundleId,
+                                 domain: name, remoteIP: entry.remoteIP ?? entry.destination),
+                       action: entry.decisions.blocked > 0 ? .allow : .deny)
     }
 
     @ViewBuilder
@@ -739,16 +766,6 @@ struct InsightsView: View {
                     .help(selectedReachingAppID == nil
                           ? "Select an app first."
                           : "Make a rule for the selected app and this address, already filled in.")
-                    Button("Suggest a Rule\u{2026}") {
-                        guard let id = selectedReachingAppID,
-                              let app = model.reachingApps.first(where: { $0.id == id }) else { return }
-                        model.proposeRule(forUnresolved: entry, app: app)
-                    }
-                    .controlSize(.small)
-                    .disabled(selectedReachingAppID == nil)
-                    .help(selectedReachingAppID == nil
-                          ? "Select an app first."
-                          : "Draft a rule for the selected app and this address. Nothing is enforced until you accept it.")
                 }
                 Spacer(minLength: 8)
                 if model.hasMoreReachingApps && !model.isAtPageLimit(loaded: model.reachingApps.count) {
@@ -842,29 +859,24 @@ struct InsightsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                     ForEach(model.findings) { finding in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 8) {
-                                Text(finding.displayName).font(.body.weight(.semibold))
-                                // Plain secondary text in the app's own font. An
-                                // unknown version is a missing fact, not a
-                                // warning, and orange monospace made it look
-                                // like a fault (#125).
-                                Text(finding.versionLabel)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                            }
-                            HStack(spacing: 8) {
-                                Text(finding.destination).font(.body)
-                                PSChip(finding.wording, color: .orange, icon: "exclamationmark.magnifyingglass")
-                                Text("\(finding.connectionCount) connections")
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 8) {
+                                    Text(finding.displayName).font(.body.weight(.semibold))
+                                    Text(finding.destination).font(.body)
+                                        .lineLimit(1).truncationMode(.middle)
+                                }
+                                // Plain secondary text: an unknown version is a
+                                // missing fact, not a warning (#125).
+                                Text(Self.findingDetails(finding))
                                     .font(.caption).foregroundStyle(.secondary)
-                                Spacer()
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text(finding.evidence).font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
                             if let proposal = finding.proposedRule() {
                                 Button("Suggest a Rule\u{2026}") { model.proposeRule(for: proposal) }
                                     .controlSize(.small)
+                                    .fixedSize()
                             }
                         }
                         .padding(.horizontal, 12)
@@ -880,6 +892,12 @@ struct InsightsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private static func findingDetails(_ finding: InsightsBehaviourFinding) -> String {
+        [finding.versionKnown ? finding.versionLabel : finding.wording,
+         String(localized: "\(finding.connectionCount) connections"),
+         finding.evidence].joined(separator: " \u{00B7} ")
     }
 
     // MARK: Proposals
@@ -920,61 +938,73 @@ struct InsightsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// What the rule would do on the left, the decision on the right. The
+    /// buttons go under the text only where the window is too narrow (#874).
     private func proposalRow(_ proposal: InsightsProposedRule) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                Text("\(proposal.appDisplayName) may not reach \(proposal.destinationLabel)").font(.body)
-                if proposal.isDomainScoped {
-                    PSChip(String(localized: "Domain rule"), color: .green, icon: "globe")
-                } else {
-                    PSChip(String(localized: "Pinned to an address"), color: .orange, icon: "number")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    proposalText(proposal).fixedSize()
+                    Spacer(minLength: 8)
+                    proposalActions(proposal).fixedSize()
                 }
-                if proposal.otherAppCount > 0 {
-                    PSChip(String(localized: "also contacted by \(proposal.otherAppCount) other apps"),
-                           color: .accentColor, icon: "person.2")
+                VStack(alignment: .leading, spacing: 5) {
+                    proposalText(proposal)
+                    proposalActions(proposal)
                 }
-                Spacer()
             }
-            Text(proposal.evidence)
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             if proposal.requiresExplicitIPChoice {
                 Label("No DNS name was ever seen for this address, so this rule can only pin the address itself. Addresses rotate, and a pinned rule silently stops matching when they do. Accept it only if you want that.",
                       systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 10) {
-                if model.accepted.contains(proposal.id) {
-                    Label("Added to your rules", systemImage: "checkmark.circle")
-                        .font(.callout).foregroundStyle(.green)
-                } else {
-                    // Accepting writes a rule through the helper, so it is
-                    // disabled while nothing can answer, and says why (#98).
-                    Button(proposal.requiresExplicitIPChoice
-                           ? "Block this address for \(proposal.appDisplayName) anyway"
-                           : "Block for \(proposal.appDisplayName)") {
-                        model.accept(proposal, widened: false)
-                    }
-                    .controlSize(.small)
-                    .disabled(!state.helperConnected)
-                    .help(state.helperConnected
-                          ? "Adds this rule to \(Profile.quoted(state.activeProfile))."
-                          : "Approve the FreeFirewall helper to add rules.")
-
-                    if proposal.isDomainScoped {
-                        Button("Block for every app") { model.accept(proposal, widened: true) }
-                            .controlSize(.small)
-                            .disabled(!state.helperConnected)
-                            .help(state.helperConnected
-                                  ? "Adds this rule for every app."
-                                  : "Approve the FreeFirewall helper to add rules.")
-                    }
-                }
-                Spacer()
-            }
         }
-        .padding(.vertical, 4)
+    }
+
+    private func proposalText(_ proposal: InsightsProposedRule) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(proposal.appDisplayName) may not reach \(proposal.destinationLabel)").font(.body)
+            Text(Self.proposalDetails(proposal))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private static func proposalDetails(_ proposal: InsightsProposedRule) -> String {
+        var parts = [String(localized: "\(proposal.connectionCount) connections")]
+        if proposal.otherAppCount > 0 {
+            parts.append(String(localized: "also contacted by \(proposal.otherAppCount) other apps"))
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    @ViewBuilder
+    private func proposalActions(_ proposal: InsightsProposedRule) -> some View {
+        if model.accepted.contains(proposal.id) {
+            Label("Added to your rules", systemImage: "checkmark.circle")
+                .font(.callout).foregroundStyle(.green)
+        } else {
+            HStack(spacing: 8) {
+                // Accepting writes a rule through the helper, so it is
+                // disabled while nothing can answer, and says why (#98).
+                Button(proposal.requiresExplicitIPChoice
+                       ? "Block this address for \(proposal.appDisplayName) anyway"
+                       : "Block for \(proposal.appDisplayName)") {
+                    model.accept(proposal, widened: false)
+                }
+                .help(state.helperConnected
+                      ? "Adds this rule to \(Profile.quoted(state.activeProfile))."
+                      : "Approve the FreeFirewall helper to add rules.")
+                if proposal.isDomainScoped {
+                    Button("Block for every app") { model.accept(proposal, widened: true) }
+                        .help(state.helperConnected
+                              ? "Adds this rule for every app."
+                              : "Approve the FreeFirewall helper to add rules.")
+                }
+            }
+            .controlSize(.small)
+            .disabled(!state.helperConnected)
+        }
     }
 
     // MARK: Shared pieces
@@ -1052,6 +1082,7 @@ enum InsightsRange: String, CaseIterable, Identifiable, Hashable {
 
 enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
     case apps
+    case log
     case unresolved
     case proposals
     case findings
@@ -1070,6 +1101,7 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
     var label: String {
         switch self {
         case .apps: return String(localized: "Apps")
+        case .log: return String(localized: "Log")
         case .unresolved: return String(localized: "Addresses reached without a name lookup")
         case .proposals: return String(localized: "Suggested rules")
         case .findings: return String(localized: "New since an app update")
@@ -1082,6 +1114,7 @@ enum InsightsSection: String, CaseIterable, Identifiable, Hashable {
     var shortLabel: String {
         switch self {
         case .apps: return String(localized: "Apps")
+        case .log: return String(localized: "Log")
         case .unresolved: return String(localized: "No Name")
         case .proposals: return String(localized: "Suggestions")
         case .findings: return String(localized: "New Since Update")
@@ -1128,6 +1161,8 @@ final class InsightsViewModel: ObservableObject {
     /// setting. Separate from nil so first load isn't shown as a failure.
     @Published private(set) var recordingUnreadable = false
     @Published var isLoading = false
+    /// Counts reloads, so the Log, which keeps its own list, reloads too.
+    @Published private(set) var reloadCount = 0
     @Published var errorMessage: String?
     @Published var acceptMessage: String?
     /// Says a rule made with New Rule… went in, on whichever tab it was made.
@@ -1181,6 +1216,7 @@ final class InsightsViewModel: ObservableObject {
         acceptMessage = nil
         ruleAddedMessage = nil
         exportMessage = nil
+        reloadCount += 1
         if InsightsDemoData.isEnabled {
             loadDemoData()
             return
@@ -1199,6 +1235,8 @@ final class InsightsViewModel: ObservableObject {
             // the list is empty; a late page of the old one must not fill it.
             destinationsGate.restart()
             loadApps(offset: 0)
+        case .log:
+            break
         case .unresolved:
             unresolved = []
             // The Apps tab's sheet shares this list; don't show its apps under
@@ -1740,7 +1778,7 @@ final class InsightsViewModel: ObservableObject {
             self.errorMessage = nil
             let destination = rule.displayDestination
             // Whole sentences, so a translation can reorder the verb and the app.
-            if let who = rule.processName ?? rule.processBundleId {
+            if let who = rule.isWebContent ? WebContentProcess.inlineName : rule.processName ?? rule.processBundleId {
                 switch rule.action {
                 case .allow: self.ruleAddedMessage = String(localized: "Added a rule to allow \(destination) for \(who).")
                 case .deny: self.ruleAddedMessage = String(localized: "Added a rule to block \(destination) for \(who).")

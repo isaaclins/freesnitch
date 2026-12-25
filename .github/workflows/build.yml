@@ -38,10 +38,11 @@ jobs:
       - name: Audit reads code, not comments
         run: bash Scripts/test_audit_ignores_comments.sh
 
-  # The harnesses below run on macOS only right before a merge, so a harness
-  # that stops compiling because an app file it compiles started using another
-  # app file would only show up on the next pull request merged (#728). This
-  # cheap check runs on every push and names the missing file straight away.
+  # The harnesses below don't run on pushes to a pull request from this repo,
+  # so a harness that stops compiling because an app file it compiles started
+  # using another app file would only show up right before or after a merge
+  # (#728). This cheap check runs on every push and names the missing file
+  # straight away.
   harness-sources:
     name: Harness source lists
     runs-on: ubuntu-latest
@@ -60,11 +61,13 @@ jobs:
     # macOS runners are few and shared, a run here takes five of them, and a
     # pull request gets several pushes while it is reviewed: on 2026-11-25
     # macOS jobs waited about 50 minutes in the queue for 11 minutes of work.
-    # So on pull requests from this repo the macOS jobs run once, right before
-    # merging, on the branch brought up to date with main (`gh workflow run
-    # build.yml --ref <branch>`; a manual run tests the branch itself, not the
-    # merge with main), and on every push to main. Pull requests from forks
-    # still run them at once.
+    # So on pull requests from this repo the macOS jobs don't run. The
+    # maintainer runs all harnesses on their own Mac before merging, and these
+    # jobs run on main after the merge. That Mac has a newer Xcode than CI, so
+    # a compile error only CI's Xcode reports can first show up on main. To
+    # check a branch against CI's Xcode, use `gh workflow run build.yml --ref
+    # <branch>` (it tests the branch itself, not the merge with main). Pull
+    # requests from forks still run the macOS jobs at once.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     # macos-15, not macos-26: see .github/actions/select-xcode. The same
     # Xcode 26 toolchain and SDK are selected there.

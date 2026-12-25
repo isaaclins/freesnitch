@@ -1,12 +1,42 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allowed %@ to reach %@ with the rule just remembered for web content from Safari and other apps." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для веб-контента из Safari и других приложений."
+          }
+        }
+      }
+    },
     "Allowed %@ to reach %@ with the rule just remembered for another of its questions." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: доступ к %@ разрешён правилом, только что запомненным для другого вопроса этого приложения."
+          }
+        }
+      }
+    },
+    "Any destination, without asking" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Любой адрес, без вопросов"
+          }
+        }
+      }
+    },
+    "Blocked %@ from reaching %@ with the rule just remembered for web content from Safari and other apps." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ запрещён правилом, только что запомненным для веб-контента из Safari и других приложений."
           }
         }
       }
@@ -98,12 +128,75 @@
         }
       }
     },
+    "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other places in retained history." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other place in retained history."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach %lld other places in retained history."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld месту."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Веб-контент впервые обращается к этому адресу. В сохранённой истории вы разрешили веб-контенту из Safari и других приложений подключаться ещё к %lld местам."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "FreeFirewall can't tell which builds these are" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall не может определить, какие это сборки"
+          }
+        }
+      }
+    },
+    "%@ loads web pages through a shared macOS process. A rule for it applies to web pages in Safari, Mail and every other app that uses it." : {
+      "comment" : "Shown on an alert for Apple's shared web process; the value is the app that loads the page",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ загружает веб-страницы через общий процесс macOS. Правило для него действует для веб-страниц в Safari, Mail и всех других приложениях, которые его используют."
           }
         }
       }
@@ -3376,6 +3469,16 @@
         }
       }
     },
+    "Allowed %@ to reach %@ without asking, because web content from Safari and other apps already reaches it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: доступ к %@ разрешён без запроса, так как веб-контент из Safari и других приложений уже обращается к нему."
+          }
+        }
+      }
+    },
     "Allowed %@ to reach %@ without asking, because this app already reaches it." : {
       "localizations" : {
         "ru" : {
@@ -3464,16 +3567,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Любое приложение"
-          }
-        }
-      }
-    },
-    "Anywhere" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Любой адрес"
           }
         }
       }
@@ -4060,16 +4153,6 @@
         }
       }
     },
-    "Approve the FreeFirewall helper to add a blocklist." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Одобрите службу FreeFirewall, чтобы добавить список блокировки."
-          }
-        }
-      }
-    },
     "Approve the FreeFirewall helper to add rules." : {
       "localizations" : {
         "ru" : {
@@ -4207,6 +4290,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Должен остаться хотя бы один профиль."
+          }
+        }
+      }
+    },
+    "Block App" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Блокировка приложения"
+          }
+        }
+      }
+    },
+    "Block App…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировать приложение…"
           }
         }
       }
@@ -4572,6 +4675,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выбрать приложение"
+          }
+        }
+      }
+    },
+    "Choose an app to block, even one that has never connected." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите приложение для блокировки, даже если оно ещё ни разу не подключалось."
           }
         }
       }
@@ -4993,16 +5106,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось добавить правило"
-          }
-        }
-      }
-    },
-    "Could not change %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось изменить %@"
           }
         }
       }
@@ -5682,16 +5785,6 @@
         }
       }
     },
-    "Domain rule" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правило для домена"
-          }
-        }
-      }
-    },
     "Done" : {
       "localizations" : {
         "ru" : {
@@ -5722,16 +5815,6 @@
         }
       }
     },
-    "Download every list again from its source." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заново загрузить все списки из их источников."
-          }
-        }
-      }
-    },
     "Download from a URL" : {
       "localizations" : {
         "ru" : {
@@ -5758,26 +5841,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Скачивание…"
-          }
-        }
-      }
-    },
-    "Draft a rule for the selected app and this address. Nothing is enforced until you accept it." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подготовить правило для выбранного приложения и этого адреса. Ничего не применяется, пока вы его не примете."
-          }
-        }
-      }
-    },
-    "Draft a rule for the selected destination. Nothing is enforced until you accept it." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подготовить правило для выбранного адреса назначения. Ничего не применяется, пока вы его не примете."
           }
         }
       }
@@ -5893,16 +5956,6 @@
         }
       }
     },
-    "Enforcement is off, so enabled blocklists are currently blocking nothing." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Применение правил выключено, поэтому включённые списки блокировки сейчас ничего не блокируют."
-          }
-        }
-      }
-    },
     "Enforcement is off, so these %lld address entries are blocking nothing." : {
       "localizations" : {
         "ru" : {
@@ -5995,16 +6048,6 @@
         }
       }
     },
-    "Every app that went online in this range. Select one to see where it connected." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Все приложения, выходившие в сеть за этот период. Выберите одно, чтобы увидеть, куда оно подключалось."
-          }
-        }
-      }
-    },
     "Every command and option" : {
       "localizations" : {
         "ru" : {
@@ -6065,16 +6108,6 @@
         }
       }
     },
-    "Export domains" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспорт доменов"
-          }
-        }
-      }
-    },
     "Export Domains as CSV…" : {
       "localizations" : {
         "ru" : {
@@ -6111,16 +6144,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Экспортировать правила в документ %@, который может импортировать CLI."
-          }
-        }
-      }
-    },
-    "Export the domains each app reached in this range" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспортировать домены, к которым обращалось каждое приложение за этот период"
           }
         }
       }
@@ -6181,6 +6204,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Фильтрация брандмауэра активна. Служба мониторинга трафика не подключена"
+          }
+        }
+      }
+    },
+    "Firewall filtering with the previous rules. The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файрвол фильтрует по прежним правилам. Последнее изменение ещё не применено"
           }
         }
       }
@@ -6619,16 +6652,6 @@
         }
       }
     },
-    "FreeFirewall is not blocking anything: enforcement is off. Insights still records, and nothing on this screen is in force." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "FreeFirewall ничего не блокирует: применение правил выключено. Аналитика продолжает запись, но ничто на этом экране не применяется."
-          }
-        }
-      }
-    },
     "FreeFirewall is not filtering traffic" : {
       "localizations" : {
         "ru" : {
@@ -6695,6 +6718,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "FreeFirewall ничего не фильтрует, а всё остальное, что вы попросили удалить, удалено."
+          }
+        }
+      }
+    },
+    "FreeFirewall keeps filtering with the previous rules." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FreeFirewall продолжает фильтровать по прежним правилам."
           }
         }
       }
@@ -7412,6 +7445,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Открывать FreeFirewall при входе"
+          }
+        }
+      }
+    },
+    "Most VPN apps use their own DNS while connected, which skips the lists. Settings > DNS shows whether that is happening." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Большинство VPN-приложений при подключении используют собственный DNS, и списки не действуют. Происходит ли это сейчас, видно в разделе «Настройки > DNS»."
+          }
+        }
+      }
+    },
+    "Safari, Mail and other apps load web pages through this shared macOS process. A rule for it applies to web pages in all of them." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safari, Mail и другие приложения загружают веб-страницы через этот общий процесс macOS. Правило для него действует для веб-страниц во всех этих приложениях."
+          }
+        }
+      }
+    },
+    "Shared web content" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Общий веб-контент"
           }
         }
       }
@@ -8552,6 +8615,16 @@
         }
       }
     },
+    "They only see lookups that go through FreeFirewall, so turn on Use FreeFirewall for this Mac's DNS in Settings > DNS. A listed name is then refused without an alert." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Они видят только DNS-запросы, проходящие через FreeFirewall, поэтому включите «Использовать FreeFirewall как DNS этого Mac» в разделе «Настройки > DNS». Тогда имя из списка блокируется без вопроса."
+          }
+        }
+      }
+    },
     "This is still on your Mac. Show it in Finder and move it to the Trash yourself:" : {
       "localizations" : {
         "ru" : {
@@ -8578,6 +8651,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы удалить фоновую службу, откройте «Объекты входа и расширения» в Системных настройках и выключите FreeFirewall в разделе «Разрешить в фоне»."
+          }
+        }
+      }
+    },
+    "To stop questions about %@, choose “%@” above, then Allow." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы больше не получать вопросы о %1$@, выберите выше «%2$@» и нажмите «Разрешить»."
           }
         }
       }
@@ -9254,16 +9337,6 @@
         }
       }
     },
-    "Off: FreeFirewall is only watching." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выключено: FreeFirewall только наблюдает."
-          }
-        }
-      }
-    },
     "On: rules and blocklists are in force." : {
       "localizations" : {
         "ru" : {
@@ -9533,16 +9606,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сохранённая политика запуска: операция «%@» не удалась: %@ Текущая фильтрация не меняется. Если фильтр перезапустится до успешного сохранения, он обычно пропускает сохранённые правила старше тех, что применял последними, и разрешает всё, пока приложение не отправит текущие."
-          }
-        }
-      }
-    },
-    "Pinned to an address" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Привязано к адресу"
           }
         }
       }
@@ -10243,16 +10306,6 @@
         }
       }
     },
-    "Record connection history. Rules and blocking are unaffected." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Записывать историю соединений. На правила и блокировку это не влияет."
-          }
-        }
-      }
-    },
     "Record history" : {
       "localizations" : {
         "ru" : {
@@ -10289,6 +10342,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Обновите состояние службы или запустите диагностику CLI. Регистрация не изменялась."
+          }
+        }
+      }
+    },
+    "Reads one name per line, hosts files and ||example.org^ (AdBlock). Subdomains are blocked too. *.example.org blocks only the subdomains." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подходят списки с одним именем на строку, файлы hosts и строки ||example.org^ (AdBlock). Поддомены тоже блокируются. Запись *.example.org блокирует только поддомены."
           }
         }
       }
@@ -10653,12 +10716,32 @@
         }
       }
     },
+    "Resize the app list" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер списка приложений"
+          }
+        }
+      }
+    },
     "Resize the sidebar" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Изменить размер боковой панели"
+          }
+        }
+      }
+    },
+    "Resize the summary" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить размер сводки"
           }
         }
       }
@@ -11280,16 +11363,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Статус"
-          }
-        }
-      }
-    },
-    "Stop Using in %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не использовать в %@"
           }
         }
       }
@@ -12133,6 +12206,16 @@
         }
       }
     },
+    "The helper is slow to answer. FreeFirewall tries again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служба отвечает медленно. FreeFirewall повторит попытку автоматически."
+          }
+        }
+      }
+    },
     "The helper is still registered. Do not unregister it; run: %@" : {
       "localizations" : {
         "ru" : {
@@ -12521,6 +12604,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Описание службы в этой копии FreeFirewall отсутствует или не читается. Загрузите подписанный выпуск заново и замените эту копию."
+          }
+        }
+      }
+    },
+    "The last change is not applied yet" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последнее изменение ещё не применено"
           }
         }
       }
@@ -13387,58 +13480,6 @@
         }
       }
     },
-    "This blocklist contains %lld domain entries." : {
-      "localizations" : {
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld домен."
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld домена."
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld доменов."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Этот список блокировки содержит %lld доменов."
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "This blocklist contains %lld domain entry."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "This blocklist contains %lld domain entries."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "This connection has no address and port to remember, so the answer applied to this connection only." : {
       "localizations" : {
         "ru" : {
@@ -13519,16 +13560,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "This removes every recorded connection, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Будут удалены все записанные соединения, все ответы DNS и все дневные сводки, включая журнал предзаписи базы данных. Это действие нельзя отменить."
           }
         }
       }
@@ -14237,16 +14268,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Укажите URL HTTPS с хостом, например https://cloudflare-dns.com/dns-query."
-          }
-        }
-      }
-    },
-    "Use in %@" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Использовать в %@"
           }
         }
       }
@@ -16167,16 +16188,6 @@
         }
       }
     },
-    "Use “%@” while “%@” is the active profile." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Использовать «%1$@», пока активен профиль «%2$@»."
-          }
-        }
-      }
-    },
     "“%@”" : {
       "comment" : "A profile name in quotes",
       "localizations" : {
@@ -16256,6 +16267,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Пока защита включена, FreeFirewall назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. Если сервер DNS over HTTPS недоступен, запросы без шифрования уходят на DNS-серверы вашей сети, чтобы страницы входа в Wi-Fi отелей и кафе продолжали открываться. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
+          }
+        }
+      }
+    },
+    "While enforcement is on, FreeFirewall sets the DNS server of your Wi-Fi and Ethernet to itself. Your own settings come back when enforcement turns off, the helper stops, or the proxy stops answering. When neither the DNS over HTTPS server nor its backup can be reached, lookups go to your network's own DNS servers unencrypted, so sign-in pages on hotel and café Wi-Fi still load. VPNs and DNS profiles are left alone and still take priority." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока защита включена, FreeFirewall назначает себя DNS-сервером для Wi-Fi и Ethernet. Ваши собственные настройки возвращаются, когда защита выключается, помощник останавливается или прокси перестаёт отвечать. Если недоступны и сервер DNS over HTTPS, и резервный, запросы без шифрования уходят на DNS-серверы вашей сети, чтобы страницы входа в Wi-Fi отелей и кафе продолжали открываться. VPN и DNS-профили не затрагиваются и по-прежнему имеют приоритет."
           }
         }
       }
@@ -16357,6 +16378,109 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld запроса за последние 10 минут ушли на DNS вашей сети без шифрования, потому что сервер DNS over HTTPS на них не ответил."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Backup" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Резервный"
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Необязательно"
+          }
+        }
+      }
+    },
+    "This is already the first server." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это уже основной сервер."
+          }
+        }
+      }
+    },
+    "This is already the backup server." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это уже резервный сервер."
+          }
+        }
+      }
+    },
+    "The backup server is asked only when the first one can't be reached." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Резервный сервер используется, только когда основной недоступен."
+          }
+        }
+      }
+    },
+    "The backup server answered %lld lookups in the last 10 minutes, because the first server could not be reached." : {
+      "comment" : "The number counts DNS lookups.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The backup server answered %lld lookup in the last 10 minutes, because the first server could not be reached."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The backup server answered %lld lookups in the last 10 minutes, because the first server could not be reached."
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запрос, потому что основной сервер был недоступен."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запроса, потому что основной сервер был недоступен."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запросов, потому что основной сервер был недоступен."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "За последние 10 минут резервный сервер ответил на %lld запроса, потому что основной сервер был недоступен."
                 }
               }
             }
@@ -16531,6 +16655,801 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Создаёт правило для %@ при подключении к %@ и его поддоменам, %@."
+          }
+        }
+      }
+    },
+    "DNS rebind protection" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Защита от DNS rebinding"
+          }
+        }
+      }
+    },
+    "Refuse public names that point to private addresses" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклонять публичные имена, указывающие на частные адреса"
+          }
+        }
+      }
+    },
+    "Stops a web page from reaching devices on your network, such as your router, through its own name. Local names, such as those ending in .local, .lan, .home.arpa or .internal, keep working. Some services need private addresses under a public name, for example Plex, a work network or the sign-in page of a hotel or café Wi-Fi. If one stops working, add an allow rule for its name or turn this off." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не даёт веб-странице обращаться к устройствам в вашей сети, например к роутеру, через собственное имя. Локальные имена, например с окончанием .local, .lan, .home.arpa или .internal, продолжают работать. Некоторым сервисам нужны частные адреса под публичным именем, например Plex, рабочей сети или странице входа Wi-Fi в отеле или кафе. Если такой сервис перестал работать, добавьте разрешающее правило для его имени или выключите этот параметр."
+          }
+        }
+      }
+    },
+    "Enforcement is off" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применение правил выключено"
+          }
+        }
+      }
+    },
+    "Enforcement needs attention" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применение правил требует внимания"
+          }
+        }
+      }
+    },
+    "Blocklists do nothing while it is off, and rules only apply to new connections." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока оно выключено, списки блокировки не действуют, а правила применяются только к новым соединениям."
+          }
+        }
+      }
+    },
+    "Turn On" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включить"
+          }
+        }
+      }
+    },
+    "Open Profiles" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть профили"
+          }
+        }
+      }
+    },
+    "Show Names…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать имена…"
+          }
+        }
+      }
+    },
+    "See and search the names on the selected list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Просмотр и поиск имён в выбранном списке."
+          }
+        }
+      }
+    },
+    "Select a blocklist first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите список блокировки."
+          }
+        }
+      }
+    },
+    "Added a rule that allows %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено правило, разрешающее %@."
+          }
+        }
+      }
+    },
+    "History is not being recorded" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История не записывается"
+          }
+        }
+      }
+    },
+    "Record History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записывать историю"
+          }
+        }
+      }
+    },
+    "Recording, export and history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись, экспорт и история"
+          }
+        }
+      }
+    },
+    "Select a destination to see its address or make a rule for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите адрес, чтобы увидеть подробности или создать для него правило."
+          }
+        }
+      }
+    },
+    "%lld destinations" : {
+      "localizations" : {
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адрес"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адреса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адресов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld адресов"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld destination"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld destinations"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Enforcement is off: blocklists do nothing, and rules only apply to new connections. Insights still records." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применение правил выключено: списки блокировки не действуют, а правила применяются только к новым соединениям. Аналитика продолжает запись."
+          }
+        }
+      }
+    },
+    "Allow Anyway" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё равно разрешить"
+          }
+        }
+      }
+    },
+    "Select a name first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите имя."
+          }
+        }
+      }
+    },
+    "Add a rule that allows this name although it is on the list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить правило, разрешающее это имя, хотя оно есть в списке."
+          }
+        }
+      }
+    },
+    "Take this name off the list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать это имя из списка."
+          }
+        }
+      }
+    },
+    "Show Destinations" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать адреса назначения"
+          }
+        }
+      }
+    },
+    "Hide Destinations" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть адреса назначения"
+          }
+        }
+      }
+    },
+    "Reading the list's title…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтение заголовка списка…"
+          }
+        }
+      }
+    },
+    "This list doesn't say what it's called. Type a name for it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом списке не указано его название. Введите имя."
+          }
+        }
+      }
+    },
+    "From the list's title" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Из заголовка списка"
+          }
+        }
+      }
+    },
+    "This address couldn't be read. Check it, or type a name to add the list anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать этот адрес. Проверьте его или введите имя, чтобы всё равно добавить список."
+          }
+        }
+      }
+    },
+    "Update lists" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлять"
+          }
+        }
+      }
+    },
+    "Blocklist updates" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновление списков блокировки"
+          }
+        }
+      }
+    },
+    "How often FreeFirewall downloads your blocklists again by itself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как часто FreeFirewall сам заново скачивает списки блокировки."
+          }
+        }
+      }
+    },
+    "Every hour" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый час"
+          }
+        }
+      }
+    },
+    "Every 2 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 2 часа"
+          }
+        }
+      }
+    },
+    "Every 4 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 4 часа"
+          }
+        }
+      }
+    },
+    "Every 6 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 6 часов"
+          }
+        }
+      }
+    },
+    "Every 12 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 12 часов"
+          }
+        }
+      }
+    },
+    "Every day" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый день"
+          }
+        }
+      }
+    },
+    "Every 2 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 2 дня"
+          }
+        }
+      }
+    },
+    "Every 3 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 3 дня"
+          }
+        }
+      }
+    },
+    "Every 7 days" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждые 7 дней"
+          }
+        }
+      }
+    },
+    "Updating now…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновляются…"
+          }
+        }
+      }
+    },
+    "Next update in less than a minute" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее обновление меньше чем через минуту"
+          }
+        }
+      }
+    },
+    "Next update %@" : {
+      "comment" : "The value is a relative time such as “in 5 hours”.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее обновление %@"
+          }
+        }
+      }
+    },
+    "Add a rule that lets every app reach %@ anyway." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить правило, которое всё равно разрешит всем приложениям доступ к %@."
+          }
+        }
+      }
+    },
+    "Any blocklist" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Любой список блокировки"
+          }
+        }
+      }
+    },
+    "Blocked by" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кем заблокировано"
+          }
+        }
+      }
+    },
+    "Blocked by %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировано: %@"
+          }
+        }
+      }
+    },
+    "Denied in an alert" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрещено в уведомлении"
+          }
+        }
+      }
+    },
+    "Everything" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё"
+          }
+        }
+      }
+    },
+    "%@ and %lld more" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ и ещё %2$lld"
+          }
+        }
+      }
+    },
+    "%lld requests" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld request"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld requests"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запрос"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запроса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld запросов"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Group by Name" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группировать по имени"
+          }
+        }
+      }
+    },
+    "Last seen %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последний раз %@"
+          }
+        }
+      }
+    },
+    "Leads to %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ведёт к %@"
+          }
+        }
+      }
+    },
+    "Listed as %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В списке как %@"
+          }
+        }
+      }
+    },
+    "Load more" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузить ещё"
+          }
+        }
+      }
+    },
+    "Log" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал"
+          }
+        }
+      }
+    },
+    "Make a rule for the selected name, already filled in." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать правило для выбранного имени с уже заполненными полями."
+          }
+        }
+      }
+    },
+    "Name lookup" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос имени"
+          }
+        }
+      }
+    },
+    "No answer" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет ответа"
+          }
+        }
+      }
+    },
+    "Nothing in the log matches." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В журнале нет совпадений."
+          }
+        }
+      }
+    },
+    "One row per name, the most blocked first" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одна строка на имя, сначала чаще всего блокируемые"
+          }
+        }
+      }
+    },
+    "Points to %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Указывает на %@"
+          }
+        }
+      }
+    },
+    "Search names and apps" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск имён и приложений"
+          }
+        }
+      }
+    },
+    "Select a line first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала выберите строку."
+          }
+        }
+      }
+    },
+    "Select a line to see why it was blocked, or to allow or block it. The log goes back 14 days." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите строку, чтобы узнать, почему она заблокирована, либо разрешить или заблокировать её. Журнал хранится 14 дней."
+          }
+        }
+      }
+    },
+    "Show only what one blocklist blocked" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать только заблокированное одним списком"
+          }
+        }
+      }
+    },
+    "This is as far as one screen goes. Search or filter to find older ones." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше на одном экране не показать. Более старые записи можно найти поиском или фильтром."
+          }
+        }
+      }
+    },
+    "This removes every recorded connection, every name lookup, every DNS answer and every daily rollup, including the database write-ahead log. It cannot be undone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Будут удалены все записанные соединения, все запросы имён, все ответы DNS и все дневные сводки, включая журнал предзаписи базы данных. Это действие нельзя отменить."
+          }
+        }
+      }
+    },
+    "Your rule" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше правило"
+          }
+        }
+      }
+    },
+    "Your rule %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше правило %@"
           }
         }
       }

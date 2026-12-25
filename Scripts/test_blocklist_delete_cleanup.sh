@@ -56,6 +56,13 @@ struct Verify {
         count(path, "SELECT COUNT(*) FROM blocklist_entries WHERE blocklist_id='\(id.uuidString)';")
     }
 
+    /// Names of a deleted list are cleared right after it, in short turns
+    /// (#864). The limit only ends a run where that is stuck.
+    static func waitUntilCleared(_ path: String) {
+        let limit = Date().addingTimeInterval(60)
+        while count(path, "SELECT COUNT(*) FROM dropped_blocklist_names;") > 0, Date() < limit { usleep(2_000) }
+    }
+
     static func editRecords(_ path: String, _ id: UUID) -> Int {
         count(path, "SELECT COUNT(*) FROM settings WHERE key='blocklist_edits_\(id.uuidString)';")
     }
@@ -76,7 +83,8 @@ struct Verify {
         let dir = ProcessInfo.processInfo.environment["HARNESS_DIR"] ?? NSTemporaryDirectory()
         let path = (dir as NSString)
             .appendingPathComponent("freesnitch-bldelete-\(UUID().uuidString).sqlite")
-        guard let store = try? RuleStore(path: path) else {
+        var store: RuleStore! = try? RuleStore(path: path)
+        guard store != nil else {
             FileHandle.standardError.write(Data("blocklist delete harness: FAIL: could not open a RuleStore\n".utf8))
             exit(1)
         }
@@ -96,6 +104,7 @@ struct Verify {
             expect(entries(path, big.id) == 1999, "the new list should hold its names before the delete")
             expect(editRecords(path, big.id) == 1, "the new list should have an edit record before the delete")
             try store.deleteBlocklist(id: big.id)
+            waitUntilCleared(path)
             expect(entries(path, big.id) == 0, "a deleted list's names stayed in the database")
             expect(editRecords(path, big.id) == 0, "a deleted list's edit record stayed in the database")
             expect((try? store.blocklistEdits(id: big.id)) == BlocklistEdits(), "a deleted list still reads edits")
@@ -111,6 +120,7 @@ struct Verify {
                 _ = try store.addBlocklistEntries(id: list.id, domains: ["extra\(round).example"])
                 try store.deleteBlocklist(id: list.id)
             }
+            waitUntilCleared(path)
             let after = retained(path)
             expect(after.entries == baseline.entries,
                    "create/delete cycles grew the stored names from \(baseline.entries) to \(after.entries)")
@@ -127,6 +137,7 @@ struct Verify {
             _ = try store.addBlocklistEntries(id: remote.id, domains: ["by-hand.example"])
             expect(entries(path, remote.id) == 301, "the downloaded list should hold its names")
             try store.deleteBlocklist(id: remote.id)
+            waitUntilCleared(path)
             expect(entries(path, remote.id) == 0, "a deleted downloaded list's names stayed")
             expect(editRecords(path, remote.id) == 0, "a deleted downloaded list's edit record stayed")
             let late = try store.storeBlocklistDownload(id: remote.id, fromURL: url,
@@ -147,6 +158,7 @@ struct Verify {
         // 4. What an earlier version left behind is cleared on the next open.
         let ghost = UUID()
         let keepID = store.allBlocklists().first { $0.name == "Keep" }?.id
+        RuleStore.closeForTesting(&store)
         let keepBefore = keepID.map { entries(path, $0) } ?? -1
         expect(sql(path, """
         INSERT INTO blocklist_entries(blocklist_id, domain) VALUES('\(ghost.uuidString)', 'ghost1.example');

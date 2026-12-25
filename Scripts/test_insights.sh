@@ -161,6 +161,52 @@ struct InsightsHarness {
         check(!unresolved.unresolved.contains { $0.remoteIP == segmentIP },
               "an address with a DNS answer is not reported as unresolved")
 
+        // MARK: names from AAAA answers (#890)
+        // An answer's IPv6 address has to be spelled as connections record
+        // it, or the name is never found. Runs a DNS message through the real
+        // reader into the store and the Monitor's memory of recent names.
+        do {
+            func aaaaAnswer(_ addresses: [[UInt16]]) -> Data {
+                var data = Data([0x12, 0x34, 0x81, 0x80, 0, 1, 0, UInt8(addresses.count), 0, 0, 0, 0])
+                data.append(contentsOf: [2] + Array("v6".utf8) + [7] + Array("example".utf8) + [0, 0, 28, 0, 1])
+                for groups in addresses {
+                    data.append(contentsOf: [0xc0, 0x0c, 0, 28, 0, 1, 0, 0, 0, 60, 0, 16])
+                    for group in groups { data.append(contentsOf: [UInt8(group >> 8), UInt8(group & 0xff)]) }
+                }
+                return data
+            }
+            let named = "2001:db8::71"
+            let answers = DNSWire.extractAnswers(aaaaAnswer([
+                [0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x71],
+                [0x2606, 0x4700, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60],
+                [0, 0, 0, 0, 0, 0xffff, 0xcb00, 0x7147],
+                [0, 0, 0, 0, 0, 0, 0, 0]
+            ])) ?? []
+            equal(answers, [named, "2606:4700:10:20:30:40:50:60", "::ffff:203.0.113.71", "::"],
+                  "AAAA answers are read in the short form")
+
+            let v6Store = try InsightsStore(path: support.appendingPathComponent("InsightsV6/insights.sqlite").path,
+                                            expectedUID: getuid())
+            try v6Store.recordDNSMappings(answers.map { DNSMapping(domain: "v6.example", ip: $0, observedAt: now) })
+            try v6Store.record([observation(app: "Beeper", bundle: "com.beeper.app", path: "/Applications/Beeper.app",
+                                            host: "", ip: named, at: now)])
+            let since = now.addingTimeInterval(-day)
+            let reached = try v6Store.report(for: InsightsQuery(kind: .destinations, appIdentity: "com.beeper.app",
+                                                                since: since, limit: 50)).destinations
+            equal(reached.map(\.resolvedDomain), ["v6.example"], "a connection recorded with the short address finds its name")
+            equal(try v6Store.report(for: InsightsQuery(kind: .unresolved, since: since, limit: 50)).unresolved.count, 0,
+                  "an IPv6 address with a DNS answer is not under No Name")
+
+            let recent = RecentHostNames()
+            for ip in answers { recent.note(name: "v6.example", for: ip, at: now) }
+            equal(recent.name(for: named, now: now), "v6.example", "the Network Monitor finds the name by the short address")
+            equal(recent.name(for: "::ffff:203.0.113.71", now: now), "v6.example",
+                  "an IPv4 address inside an IPv6 one keeps its name")
+            equal(recent.name(for: "::", now: now), nil, "a refused name's :: answer names nothing")
+        } catch {
+            check(false, "names from AAAA answers: \(error)")
+        }
+
         // MARK: proposals
         let proposalsReport = try! store.report(for: InsightsQuery(kind: .proposals, since: now.addingTimeInterval(-day), limit: 50))
         let proposals = proposalsReport.proposals

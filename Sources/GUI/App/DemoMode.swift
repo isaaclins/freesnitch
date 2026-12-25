@@ -45,6 +45,10 @@ enum DemoMode {
     /// from before an update and FreeFirewall's automatic restart is under way,
     /// for reviewing what the helper banner says then (#547).
     static let showsHelperUpdateRestart = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_RESTART"] == "1"
+    /// `FREESNITCH_DEMO_HELPER_SLOW=1`: the helper did not return the rules in
+    /// time while the network extension filters with the ones it has, for
+    /// reviewing what the banner and the menu bar say then (#863).
+    static let showsSlowHelper = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_HELPER_SLOW"] == "1"
     static let sampleVPN = ActiveVPN(name: "Tailscale", interface: "utun4",
                                      dnsServers: ["100.100.100.100", "fd7a:115c:a1e0::53"],
                                      matchDomains: [], handlesAllLookups: true)
@@ -85,6 +89,24 @@ enum DemoMode {
         }
     }
 
+    /// `FREESNITCH_DEMO_REBIND=on`: DNS rebind protection is on (#852).
+    /// Without it the switch is off.
+    static var rebindProtection: Bool {
+        ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REBIND"] == "on"
+    }
+
+    /// `FREESNITCH_DEMO_DOH_BACKUP=set`: a backup DNS over HTTPS server is set
+    /// (#899); `=answering` shows it after it answered lookups. Without it the
+    /// field is empty.
+    static var dohBackup: DoHBackupStatus {
+        let url = "https://dns.quad9.net/dns-query"
+        switch ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DOH_BACKUP"] {
+        case "set": return DoHBackupStatus(url: url)
+        case "answering": return DoHBackupStatus(url: url, answeredRecently: 23)
+        default: return DoHBackupStatus()
+        }
+    }
+
     /// `FREESNITCH_DEMO_NO_LOOKUPS=1`: the DNS proxy reports no lookups
     /// arriving, for reviewing what Settings says when Tailscale should pass
     /// lookups on to FreeFirewall but doesn't (#437). Without it they arrive.
@@ -98,7 +120,7 @@ enum DemoMode {
 
     /// `FREESNITCH_DEMO_REFUSE_LIST_EDITS=1`: taking a name off a list is
     /// refused the way the helper refuses it once the list holds as many hand
-    /// edits as it can keep, for reviewing what the Rules page says (#221).
+    /// edits as it can keep, for reviewing what an open list says (#221).
     static var refusesListEdits: Bool {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_REFUSE_LIST_EDITS"] == "1"
     }
@@ -122,17 +144,23 @@ enum DemoMode {
 
     /// `FREESNITCH_DEMO_PF_RESTART=1`: enforcement is on, but pf only attaches
     /// FreeFirewall's anchor after the next restart, for reviewing what Settings
-    /// and the Rules sidebar say about it (#485).
+    /// and the switch on Profiles say about it (#485).
     static var pfWaitsForRestart: Bool {
         isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_PF_RESTART"] == "1"
     }
 
     /// `FREESNITCH_DEMO_DNS_LISTENER_LOST=1`: pf holds the rules, but the
     /// DNS proxy's TCP listener on 127.0.0.1 failed, for reviewing what
-    /// Settings and the Rules sidebar say about it (#500).
+    /// Settings and the switch on Profiles say about it (#500).
     static var dnsListenerLost: [DNSListenerFailure] {
         guard isOn, ProcessInfo.processInfo.environment["FREESNITCH_DEMO_DNS_LISTENER_LOST"] == "1" else { return [] }
         return [DNSListenerFailure(transport: "tcp", address: "127.0.0.1", reason: "POSIXErrorCode(rawValue: 48): Address already in use")]
+    }
+
+    /// `FREESNITCH_DEMO_WINDOW=popover-decisions`: the menu bar panel with an
+    /// app opened to its destinations and two rows already denied (#867).
+    static var expandedMenubarApp: String? {
+        isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] == "popover-decisions" ? "com.apple.AppStore" : nil
     }
 
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.

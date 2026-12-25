@@ -64,6 +64,24 @@ struct Checks {
     mutating func expect(_ ok: Bool, _ message: String) {
         if ok { print("  ok   \(message)") } else { print("  FAIL \(message)"); failures += 1 }
     }
+    /// A lookup's reply code, and whatever else has to hold once it is there.
+    /// A failure says what came back.
+    mutating func expect(_ reply: Reply, rcode: UInt8, and rest: @autoclosure () -> Bool = true, _ message: String) {
+        let ok = reply.rcode == rcode && rest()
+        let wanted = reply.rcode == rcode ? "the reply code is right, what else has to hold is not" : "wanted rcode \(rcode)"
+        expect(ok, ok ? message : "\(message) (\(wanted); got \(reply))")
+    }
+}
+
+/// What one lookup got back, and how many the proxy counted while it ran:
+/// 0 means the lookup never reached it.
+struct Reply: CustomStringConvertible {
+    let rcode: UInt8?
+    let answers: [String]
+    let counted: Int
+    var description: String {
+        "\(rcode.map { "rcode \($0)" } ?? "no reply"), answers \(answers), lookups the proxy counted meanwhile: \(counted)"
+    }
 }
 
 struct FakeFailure: Error {}
@@ -132,29 +150,19 @@ final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
 /// A plain DNS server that answers every A question with 1.2.3.4.
 final class FakeUpstream {
-    let listener: NWListener
-    private let lock = NSLock()
-    private var names: [String] = []
-    var asked: [String] { lock.lock(); defer { lock.unlock() }; return names }
+    private var server: StandInDNS!
+    private let queue = DispatchQueue(label: "upstream")
+    private var names: [String] = []   // only touched on `queue`
+    var port: UInt16 { server.port }
+    var asked: [String] { queue.sync { names } }
 
-    init() throws {
-        let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        listener = try NWListener(using: params)
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-        listener.newConnectionHandler = { [weak self] conn in
-            conn.start(queue: .global())
-            conn.receiveMessage { data, _, _, _ in
-                guard let self, let data, let q = DNSWire.firstQuestion(data) else { conn.cancel(); return }
-                self.lock.lock(); self.names.append(q.name.lowercased()); self.lock.unlock()
-                conn.send(content: answer(to: data), completion: .contentProcessed { _ in conn.cancel() })
-            }
+    init() {
+        server = StandInDNS("the stand-in plain DNS server", on: queue) { [self] data in
+            guard let q = DNSWire.firstQuestion(data) else { return nil }
+            names.append(q.name.lowercased())
+            return answer(to: data)
         }
-        listener.start(queue: .global())
-        _ = ready.wait(timeout: .now() + 5)
     }
-    var port: UInt16 { listener.port?.rawValue ?? 0 }
 }
 
 /// The question echoed with one A record, 1.2.3.4.
@@ -166,30 +174,27 @@ func answer(to query: Data) -> Data {
     return out
 }
 
-/// One UDP lookup against the proxy; the reply's rcode, or nil on no reply.
-func ask(_ name: String, port: UInt16) -> (rcode: UInt8, answers: [String])? {
-    let conn = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-    let done = DispatchSemaphore(value: 0)
-    let result = Box<(UInt8, [String])?>(nil)
-    conn.start(queue: .global())
-    conn.send(content: SystemDNSProbe.query(id: UInt16.random(in: 1...0xfff0), name: name), completion: .contentProcessed { _ in })
-    conn.receiveMessage { data, _, _, _ in
-        if let data, data.count >= 12 { result.value = (data[3] & 0x0f, DNSWire.extractAnswers(data) ?? []) }
-        done.signal()
+/// The lookups that got no reply. Each one fails the run by itself, so a lost
+/// lookup never looks like a wrong answer only.
+final class NoReplies {
+    private let lock = NSLock()
+    private var names: [String] = []
+    var count: Int { lock.lock(); defer { lock.unlock() }; return names.count }
+    func add(_ name: String, counted: Int) {
+        lock.lock(); names.append(name); lock.unlock()
+        print("  FAIL no reply to the lookup of \(name) within 8 s, lookups the proxy counted meanwhile: \(counted)")
     }
-    _ = done.wait(timeout: .now() + 8)
-    conn.cancel()
-    return result.value.map { (rcode: $0.0, answers: $0.1) }
 }
+let noReplies = NoReplies()
 
-func freePort() -> UInt16 {
-    let fd = socket(AF_INET, SOCK_DGRAM, 0); defer { close(fd) }
-    var addr = sockaddr_in(); addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    addr.sin_family = sa_family_t(AF_INET); addr.sin_addr.s_addr = inet_addr("127.0.0.1"); addr.sin_port = 0
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
+/// One UDP lookup against the proxy; the reply's rcode is nil on no reply.
+func ask(_ name: String, _ proxy: DNSProxy, port: UInt16) -> Reply {
+    let before = proxy.statistics.queries
+    let query = SystemDNSProbe.query(id: UInt16.random(in: 1...0xfff0), name: name)
+    let result = udpLookup(query, port: port, timeout: 8).flatMap { $0.count >= 12 ? $0 : nil }
+    let reply = Reply(rcode: result.map { $0[3] & 0x0f }, answers: result.flatMap(DNSWire.extractAnswers) ?? [], counted: proxy.statistics.queries - before)
+    if reply.rcode == nil { noReplies.add(name, counted: reply.counted) }
+    return reply
 }
 
 @main
@@ -373,43 +378,41 @@ struct Verify {
 
         print("8. the real proxy")
         do {
-            let upstream = try FakeUpstream()
+            let upstream = FakeUpstream()
             let proxy = DNSProxy()
-            let port = freePort()
             proxy.plainDNSPort = upstream.port
             proxy.dohURL = "https://127.0.0.1:1/dns-query"
             proxy.applyPolicy(mode: .silentDeny, rules: [])
             proxy.blocklist = ["ads.example"]
-            try proxy.start(port: port)
+            let port = startOnFreePort(proxy)
             defer { proxy.stop() }
-            Thread.sleep(forTimeInterval: 0.3)
 
             let before = proxy.statistics.queries
             checks.expect(SystemDNSProbe.answers(name: DNSProxy.probeName, port: port), "the proxy answers the watchdog")
             checks.expect(proxy.statistics.queries == before, "the watchdog's lookup is not counted")
 
-            checks.expect(ask("site.example", port: port)?.rcode == 3, "switch off: Silent Deny still refuses an unnamed lookup")
+            checks.expect(ask("site.example", proxy, port: port), rcode: 3, "switch off: Silent Deny still refuses an unnamed lookup")
             proxy.mode = .silentAllow
-            checks.expect(ask("site.example", port: port)?.rcode == 2 && upstream.asked.isEmpty,
+            checks.expect(ask("site.example", proxy, port: port), rcode: 2, and: upstream.asked.isEmpty,
                           "switch off: nothing goes to plain DNS, a DoH failure is SERVFAIL")
             checks.expect(proxy.plainFallbacks.count() == 0, "switch off: nothing is counted as unencrypted")
             proxy.mode = .silentDeny
 
             proxy.systemFallback = ["127.0.0.1"]
-            let viaFallback = ask("site.example", port: port)
-            checks.expect(viaFallback?.rcode == 0 && viaFallback?.answers == ["1.2.3.4"],
+            let viaFallback = ask("site.example", proxy, port: port)
+            checks.expect(viaFallback, rcode: 0, and: viaFallback.answers == ["1.2.3.4"],
                           "switch on: an unnamed lookup is answered, through plain DNS when DoH fails")
             checks.expect(proxy.plainFallbacks.count() == 1,
                           "the lookup that fell back is counted as unencrypted: \(proxy.plainFallbacks.count())")
-            checks.expect(ask("ads.example", port: port)?.rcode == 3, "switch on: the blocklist still refuses")
+            checks.expect(ask("ads.example", proxy, port: port), rcode: 3, "switch on: the blocklist still refuses")
             proxy.applyPolicy(mode: .silentDeny, rules: [Rule(remoteHost: "denied.example", action: .deny)])
-            checks.expect(ask("denied.example", port: port)?.rcode == 3, "switch on: a deny rule naming the host still refuses")
+            checks.expect(ask("denied.example", proxy, port: port), rcode: 3, "switch on: a deny rule naming the host still refuses")
             checks.expect(proxy.plainFallbacks.count() == 1, "refused lookups never leave, so they are not counted")
 
             proxy.dohURL = "https://doh.example/dns-query"
             let started = Date()
-            let host = ask("doh.example", port: port)
-            checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
+            let host = ask("doh.example", proxy, port: port)
+            checks.expect(host, rcode: 0, and: upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "switch on: the DoH server's own name goes straight to plain DNS")
             checks.expect(proxy.plainFallbacks.count() == 1,
                           "the DoH server's own name is not counted: it says nothing about DoH working")
@@ -451,9 +454,8 @@ struct Verify {
             checks.expect(SystemDNSSwitch.handPointedFallback(settings: hand) == ["192.168.1.1"],
                           "a connected static-address service set to 127.0.0.1 counts: \(SystemDNSSwitch.handPointedFallback(settings: hand) ?? [])")
 
-            let upstream = try FakeUpstream()
+            let upstream = FakeUpstream()
             let proxy = DNSProxy()
-            let port = freePort()
             proxy.plainDNSPort = upstream.port
             let clock = Box(Date(timeIntervalSince1970: 2_000_000))
             proxy.now = { clock.value }
@@ -472,11 +474,10 @@ struct Verify {
             // leaves out as a loopback server, so the harness hands it in.
             let pointed = Box<[String]?>(nil)
             proxy.handPointed = { pointed.value }
-            try proxy.start(port: port)
+            let port = startOnFreePort(proxy)
             defer { proxy.stop() }
-            Thread.sleep(forTimeInterval: 0.3)
 
-            _ = ask("before.example", port: port)
+            _ = ask("before.example", proxy, port: port)
             checks.expect(asked.value == ["before.example"], "not pointed: Alert mode asks about a lookup as before: \(asked.value)")
 
             // The user points the Mac at the proxy. The very next lookups are
@@ -484,20 +485,20 @@ struct Verify {
             pointed.value = ["127.0.0.1"]
             clock.value += proxy.handPointedRefresh
             let started = Date()
-            let host = ask("doh.example", port: port)
-            checks.expect(host?.rcode == 0 && upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
+            let host = ask("doh.example", proxy, port: port)
+            checks.expect(host, rcode: 0, and: upstream.asked.contains("doh.example") && Date().timeIntervalSince(started) < 2,
                           "pointed: the DoH server's hostname goes straight to plain DNS, no deadlock")
             checks.expect(asked.value == ["before.example"], "pointed: Alert mode does not ask about lookups as dns: \(asked.value)")
-            let site = ask("example.com", port: port)
-            checks.expect(site?.rcode == 2 && !upstream.asked.contains("example.com"),
+            let site = ask("example.com", proxy, port: port)
+            checks.expect(site, rcode: 2, and: !upstream.asked.contains("example.com"),
                           "pointed by hand: a lookup DoH can't answer stays off plain DNS, as before")
             checks.expect(proxy.plainFallbacks.count() == 0, "pointed by hand: nothing went out unencrypted")
             checks.expect(asked.value == ["before.example"], "and is not asked about: \(asked.value)")
-            checks.expect(ask("ads.example", port: port)?.rcode == 3, "pointed: the blocklist still refuses")
+            checks.expect(ask("ads.example", proxy, port: port), rcode: 3, "pointed: the blocklist still refuses")
             proxy.applyPolicy(mode: .alert, rules: [Rule(remoteHost: "denied.example", action: .deny)])
-            checks.expect(ask("denied.example", port: port)?.rcode == 3, "pointed: a deny rule naming the host still refuses")
+            checks.expect(ask("denied.example", proxy, port: port), rcode: 3, "pointed: a deny rule naming the host still refuses")
             proxy.applyPolicy(mode: .alert, rules: [Rule(remoteHost: "asked.example", action: .ask)])
-            _ = ask("asked.example", port: port)
+            _ = ask("asked.example", proxy, port: port)
             checks.expect(asked.value == ["before.example", "asked.example"], "pointed: an ask rule naming the host still asks: \(asked.value)")
 
             proxy.systemFallback = ["127.0.0.1"]
@@ -507,7 +508,7 @@ struct Verify {
             proxy.systemFallback = nil
 
             clock.value += proxy.handPointedRefresh
-            _ = ask("after.example", port: port)
+            _ = ask("after.example", proxy, port: port)
             checks.expect(asked.value.last == "after.example", "set back: the next lookup is asked about again: \(asked.value)")
 
             // A settings read that hangs: a burst of lookups arriving during it
@@ -517,7 +518,7 @@ struct Verify {
             proxy.handPointed = { reads.value += 1; release.wait(); return nil }
             clock.value += proxy.handPointedRefresh
             let burstStart = Date()
-            DispatchQueue.concurrentPerform(iterations: 20) { i in _ = ask("burst\(i).example", port: port) }
+            DispatchQueue.concurrentPerform(iterations: 20) { i in _ = ask("burst\(i).example", proxy, port: port) }
             let burst = Date().timeIntervalSince(burstStart)
             checks.expect(burst < 1.5, "20 lookups during a hanging settings read take one short wait, not one each: \(burst) s")
             checks.expect(reads.value == 1, "and only one read runs: \(reads.value)")
@@ -644,8 +645,9 @@ struct Verify {
             checks.expect(tab.count() == 0, "and is gone 10 min 10 s after it was made")
         }
 
-        if checks.failures > 0 {
-            print("system dns switch: \(checks.failures) failure(s)")
+        let failures = checks.failures + noReplies.count
+        if failures > 0 {
+            print("system dns switch: \(failures) failure(s), \(noReplies.count) lookup(s) without a reply")
             exit(1)
         }
     }
@@ -657,7 +659,7 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 
 echo "9. the uninstall script"
