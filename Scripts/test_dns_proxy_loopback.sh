@@ -284,16 +284,13 @@ func allFree(_ port: NWEndpoint.Port) -> Bool {
 /// between this check and the test's own bind (#870). If 50 candidates in a
 /// row are taken, the run stops and says so instead of testing on a port it
 /// could not check.
-func freePort() -> NWEndpoint.Port {
-    for _ in 0..<50 {
-        let port = NWEndpoint.Port(rawValue: UInt16.random(in: 40000...49151))!
-        let free = DNSProxy.loopbackHosts.allSatisfy { host in
+func freeLoopbackPort() -> NWEndpoint.Port {
+    NWEndpoint.Port(rawValue: freePort { number in
+        let port = NWEndpoint.Port(rawValue: number)!
+        return DNSProxy.loopbackHosts.allSatisfy { host in
             ["udp", "tcp"].allSatisfy { proto in squat(proto, host, port).map(release) ?? false }
         }
-        if free { return port }
-    }
-    print("  FAIL no port in 40000-49151 was free for udp and tcp on every loopback address after 50 tries")
-    exit(1)
+    })!
 }
 
 @main
@@ -336,7 +333,7 @@ struct Main {
                       "loopback and other machines are not counted as this Mac's network address")
 
         print("helper bind")
-        let port = freePort()
+        let port = freeLoopbackPort()
         var bound: [Bound] = []
         do {
             for host in DNSProxy.loopbackHosts {
@@ -387,7 +384,7 @@ struct Main {
 
         if !external.isEmpty {
             print("wildcard bind (the behaviour before #205), to prove the probe can see the bug")
-            let wildPort = freePort()
+            let wildPort = freeLoopbackPort()
             do {
                 let tcp = NWParameters.tcp; tcp.allowLocalEndpointReuse = true
                 let wild = try Bound(tcp: tcp, host: nil, port: wildPort)
@@ -411,7 +408,7 @@ struct Main {
         for host in DNSProxy.loopbackHosts {
             let primary = host == DNSProxy.loopbackHosts[0]
             for proto in ["udp", "tcp"] {
-                let takenPort = freePort()
+                let takenPort = freeLoopbackPort()
                 let base: () -> NWParameters = { proto == "udp" ? .udp : .tcp }
                 // The squatter binds without address reuse, so the helper's
                 // listener cannot share the port.
@@ -490,7 +487,7 @@ struct Main {
         // be staged with a real proxy. The handler check above covers ::1.
         let host = DNSProxy.loopbackHosts[0]
         for proto in ["tcp", "udp"] {
-            let takenPort = freePort()
+            let takenPort = freeLoopbackPort()
             guard let squatter = squat(proto, host, takenPort) else {
                 checks.expect(false, "could not squat \(proto) \(host):\(takenPort)"); continue
             }
@@ -573,7 +570,7 @@ struct Main {
             // listeners from reporting .cancelled, the state a restart has to
             // wait for. The restart then gives up after its timeout instead of
             // binding next to sockets that may still hold the port.
-            let holdPort = freePort()
+            let holdPort = freeLoopbackPort()
             let proxy = DNSProxy()
             let holdLock = NSLock(); var holding = true
             let entered = DispatchSemaphore(value: 0)
@@ -609,7 +606,7 @@ struct Main {
 
         print("every lookup of a burst is answered (#903)")
         do {
-            let burstPort = freePort()
+            let burstPort = freeLoopbackPort()
             let proxy = DNSProxy()
             // Silent Deny answers by itself, so nothing leaves this Mac.
             proxy.applyPolicy(mode: .silentDeny, rules: [])
@@ -636,7 +633,7 @@ struct Main {
         print("overlapping start and stop calls (#501)")
         let callers = 32
         for round in 1...5 {
-            let racePort = freePort()
+            let racePort = freeLoopbackPort()
             let proxy = DNSProxy()
             // Every caller starts at the same moment on its own queue.
             let gate = DispatchGroup(); gate.enter()
@@ -700,6 +697,6 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 printf 'dns proxy loopback verification: PASS\n'

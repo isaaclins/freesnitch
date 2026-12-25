@@ -31,18 +31,6 @@ final class Checks {
     }
 }
 
-func freePort(_ type: Int32) -> UInt16 {
-    let fd = socket(AF_INET, type, 0)
-    defer { close(fd) }
-    var addr = sockaddr_in()
-    addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) } }
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
-}
-
 func query(id: UInt16, name: String) -> Data {
     var d = Data([UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0])
     for label in name.split(separator: ".") {
@@ -70,21 +58,10 @@ func alias(to q: Data) -> Data {
 }
 let viaFirst = "192.0.2.1", viaPlain = "192.0.2.2", viaBackup = "192.0.2.3"
 
-/// The system picks the port, so no other process can take it first.
-func start(_ listener: NWListener, _ queue: DispatchQueue) {
-    let ready = DispatchSemaphore(value: 0)
-    listener.stateUpdateHandler = {
-        if case .ready = $0 { ready.signal() }
-        if case .failed(let error) = $0 { print("  FAIL a stand-in could not listen: \(error)"); exit(1) }
-    }
-    listener.start(queue: queue)
-    guard ready.wait(timeout: .now() + 10) == .success else { print("  FAIL a stand-in never started"); exit(1) }
-}
-
 /// Plain HTTP/1.1 DoH stand-in. `mode`, or the first label, picks the reply.
 final class FakeDoH {
-    var port: UInt16 { listener.port!.rawValue }
-    private let listener: NWListener
+    private(set) var port: UInt16 = 0
+    private let listener = standInListener("a stand-in DoH server")
     private let queue = DispatchQueue(label: "fake-doh")
     private var seen: [String: Int] = [:]   // only touched on `queue`
     private var held: [(NWConnection, String, Data)] = []   // not answered unless released
@@ -102,16 +79,13 @@ final class FakeDoH {
         }
     }
     var total: Int { queue.sync { seen.values.reduce(0, +) } }
-    init(last: UInt8) throws {
+    init(last: UInt8) {
         self.last = last
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        listener = try NWListener(using: params)
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { return }
             c.start(queue: self.queue); self.read(c, Data())
         }
-        start(listener, queue)
+        port = startStandIn("a stand-in DoH server", listener, on: queue)
     }
     func asked(_ name: String) -> Int { queue.sync { seen[name] ?? 0 } }
     private func read(_ c: NWConnection, _ acc: Data) {
@@ -150,24 +124,15 @@ final class FakeDoH {
 
 /// Plain DNS stand-in: remembers every name that reached it.
 final class FakePlain {
-    var port: UInt16 { listener.port!.rawValue }
-    private let listener: NWListener
+    private var server: StandInDNS!
     private let queue = DispatchQueue(label: "fake-plain")
-    private var names: [String] = []
-    init() throws {
-        let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        listener = try NWListener(using: params)
-        listener.newConnectionHandler = { [weak self] c in
-            guard let self else { return }
-            c.start(queue: self.queue)
-            c.receiveMessage { data, _, _, _ in
-                guard let data else { return }
-                self.names.append(DNSWire.firstQuestion(data)?.name ?? "?")
-                c.send(content: answer(to: data, last: 2), completion: .contentProcessed { _ in })
-            }
+    private var names: [String] = []   // only touched on `queue`
+    var port: UInt16 { server.port }
+    init() {
+        server = StandInDNS("the stand-in plain DNS server", on: queue) { [self] data in
+            names.append(DNSWire.firstQuestion(data)?.name ?? "?")
+            return answer(to: data, last: 2)
         }
-        start(listener, queue)
     }
     var asked: [String] { queue.sync { names } }
 }
@@ -184,9 +149,9 @@ final class Clock: @unchecked Sendable {
 /// One proxy with its own stand-ins, so the cases can't disturb each other.
 final class Setup {
     let first: FakeDoH, backup: FakeDoH, plain: FakePlain, proxy = DNSProxy(), clock = Clock()
-    let port = freePort(SOCK_DGRAM)
-    init(first mode: FakeDoH.Mode = .answer, backup backupMode: FakeDoH.Mode? = .answer, switchOn: Bool = true) throws {
-        first = try FakeDoH(last: 1); backup = try FakeDoH(last: 3); plain = try FakePlain()
+    let port: UInt16
+    init(first mode: FakeDoH.Mode = .answer, backup backupMode: FakeDoH.Mode? = .answer, switchOn: Bool = true) {
+        first = FakeDoH(last: 1); backup = FakeDoH(last: 3); plain = FakePlain()
         first.become(mode)
         proxy.now = clock.now
         proxy.mode = .silentAllow
@@ -194,38 +159,19 @@ final class Setup {
         proxy.dohURL = first.url
         if let backupMode { backup.become(backupMode); proxy.backupDoHURL = backup.url }
         if switchOn { proxy.systemFallback = ["127.0.0.1"] }
-        let up = DispatchSemaphore(value: 0)
-        proxy.onListenerState = { transport, address, failure in
-            guard transport == "udp", address == "127.0.0.1" else { return }
-            if let failure { print("  FAIL the proxy is not listening: \(failure)"); exit(1) }
-            up.signal()
-        }
-        try proxy.start(port: port)
-        guard up.wait(timeout: .now() + 10) == .success else { print("  FAIL the proxy never listened"); exit(1) }
+        port = startOnFreePort(proxy)
     }
     deinit { proxy.stop() }
 
     /// "servfail", "nxdomain", the address, or "none" when no reply came.
     func ask(_ name: String) -> String {
-        let conn = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-        let got = DispatchSemaphore(value: 0)
-        var result = "none"
-        conn.start(queue: DispatchQueue(label: "client"))
-        conn.send(content: query(id: 7, name: name), completion: .contentProcessed { _ in })
-        conn.receiveMessage { data, _, _, _ in
-            if let data, data.count >= 12 {
-                switch data[3] & 0x0f {
-                case 0: result = DNSWire.extractAnswers(data)?.first ?? "empty"
-                case 2: result = "servfail"
-                case 3: result = "nxdomain"
-                default: result = "other"
-                }
-            }
-            got.signal()
+        guard let data = udpLookup(query(id: 7, name: name), port: port, timeout: 15), data.count >= 12 else { return "none" }
+        switch data[3] & 0x0f {
+        case 0: return DNSWire.extractAnswers(data)?.first ?? "empty"
+        case 2: return "servfail"
+        case 3: return "nxdomain"
+        default: return "other"
         }
-        _ = got.wait(timeout: .now() + 15)
-        conn.cancel()
-        return result
     }
 }
 
@@ -254,12 +200,12 @@ func counted(_ s: Setup, _ n: Int) -> Bool {
 
 @main
 struct Verify {
-    static func main() throws {
+    static func main() {
         let checks = Checks()
 
         print("1. no backup set")
         do {
-            let s = try Setup(first: .notDNS, backup: nil), off = try Setup(first: .notDNS, backup: nil, switchOn: false)
+            let s = Setup(first: .notDNS, backup: nil), off = Setup(first: .notDNS, backup: nil, switchOn: false)
             checks.expect(s.ask("a.example") == viaPlain && s.ask("b.example") == viaPlain, "switch on: plain DNS as before")
             checks.expect(s.first.asked("b.example") == 1, "and every lookup tries the first server")
             checks.expect(off.ask("a.example") == "servfail" && off.plain.asked.isEmpty, "switch off: SERVFAIL as before")
@@ -269,7 +215,7 @@ struct Verify {
 
         print("2. the first server works")
         do {
-            let s = try Setup()
+            let s = Setup()
             checks.expect(s.ask("a.example") == viaFirst, "it answers")
             checks.expect(s.ask("refused.example") == "servfail", "a lookup it refuses while it answers others is SERVFAIL")
             checks.expect(s.ask("b.example") == viaFirst, "and the next one goes to it again")
@@ -278,7 +224,7 @@ struct Verify {
 
         print("3. the first server is down, then back")
         do {
-            let s = try Setup(first: .notDNS)
+            let s = Setup(first: .notDNS)
             let got = (0..<6).map { s.ask("down\($0).example") }
             checks.expect(got.allSatisfy { $0 == viaBackup }, "the backup answers: \(got)")
             checks.expect(s.plain.asked.isEmpty && s.proxy.plainFallbacks.count() == 0, "nothing went out unencrypted")
@@ -307,7 +253,7 @@ struct Verify {
 
         print("4. both down")
         do {
-            let s = try Setup(first: .notDNS, backup: .notDNS), off = try Setup(first: .notDNS, backup: .notDNS, switchOn: false)
+            let s = Setup(first: .notDNS, backup: .notDNS), off = Setup(first: .notDNS, backup: .notDNS, switchOn: false)
             let names = ["a.example", "b.example", "c.example"]
             checks.expect(names.allSatisfy { s.ask($0) == viaPlain }, "switch on: plain DNS answers")
             checks.expect(names.allSatisfy { s.first.asked($0) == 1 && s.backup.asked($0) == 1 }, "after both failed for that very lookup")
@@ -326,14 +272,14 @@ struct Verify {
 
         print("5. a first server that refuses everything")
         do {
-            let s = try Setup(first: .refuse)
+            let s = Setup(first: .refuse)
             checks.expect(s.ask("a.example") == viaBackup && s.ask("b.example") == viaBackup, "the backup answers")
             checks.expect(s.first.asked("b.example") == 2, "but the first server, which is there, is still tried first")
         }
 
         print("6. timeouts")
         do {
-            let dead = try Setup(first: .hang), slow = try Setup(), both = try Setup(first: .hang, backup: .hang)
+            let dead = Setup(first: .hang), slow = Setup(), both = Setup(first: .hang, backup: .hang)
             var deadGot = "", slowGot = "", bothGot = ""
             checks.expect(slow.ask("warm.example") == viaFirst, "the first server answers")
             inParallel([{ deadGot = dead.ask("a.example") }, { slowGot = slow.ask("slow.example") },
@@ -348,7 +294,7 @@ struct Verify {
 
         print("7. the backup server's own name")
         do {
-            let s = try Setup(first: .notDNS)
+            let s = Setup(first: .notDNS)
             s.proxy.backupDoHURL = "https://backup.example/dns-query"
             s.proxy.blocklist = ["backup.example", "ads.example"]
             checks.expect(s.ask("backup.example") == viaPlain, "resolves through plain DNS, even on a blocklist")
@@ -361,7 +307,7 @@ struct Verify {
 
         print("8. the backup's answers are checked like any other")
         do {
-            let s = try Setup(first: .notDNS)
+            let s = Setup(first: .notDNS)
             s.proxy.blocklist = ["tracker.example", "listed.example"]
             s.proxy.rebindProtection = true
             checks.expect(s.ask("alias.example") == "nxdomain", "an alias to a listed name is refused")
@@ -371,7 +317,7 @@ struct Verify {
 
         print("9. both asked at once and the backup is faster (#930)")
         for firstIsBack in [true, false] {
-            let s = try Setup(first: .notDNS, backup: .notDNS)
+            let s = Setup(first: .notDNS, backup: .notDNS)
             _ = s.ask("offline.example")
             s.first.become(.hang)
             s.backup.become(.answer)
@@ -419,6 +365,6 @@ xcrun swiftc -Onone -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 printf 'dns backup server verification: PASS\n'
