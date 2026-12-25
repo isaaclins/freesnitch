@@ -37,10 +37,10 @@ final class PFManager: @unchecked Sendable {
     private var ipBlocklistRefused = false
     private var resolverAddresses: [String] = []
     private var lastRules: [Rule] = []
-    /// Whether the app last said the Network Extension is filtering with
-    /// rules, so denies pf would apply too widely can be left to it (#181).
-    /// False until the app says so. Guarded by `stateLock`.
-    private var extensionFiltering = false
+    /// The denies the app last said the Network Extension is filtering with,
+    /// so the ones pf would apply too widely can be left to it (#181). Empty
+    /// until the app says so. Guarded by `stateLock`.
+    private var extensionDenies: Set<ExtensionHeldDeny> = []
     /// Whether the running pf ruleset sends packets through the anchor, as
     /// last read from `pfctl -s rules`: nil while enforcement is off or the
     /// read failed. Guarded by `stateLock` (#485).
@@ -352,25 +352,29 @@ final class PFManager: @unchecked Sendable {
         return true
     }
 
-    /// Records whether the Network Extension is filtering with rules and, only
+    /// Records the denies the Network Extension is filtering with and, only
     /// while the anchor is loaded and this changes what it holds, writes and
     /// loads it (#181). The last answer stands when the app quits: the
-    /// extension keeps filtering without it, and putting the denies back then
-    /// would block what the user allowed. Returns whether the anchor was
-    /// written.
+    /// extension keeps filtering with those rules, and putting the denies back
+    /// then would block what the user allowed. A deny it does not hold, such
+    /// as one of a profile switched to since, stays in pf. Returns whether the
+    /// anchor was written.
     @discardableResult
-    func setExtensionFiltering(_ filtering: Bool) throws -> Bool {
+    func setExtensionDenies(_ denies: Set<ExtensionHeldDeny>) throws -> Bool {
         applyLock.lock()
         defer { applyLock.unlock() }
         stateLock.lock()
-        let changed = extensionFiltering != filtering
-        extensionFiltering = filtering
+        let previous = extensionDenies
+        extensionDenies = denies
         let rules = lastRules
         stateLock.unlock()
-        guard changed else { return false }
-        PSLog.info(PSLog.pf, "the network extension is \(public: filtering ? "" : "not ")filtering, as the app reports it")
-        let live = PreparedRuleSet(rules: rules).ordered.filter { !PFManager.hasExpired($0, at: Date()) }
-        guard loaded, !PFManager.deniesPFWouldWiden(in: live).isEmpty else { return false }
+        guard loaded, denies != previous else { return false }
+        let now = Date()
+        guard renderAnchor(rules: rules, extensionDenies: previous, now: now)
+                != renderAnchor(rules: rules, extensionDenies: denies, now: now) else {
+            scheduleExpiryRender(for: rules)
+            return false
+        }
         try writeAndLoad(rules: rules)
         return true
     }
@@ -427,7 +431,7 @@ final class PFManager: @unchecked Sendable {
 
     private func nextRenderExpiry(of rules: [Rule], after now: Date) -> Date? {
         stateLock.lock()
-        let filtering = extensionFiltering
+        let filtering = !extensionDenies.isEmpty
         stateLock.unlock()
         return PFManager.nextExpiry(of: rules, after: now, extensionFiltering: filtering)
     }
@@ -476,13 +480,13 @@ final class PFManager: @unchecked Sendable {
         stateLock.lock()
         let set = includeIPBlocklist ? ipBlocklist : .empty
         let resolvers = resolverAddresses
-        let filtering = extensionFiltering
+        let held = extensionDenies
         stateLock.unlock()
         let content = renderAnchor(
             rules: rules,
             ipBlocklist: set,
             resolverAddresses: resolvers,
-            extensionFiltering: filtering
+            extensionDenies: held
         ) { [weak self] rule, reason in
             self?.reportRejected(rule: rule, reason: reason)
         }
@@ -496,7 +500,7 @@ final class PFManager: @unchecked Sendable {
         rules: [Rule],
         ipBlocklist: IPBlocklistSet = .empty,
         resolverAddresses: [String] = [],
-        extensionFiltering: Bool = false,
+        extensionDenies: Set<ExtensionHeldDeny> = [],
         now: Date = Date(),
         onRejected: ((Rule, String) -> Void)? = nil
     ) -> String {
@@ -530,17 +534,22 @@ final class PFManager: @unchecked Sendable {
         let liveRules = PreparedRuleSet(rules: rules).ordered.filter { !PFManager.hasExpired($0, at: now) }
         let renderedRules = liveRules.filter { PFManager.reachesPF($0) }
 
-        let leftToExtension = extensionFiltering ? PFManager.deniesPFWouldWiden(in: liveRules) : []
-        if !leftToExtension.isEmpty {
-            lines.append("# Denies left to the Network Extension, which is filtering: \(leftToExtension.count). A rule ahead of each one")
-            lines.append("# covers some of the same traffic in a way pf cannot follow.")
-        }
+        let tooWide = extensionDenies.isEmpty ? [] : PFManager.deniesPFWouldWiden(in: liveRules)
+        var leftToExtension = 0
 
-        for rule in renderedRules where !leftToExtension.contains(rule.id) {
+        for rule in renderedRules {
             let verb = rule.action == .deny ? "block" : "pass"
             if let ruleLines = pfLines(rule: rule, verb: verb, onRejected: onRejected) {
-                lines.append(contentsOf: ruleLines)
+                if tooWide.contains(rule.id), let deny = ExtensionHeldDeny(rule), extensionDenies.contains(deny) {
+                    leftToExtension += 1
+                } else {
+                    lines.append(contentsOf: ruleLines)
+                }
             }
+        }
+        if leftToExtension > 0 {
+            lines.append("# Denies left to the Network Extension, which is filtering with them: \(leftToExtension). A rule ahead of")
+            lines.append("# each one covers some of the same traffic in a way pf cannot follow.")
         }
 
         lines.append(contentsOf: ipBlocklistLines(ipBlocklist, resolverAddresses: resolverAddresses))
@@ -574,7 +583,7 @@ final class PFManager: @unchecked Sendable {
     /// live only in pf, after the user's rules, so an ask rule written as a
     /// pass would turn the feeds off for its whole address or port, for every
     /// app (issue #181). A lower-priority deny behind an ask rule blocks in pf
-    /// only while the extension is not filtering (`deniesPFWouldWiden`).
+    /// unless the extension holds that deny (`deniesPFWouldWiden`).
     static func reachesPF(_ rule: Rule) -> Bool {
         switch rule.action {
         case .allow: return true
@@ -585,9 +594,9 @@ final class PFManager: @unchecked Sendable {
 
     /// The denies pf would apply to traffic a rule ahead of them allows or
     /// asks about, because pf cannot follow that rule: an app's allow, a
-    /// hostname, an octet wildcard, an ask (#181). While the extension
-    /// filters it enforces them exactly, so pf leaves them out. Without it
-    /// they stay in pf, the only layer that then enforces them.
+    /// hostname, an octet wildcard, an ask (#181). The extension enforces
+    /// the ones it holds exactly, so pf leaves those out. The others stay in
+    /// pf, the only layer that then enforces them.
     ///
     /// `ordered` is the matcher's order without expired rules.
     static func deniesPFWouldWiden(in ordered: [Rule]) -> Set<UUID> {

@@ -1,11 +1,39 @@
 import Foundation
 
-/// What the app tells the helper about the network extension: whether it is
-/// filtering with rules right now (#181).
+/// A deny for every app that the network extension accepted (#181).
 ///
-/// pf can't tell apps, hostnames or questions apart, so a deny for every app
-/// that sits behind such a rule blocks what the user allowed. While the
-/// extension filters, the helper leaves those denies to it.
+/// pf can't tell apps, hostnames or questions apart, so such a deny behind a
+/// rule that names one blocks what the user allowed. The helper leaves it to
+/// the extension, but only a deny the extension really holds: with the app
+/// closed a profile switch reaches pf and not the extension, and a refused
+/// policy leaves it with older rules. Everything that decides what the deny
+/// blocks is compared, so an edited one counts as not held.
+public struct ExtensionHeldDeny: Codable, Hashable, Sendable {
+    let id: UUID
+    let remoteHost: String?
+    let remoteIP: String?
+    let remotePort: Int?
+    let direction: RuleDirection
+    let priority: Int
+    /// Whole seconds: the store and the wire keep dates in different epochs.
+    let expiresAt: Int64?
+
+    /// Nil for a rule that is not an enabled deny for every app.
+    public init?(_ rule: Rule) {
+        guard rule.enabled, rule.action == .deny,
+              (rule.processBundleId ?? "").isEmpty, (rule.processPath ?? "").isEmpty else { return nil }
+        id = rule.id
+        remoteHost = rule.remoteHost
+        remoteIP = rule.remoteIP
+        remotePort = rule.remotePort
+        direction = rule.direction
+        priority = rule.priority
+        expiresAt = rule.expiresAt.map { Int64($0.timeIntervalSince1970.rounded()) }
+    }
+}
+
+/// Whether the app can tell the helper that the network extension filters with
+/// the rules it last accepted (#181).
 public enum ExtensionFilteringReport {
     /// The answer to send while the filter is on, or nil to leave the last
     /// one standing.

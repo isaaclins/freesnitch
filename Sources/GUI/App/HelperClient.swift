@@ -1433,10 +1433,11 @@ final class HelperClient: NSObject, ObservableObject {
         state?.enforcementChangeFailed(revertingTo: !enabled, message: message)
     }
 
-    /// Tells the helper whether the network extension is filtering (#181). A
+    /// Tells the helper which denies the network extension enforces (#181). A
     /// pf failure shows in the helper's status, so the answer is not needed.
-    func setExtensionFiltering(_ filtering: Bool) {
-        remote?.setExtensionFiltering?(filtering) { _, _ in }
+    func setExtensionDenies(_ denies: Set<ExtensionHeldDeny>) {
+        guard let data = try? FreeSnitchWireCodec.encode(denies) else { return }
+        remote?.setExtensionDenies?(data) { _, _ in }
     }
 
     func installPF() {
