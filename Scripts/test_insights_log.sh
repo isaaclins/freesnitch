@@ -26,31 +26,6 @@ import Foundation
 import Network
 import SQLite3
 
-/// True when a plain bind, without address reuse, gets `port` on 127.0.0.1.
-/// It fails for a port that is in use or still in TIME_WAIT.
-func canBind(_ port: UInt16, _ type: Int32) -> Bool {
-    let fd = socket(AF_INET, type, 0)
-    guard fd >= 0 else { return false }
-    defer { close(fd) }
-    var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
-    return withUnsafePointer(to: &a) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
-    }
-}
-
-/// A port for the proxy, which can't bind port 0 because its four listeners
-/// share one number. Each candidate is checked for udp and tcp on 127.0.0.1.
-/// The range stays below 49152, where the ports start that macOS hands out
-/// for outgoing connections, so none of those can take it after the check.
-/// ::1 is left out: no lookup here uses it, and a Mac may not have it.
-func freePort() -> UInt16 {
-    for port in (UInt16(40000)...49151).shuffled().prefix(50)
-    where canBind(port, SOCK_DGRAM) && canBind(port, SOCK_STREAM) { return port }
-    print("insights log: FAIL: none of 50 ports in 40000-49151 was free on 127.0.0.1")
-    exit(1)
-}
-
 @main
 struct Verify {
     static var failures = 0
@@ -114,10 +89,7 @@ struct Verify {
             var q = Data([0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0])
             for label in name.split(separator: ".") { q.append(UInt8(label.utf8.count)); q.append(contentsOf: label.utf8) }
             q.append(contentsOf: [0, 0, 1, 0, 1])
-            let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-            c.start(queue: DispatchQueue(label: "client"))
-            c.send(content: q, completion: .contentProcessed { _ in })
-            defer { c.cancel() }
+            guard udpLookup(q, port: port, timeout: 10) != nil else { return nil }
             guard got.wait(timeout: .now() + 10) == .success else { return nil }
             lock.lock(); defer { lock.unlock() }
             return seen.last
@@ -361,6 +333,6 @@ xcrun swiftc -Onone -j 4 -sdk "$SDK" -target arm64-apple-macos13.0 -parse-as-lib
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 mkdir -m 700 "$TMP/data" "$TMP/data/Insights" "$TMP/data/Big"
 "$TMP/verify" "$TMP/data"

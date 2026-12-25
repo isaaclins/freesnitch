@@ -75,35 +75,15 @@ func retyped(_ answer: Data, to type: UInt16) -> Data {
 /// A one-answer DoH server: every POST gets `recorded` back, with the
 /// query's own id so the client accepts it.
 final class FakeUpstream {
-    let listener: NWListener
-    /// The port the system gave the listener (it binds port 0).
+    let listener = standInListener("the stand-in DoH server")
     let port: UInt16
-    let queue = DispatchQueue(label: "upstream")
-    struct NotListening: Error { let reason: String }
-    init() throws {
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        listener = try NWListener(using: params)
-        listener.newConnectionHandler = { [queue] conn in
+    init() {
+        let queue = DispatchQueue(label: "upstream")
+        listener.newConnectionHandler = { conn in
             conn.start(queue: queue)
             FakeUpstream.read(conn, Data())
         }
-        let settled = DispatchSemaphore(value: 0)
-        let lock = NSLock()
-        var failure: String? = "not listening after 10 seconds"
-        listener.stateUpdateHandler = { state in
-            switch state {
-            case .ready: lock.lock(); failure = nil; lock.unlock(); settled.signal()
-            case .failed(let error): lock.lock(); failure = "\(error)"; lock.unlock(); settled.signal()
-            default: break
-            }
-        }
-        listener.start(queue: queue)
-        _ = settled.wait(timeout: .now() + 10)
-        lock.lock(); let reason = failure; lock.unlock()
-        if let reason { throw NotListening(reason: reason) }
-        guard let bound = listener.port?.rawValue, bound != 0 else { throw NotListening(reason: "it has no port") }
-        port = bound
+        port = startStandIn("the stand-in DoH server", listener, on: queue)
     }
     static func read(_ conn: NWConnection, _ buf: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, err in
@@ -136,46 +116,7 @@ func query(_ name: String, id: UInt16, type: UInt16 = 1) -> Data {
     return d
 }
 
-func ask(_ port: UInt16, _ payload: Data) -> Data? {
-    let conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-    let got = DispatchSemaphore(value: 0)
-    var answer: Data?
-    conn.stateUpdateHandler = { state in
-        if case .ready = state {
-            conn.send(content: payload, completion: .contentProcessed { _ in })
-            conn.receiveMessage { data, _, _, _ in answer = data; got.signal() }
-        }
-    }
-    conn.start(queue: DispatchQueue(label: "client"))
-    _ = got.wait(timeout: .now() + 4)
-    conn.cancel()
-    return answer
-}
-
-/// True when a plain bind, without address reuse, gets `port` on 127.0.0.1.
-/// It fails for a port that is in use or still in TIME_WAIT.
-func canBind(_ port: UInt16, _ type: Int32) -> Bool {
-    let fd = socket(AF_INET, type, 0)
-    guard fd >= 0 else { return false }
-    defer { close(fd) }
-    var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
-    return withUnsafePointer(to: &a) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
-    }
-}
-
-/// A port for the proxy, which can't bind port 0 because its four listeners
-/// share one number. Each candidate is checked for udp and tcp on 127.0.0.1.
-/// The range stays below 49152, where the ports start that macOS hands out
-/// for outgoing connections, so none of those can take it after the check.
-/// ::1 is left out: no lookup here uses it, and a Mac may not have it.
-func freePort() -> UInt16 {
-    for port in (UInt16(40000)...49151).shuffled().prefix(50)
-    where canBind(port, SOCK_DGRAM) && canBind(port, SOCK_STREAM) { return port }
-    print("cname: FAIL: none of 50 ports in 40000-49151 was free on 127.0.0.1")
-    exit(1)
-}
+func ask(_ port: UInt16, _ payload: Data) -> Data? { udpLookup(payload, port: port, timeout: 4) }
 
 @main
 struct Verify {
@@ -187,22 +128,12 @@ struct Verify {
 
     static func main() {
         setvbuf(stdout, nil, _IONBF, 0)
-        let upstream: FakeUpstream
-        do { upstream = try FakeUpstream() } catch {
-            let reason = (error as? FakeUpstream.NotListening)?.reason ?? "\(error)"
-            print("cname: FAIL: the stand-in DoH server did not start: \(reason)"); exit(1)
-        }
+        let upstream = FakeUpstream()
         let proxy = DNSProxy()
-        let port = freePort()
         let blockLock = NSLock(); var blocks: [(String, String?)] = []
         proxy.onBlock = { d, r in blockLock.lock(); blocks.append((d, r)); blockLock.unlock() }
         proxy.dohURL = "http://127.0.0.1:\(upstream.port)/dns-query"
-        do { try proxy.start(port: port) } catch { print("cname: FAIL: start: \(error)"); exit(1) }
-        // `running` is set before the bind finishes, so wait for the proxy
-        // to answer a real query instead of guessing how long that takes.
-        var answered = false
-        for _ in 0..<20 where !answered { answered = ask(port, query("www.microsoft.com", id: 1)) != nil }
-        guard answered else { print("cname: FAIL: the proxy on \(port) never answered"); exit(1) }
+        let port = startOnFreePort(proxy)
         var id: UInt16 = 0x4000
 
         enum Outcome: Equatable { case passed, nxdomain, other(String) }
@@ -324,5 +255,5 @@ xcrun swiftc -O -sdk "$SDK" -target arm64-apple-macos13.0 -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
