@@ -75,17 +75,6 @@ final class Zone: @unchecked Sendable {
 let zone = Zone()
 let servers = DispatchQueue(label: "servers")
 
-/// Listens on a port the system picks and returns it.
-func listen(_ params: NWParameters, _ handle: @escaping (NWConnection) -> Void) -> (NWListener, UInt16) {
-    params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-    let listener = try! NWListener(using: params)
-    let ready = DispatchSemaphore(value: 0)
-    listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-    listener.newConnectionHandler = { $0.start(queue: servers); handle($0) }
-    listener.start(queue: servers)
-    guard ready.wait(timeout: .now() + 10) == .success else { print("rebind: FAIL: a stand-in never started"); exit(1) }
-    return (listener, listener.port!.rawValue)
-}
 func serveDoH(_ c: NWConnection, _ acc: Data = Data()) {
     c.receive(minimumIncompleteLength: 1, maximumLength: 65535) { data, _, done, _ in
         let buf = acc + (data ?? Data())
@@ -115,31 +104,21 @@ struct Verify {
 
     static func main() {
         setvbuf(stdout, nil, _IONBF, 0)
-        let (doh, dohPort) = listen(.tcp) { serveDoH($0) }
-        let (plain, plainPort) = listen(.udp) { c in
-            c.receiveMessage { data, _, _, _ in
-                if let data { c.send(content: zone.reply(to: data), completion: .contentProcessed { _ in }) }
-            }
-        }
-        defer { doh.cancel(); plain.cancel() }
+        let doh = standInListener("the stand-in DoH server")
+        doh.newConnectionHandler = { $0.start(queue: servers); serveDoH($0) }
+        let dohPort = startStandIn("the stand-in DoH server", doh, on: servers)
+        let plain = StandInDNS("the stand-in plain DNS server", on: servers) { zone.reply(to: $0) }
+        defer { doh.cancel() }
 
         let proxy = DNSProxy()
         let goodDoH = "http://127.0.0.1:\(dohPort)/dns-query"
         proxy.dohURL = goodDoH
-        proxy.plainDNSPort = plainPort
+        proxy.plainDNSPort = plain.port
         proxy.mode = .silentAllow
         let lock = NSLock(); var blocks: [(String, String?)] = []
         proxy.onBlock = { d, r in lock.lock(); blocks.append((d, r)); lock.unlock() }
         func lastBlock() -> (String, String?)? { lock.lock(); defer { lock.unlock() }; return blocks.last }
-        let up = DispatchSemaphore(value: 0)
-        proxy.onListenerState = { transport, address, failure in
-            guard transport == "udp", address == "127.0.0.1" else { return }
-            if let failure { print("rebind: FAIL: the proxy is not listening: \(failure)"); exit(1) }
-            up.signal()
-        }
-        let port = UInt16.random(in: 40000...60000)
-        try! proxy.start(port: port)
-        guard up.wait(timeout: .now() + 10) == .success else { print("rebind: FAIL: the proxy never listened"); exit(1) }
+        let port = startOnFreePort(proxy)
 
         enum Outcome: Equatable { case passed, refused, other(String) }
         var id = 0x4000
@@ -148,14 +127,7 @@ struct Verify {
             zone.set(records, additional)
             id += 1
             let q = query(name, type: type ?? records.last!.type, id: id)
-            let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-            let got = DispatchSemaphore(value: 0)
-            var reply: Data?
-            c.start(queue: DispatchQueue(label: "client"))
-            c.send(content: q, completion: .contentProcessed { _ in })
-            c.receiveMessage { data, _, _, _ in reply = data; got.signal() }
-            _ = got.wait(timeout: .now() + 8)
-            c.cancel()
+            let reply = udpLookup(q, port: port, timeout: 8)
             guard let reply else { return .other("no reply") }
             if reply == zone.reply(to: q) { return .passed }
             // NOERROR, a response to this query with its question, no records.
@@ -262,5 +234,5 @@ xcrun swiftc -O -sdk "$SDK" -target arm64-apple-macos13.0 -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"

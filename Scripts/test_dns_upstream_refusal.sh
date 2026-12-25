@@ -44,18 +44,6 @@ final class Checks {
     }
 }
 
-func freePort(_ type: Int32) -> UInt16 {
-    let fd = socket(AF_INET, type, 0)
-    defer { close(fd) }
-    var addr = sockaddr_in()
-    addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) } }
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
-}
-
 func query(id: UInt16, name: String) -> Data {
     var d = Data([UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0])
     for label in name.split(separator: ".") {
@@ -74,30 +62,20 @@ func answer(to q: Data, last: UInt8) -> Data {
 }
 let viaDoH = "192.0.2.1", viaPlain = "192.0.2.2"
 
-func start(_ listener: NWListener, _ queue: DispatchQueue) {
-    let ready = DispatchSemaphore(value: 0)
-    listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-    listener.start(queue: queue)
-    guard ready.wait(timeout: .now() + 10) == .success else { print("  FAIL a stand-in never started"); exit(1) }
-}
-
 /// Plain HTTP/1.1 DoH stand-in. The path or the first label picks the reply.
 final class FakeDoH {
-    let port = freePort(SOCK_STREAM)
-    private let listener: NWListener
+    private(set) var port: UInt16 = 0
+    private let listener = standInListener("the stand-in DoH server")
     private let queue = DispatchQueue(label: "fake-doh")
     private var seen: [String: Int] = [:]   // only touched on `queue`
     private var held: [NWConnection] = []   // never answered
     private var firstTries: [String: () -> Void] = [:]   // wait for `endFirstTry`
-    init() throws {
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
-        listener = try NWListener(using: params)
+    init() {
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { return }
             c.start(queue: self.queue); self.read(c, Data())
         }
-        start(listener, queue)
+        port = startStandIn("the stand-in DoH server", listener, on: queue)
     }
     func asked(_ name: String) -> Int { queue.sync { seen[name] ?? 0 } }
     /// Ends the first try of a "lost" (dropped) or "flaky" (HTTP 429) lookup.
@@ -154,24 +132,15 @@ final class FakeDoH {
 
 /// Plain DNS stand-in: remembers every name that reached it.
 final class FakePlain {
-    let port = freePort(SOCK_DGRAM)
-    private let listener: NWListener
+    private var server: StandInDNS!
     private let queue = DispatchQueue(label: "fake-plain")
-    private var names: [String] = []
-    init() throws {
-        let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
-        listener = try NWListener(using: params)
-        listener.newConnectionHandler = { [weak self] c in
-            guard let self else { return }
-            c.start(queue: self.queue)
-            c.receiveMessage { data, _, _, _ in
-                guard let data else { return }
-                self.names.append(DNSWire.firstQuestion(data)?.name ?? "?")
-                c.send(content: answer(to: data, last: 2), completion: .contentProcessed { _ in })
-            }
+    private var names: [String] = []   // only touched on `queue`
+    var port: UInt16 { server.port }
+    init() {
+        server = StandInDNS("the stand-in plain DNS server", on: queue) { [self] data in
+            names.append(DNSWire.firstQuestion(data)?.name ?? "?")
+            return answer(to: data, last: 2)
         }
-        start(listener, queue)
     }
     var asked: [String] { queue.sync { names } }
 }
@@ -199,46 +168,27 @@ final class LookupLog: @unchecked Sendable {
 /// One proxy with its own stand-ins, so the cases can't disturb each other.
 final class Setup {
     let doh: FakeDoH, plain: FakePlain, proxy = DNSProxy(), clock = Clock()
-    let port = freePort(SOCK_DGRAM)
-    init(path: String = "/dns-query", switchOn: Bool = true) throws {
-        doh = try FakeDoH(); plain = try FakePlain()
+    let port: UInt16
+    init(path: String = "/dns-query", switchOn: Bool = true) {
+        doh = FakeDoH(); plain = FakePlain()
         proxy.now = clock.now
         proxy.mode = .silentAllow
         proxy.plainDNSPort = plain.port
         proxy.dohURL = "http://127.0.0.1:\(doh.port)\(path)"
         if switchOn { proxy.systemFallback = ["127.0.0.1"] }
-        let up = DispatchSemaphore(value: 0)
-        proxy.onListenerState = { transport, address, failure in
-            guard transport == "udp", address == "127.0.0.1" else { return }
-            if let failure { print("  FAIL the proxy is not listening: \(failure)"); exit(1) }
-            up.signal()
-        }
-        try proxy.start(port: port)
-        guard up.wait(timeout: .now() + 10) == .success else { print("  FAIL the proxy never listened"); exit(1) }
+        port = startOnFreePort(proxy)
     }
     deinit { proxy.stop() }
 
     /// "servfail", "nxdomain", the address, or "none" when no reply came.
     func ask(_ name: String) -> String {
-        let conn = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .udp)
-        let got = DispatchSemaphore(value: 0)
-        var result = "none"
-        conn.start(queue: DispatchQueue(label: "client"))
-        conn.send(content: query(id: 7, name: name), completion: .contentProcessed { _ in })
-        conn.receiveMessage { data, _, _, _ in
-            if let data, data.count >= 12 {
-                switch data[3] & 0x0f {
-                case 0: result = DNSWire.extractAnswers(data)?.first ?? "empty"
-                case 2: result = "servfail"
-                case 3: result = "nxdomain"
-                default: result = "other"
-                }
-            }
-            got.signal()
+        guard let data = udpLookup(query(id: 7, name: name), port: port, timeout: 15), data.count >= 12 else { return "none" }
+        switch data[3] & 0x0f {
+        case 0: return DNSWire.extractAnswers(data)?.first ?? "empty"
+        case 2: return "servfail"
+        case 3: return "nxdomain"
+        default: return "other"
         }
-        _ = got.wait(timeout: .now() + 15)
-        conn.cancel()
-        return result
     }
     func ask(all names: [String]) -> [String] {
         let lock = NSLock()
@@ -259,12 +209,12 @@ final class Setup {
 
 @main
 struct Verify {
-    static func main() throws {
+    static func main() {
         let checks = Checks()
 
         print("1. a rate limited burst")
         do {
-            let s = try Setup()
+            let s = Setup()
             checks.expect(s.ask("warm.example") == viaDoH, "the server answers over DoH")
             let burst = s.ask(all: (0..<30).map { "limited\($0).example" })
             checks.expect(burst.allSatisfy { $0 == viaDoH }, "every refused lookup is answered over DoH in the end: \(Set(burst))")
@@ -274,7 +224,7 @@ struct Verify {
 
         print("2. one lookup the server keeps refusing")
         do {
-            let s = try Setup()
+            let s = Setup()
             let log = LookupLog()
             s.proxy.onLookup = log.add
             _ = s.ask("warm.example")
@@ -293,7 +243,7 @@ struct Verify {
 
         print("3. a server that refuses everything")
         do {
-            let s = try Setup(path: "/refuse-all")
+            let s = Setup(path: "/refuse-all")
             checks.expect(s.ask("site.example") == viaPlain, "the lookup is answered through plain DNS")
             checks.expect(s.doh.asked("site.example") == 2, "after a single retry: \(s.doh.asked("site.example"))")
             checks.expect(s.proxy.plainFallbacks.count() == 1, "and counted as unencrypted")
@@ -301,7 +251,7 @@ struct Verify {
 
         print("4. timeouts")
         do {
-            let busy = try Setup(), dead = try Setup(), lone = try Setup(), stale = try Setup()
+            let busy = Setup(), dead = Setup(), lone = Setup(), stale = Setup()
             var slowBusy = "", slowDead = "", slowLone = "", slowStale = ""
             _ = lone.ask("warm.example")
             _ = stale.ask("warm.example")
@@ -327,13 +277,13 @@ struct Verify {
 
         print("5. a dropped connection")
         do {
-            let s = try Setup()
+            let s = Setup()
             checks.expect(s.ask("dropped.example") == viaDoH && s.plain.asked.isEmpty, "is tried again over DoH")
 
             // Another lookup is answered during the first try, and every later
             // try is dropped. The clock moves on before the second try starts.
             for (name, first, tries) in [("lost.example", "dropped", 2), ("flaky.example", "refused", 3)] {
-                let s = try Setup()
+                let s = Setup()
                 var result = ""
                 let group = DispatchGroup()
                 group.enter()
@@ -351,7 +301,7 @@ struct Verify {
 
             // An answer from before the lookup says nothing about the network
             // the Mac is on now, so a sign-in page loads right away.
-            let moved = try Setup()
+            let moved = Setup()
             _ = moved.ask("warm.example")
             moved.clock.advance(3)
             checks.expect(moved.ask("gone.example") == viaPlain, "dropped twice, last answer 3 seconds before: plain DNS")
@@ -363,7 +313,7 @@ struct Verify {
 
         print("6. a blocklist that names the DoH server")
         do {
-            let s = try Setup()
+            let s = Setup()
             s.proxy.dohURL = "https://doh.example/dns-query"
             s.proxy.blocklist = ["doh.example", "ads.example"]
             checks.expect(s.ask("doh.example") == viaPlain, "the server's own name still resolves")
@@ -377,7 +327,7 @@ struct Verify {
 
         print("7. switch off")
         do {
-            let s = try Setup(switchOn: false)
+            let s = Setup(switchOn: false)
             checks.expect(s.ask("warm.example") == viaDoH && s.ask("limited.example") == viaDoH, "a refused lookup is retried over DoH")
             checks.expect(s.ask("refused.example") == "servfail" && s.plain.asked.isEmpty, "and never goes to plain DNS")
         }
@@ -392,6 +342,6 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 printf 'dns upstream refusal verification: PASS\n'

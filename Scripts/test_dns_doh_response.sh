@@ -43,19 +43,6 @@ struct Checks {
     }
 }
 
-func freePort() -> UInt16 {
-    let fd = socket(AF_INET, SOCK_STREAM, 0)
-    defer { close(fd) }
-    var addr = sockaddr_in()
-    addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-    addr.sin_port = 0
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) } }
-    _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-    return UInt16(bigEndian: addr.sin_port)
-}
-
 func query(id: UInt16, name: String, type: UInt16 = 1) -> Data {
     var d = Data([UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0])
     for label in name.split(separator: ".") {
@@ -87,25 +74,18 @@ func padded(_ q: Data, to size: Int) -> Data {
 
 /// Plain HTTP/1.1 DoH stand-in. The request path picks the reply.
 final class FakeDoH {
-    let listener: NWListener
+    private let listener = standInListener("the stand-in DoH server")
     /// Bytes of the streamed oversized body the proxy accepted before it
     /// stopped reading.
     let streamLock = NSLock()
     var streamedBytes = 0
     var streamFinished = false
     static let streamTotal = 256 * 1024 * 1024
-    let port: UInt16
+    private(set) var port: UInt16 = 0
     let queue = DispatchQueue(label: "fake-doh")
-    init() throws {
-        port = freePort()
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
-        listener = try NWListener(using: params)
+    init() {
         listener.newConnectionHandler = { [weak self] c in self?.serve(c) }
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-        listener.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 5)
+        port = startStandIn("the stand-in DoH server", listener, on: queue)
     }
     func serve(_ c: NWConnection) {
         c.start(queue: queue)
@@ -166,35 +146,31 @@ final class FakeDoH {
 }
 
 func exchange(_ q: Data, port: UInt16, tcp: Bool) -> Data? {
-    let conn = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: tcp ? .tcp : .udp)
+    guard tcp else { return udpLookup(q, port: port, timeout: 8) }
+    let conn = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
     let got = DispatchSemaphore(value: 0)
     var result: Data?
     let queue = DispatchQueue(label: "client")
     conn.start(queue: queue)
-    if tcp {
-        var framed = Data([UInt8(q.count >> 8), UInt8(q.count & 0xff)]); framed.append(q)
-        conn.send(content: framed, completion: .contentProcessed { _ in })
-        // Reads one whole frame: the length prefix, then that many bytes.
-        // A prefix that promises fewer bytes than arrive is reported as the
-        // frame plus whatever followed it, so a mismatch shows.
-        func read(_ acc: Data) {
-            conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, done, _ in
-                var buf = acc; if let data { buf.append(data) }
-                if buf.count >= 2 {
-                    let len = Int(buf[0]) << 8 | Int(buf[1])
-                    if buf.count >= 2 + len && (len > 0 || done || data == nil) {
-                        result = buf.subdata(in: 2..<buf.count); got.signal(); return
-                    }
+    var framed = Data([UInt8(q.count >> 8), UInt8(q.count & 0xff)]); framed.append(q)
+    conn.send(content: framed, completion: .contentProcessed { _ in })
+    // Reads one whole frame: the length prefix, then that many bytes.
+    // A prefix that promises fewer bytes than arrive is reported as the
+    // frame plus whatever followed it, so a mismatch shows.
+    func read(_ acc: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, done, _ in
+            var buf = acc; if let data { buf.append(data) }
+            if buf.count >= 2 {
+                let len = Int(buf[0]) << 8 | Int(buf[1])
+                if buf.count >= 2 + len && (len > 0 || done || data == nil) {
+                    result = buf.subdata(in: 2..<buf.count); got.signal(); return
                 }
-                if done || data == nil { if buf.count >= 2 { result = buf.subdata(in: 2..<buf.count) }; got.signal(); return }
-                read(buf)
             }
+            if done || data == nil { if buf.count >= 2 { result = buf.subdata(in: 2..<buf.count) }; got.signal(); return }
+            read(buf)
         }
-        read(Data())
-    } else {
-        conn.send(content: q, completion: .contentProcessed { _ in })
-        conn.receiveMessage { data, _, _, _ in result = data; got.signal() }
     }
+    read(Data())
     _ = got.wait(timeout: .now() + 8)
     conn.cancel()
     return result
@@ -207,7 +183,7 @@ func id(_ d: Data) -> UInt16 { UInt16(d[0]) << 8 | UInt16(d[1]) }
 struct Verify {
     static func main() throws {
         var checks = Checks()
-        let doh = try FakeDoH()
+        let doh = FakeDoH()
         let proxy = DNSProxy()
         let resolvedLock = NSLock(); var resolved: [String: [String]] = [:]
         proxy.onResolve = { name, ips in resolvedLock.lock(); resolved[name] = ips; resolvedLock.unlock() }
@@ -358,6 +334,6 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
   -o "$TMP/verify" \
   $(ls "$ROOT"/Sources/Helper/*.swift | grep -v '/main.swift$') \
   "$ROOT"/Sources/Shared/*.swift \
-  "$TMP/verify.swift"
+  "$ROOT/Scripts/dns_harness_ports.swift" "$TMP/verify.swift"
 "$TMP/verify"
 printf 'dns doh response verification: PASS\n'
