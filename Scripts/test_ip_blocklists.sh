@@ -103,7 +103,13 @@ func checkPFSyntax(_ name: String, _ anchor: String, _ checks: Checks) {
 /// match stops, and a tag sticks to the packet even when a later rule decides
 /// (pf.conf(5), `tag`). Only the outgoing forms the anchor writes are read;
 /// a line this can't read fails the check instead of being skipped.
-func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String], after: [String] = []) -> String? {
+///
+/// The packet is one that opens a connection, unless `open` is set: then it is
+/// a TCP packet without SYN, of a connection from `localPort` that pf has no
+/// state for. pf adds `flags S/SA` to a pass that keeps state, so only a pass
+/// written with `flags /S` takes that packet.
+func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String], after: [String] = [],
+                  open: Bool = false, localPort: Int = 50000) -> String? {
     let feedSet = IPBlocklistSet(entries: feed)
     var decision = "pass"
     var tag: String?
@@ -115,6 +121,13 @@ func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String
         var quick = false
         if words.first == "quick" { quick = true; words.removeFirst() }
         if Array(words.prefix(5)) == ["proto", "{", "tcp", "udp", "}"] { words.removeFirst(5) }
+        else if Array(words.prefix(2)) == ["proto", "tcp"] { words.removeFirst(2) }
+        var localPortMatches = true
+        if Array(words.prefix(4)) == ["from", "any", "port", "<"] {
+            guard words.count >= 5, let bound = Int(words[4]) else { return nil }
+            localPortMatches = localPort < bound
+            words.removeFirst(5)
+        }
         guard words.first == "to", words.count >= 2 else { return nil }
         let host = words[1]
         words.removeFirst(2)
@@ -134,6 +147,8 @@ func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String
         }
         var setsTag: String?
         var unlessTagged: String?
+        var openOnly = false
+        if Array(words.prefix(4)) == ["flags", "/S", "no", "state"] { openOnly = true; words.removeFirst(4) }
         while !words.isEmpty {
             if words.count >= 2, words[0] == "tag" { setsTag = words[1]; words.removeFirst(2) }
             else if words.count >= 3, words[0] == "!", words[1] == "tagged" { unlessTagged = words[2]; words.removeFirst(3) }
@@ -143,7 +158,8 @@ func pfDecidesOut(_ anchor: String, to address: String, port: Int, feed: [String
         if host == "any" { hostMatches = true }
         else if host == "<\(PFManager.ipBlocklistTable)>" { hostMatches = feedSet.contains(address) }
         else { hostMatches = IPBlocklistSet(entries: [host]).contains(address) }
-        guard hostMatches, rulePort == nil || rulePort == port else { continue }
+        guard hostMatches, localPortMatches, rulePort == nil || rulePort == port else { continue }
+        if verb == "pass" && openOnly != open { continue }
         if let unlessTagged, tag == unlessTagged { continue }
         if let setsTag { tag = setsTag }
         decision = verb
@@ -969,6 +985,80 @@ struct IPBlocklistHarness {
         checks.expect(pfDecidesOut(outgoing, to: "203.0.113.71", port: 443, feed: ["203.0.113.0/24"],
                                    after: ["block out quick proto { tcp udp } to 203.0.113.71"]) == "pass",
                       "an allow for every app keeps quick, so it still decides before /etc/pf.conf")
+
+        // #935: a TCP connection that was open before the anchor was loaded
+        // has no state, so an allow must also take its packets, or a
+        // lower-priority deny cuts it. It may take nothing the allow doesn't
+        // cover, and may not open a connection.
+        let openFeed = ["198.51.100.0/24"]
+        let openDeny = Rule(remoteIP: "203.0.113.0/24", direction: .any, action: .deny, scope: .ip, priority: 50)
+        func openAllow(_ address: String, port: Int? = nil, app: String? = nil, host: String? = nil,
+                       _ direction: RuleDirection) -> Rule {
+            Rule(processBundleId: app, remoteHost: host, remoteIP: address, remotePort: port,
+                 direction: direction, action: .allow, scope: .ip, priority: 100)
+        }
+        let openAnchor = pf.renderAnchor(rules: [
+            openDeny,
+            openAllow("203.0.113.7", .outgoing),
+            openAllow("203.0.113.8", port: 443, .outgoing),
+            openAllow("203.0.113.9", .any),
+            openAllow("203.0.113.10", .incoming),
+            openAllow("203.0.113.11", app: "com.example.client", .outgoing),
+            openAllow("198.51.100.11", app: "com.example.client", .outgoing),
+            openAllow("198.51.100.12", app: "com.example.server", .incoming),
+            openAllow("198.51.100.13", host: "api.example.org", .outgoing)
+        ], ipBlocklist: IPBlocklistSet(entries: openFeed), resolverAddresses: ["198.51.100.53"])
+        checkPFSyntax("open-connections", openAnchor, checks)
+        func openPacket(_ address: String, _ port: Int = 443, from localPort: Int = 50000, in anchor: String? = nil,
+                        after: [String] = []) -> String? {
+            pfDecidesOut(anchor ?? openAnchor, to: address, port: port, feed: openFeed, after: after,
+                         open: true, localPort: localPort)
+        }
+        for (address, port, localPort, expected, why) in [
+            ("203.0.113.7", 443, 50000, "pass", "an open connection to an allowed address must survive a lower-priority deny"),
+            ("203.0.113.8", 443, 50000, "pass", "an allow with a port must keep an open connection to that port"),
+            ("203.0.113.8", 80, 50000, "block", "an allow with a port must not keep an open connection to another port"),
+            ("203.0.113.9", 443, 50000, "pass", "an allow both ways must keep an open connection"),
+            ("203.0.113.6", 443, 50000, "block", "the deny must still cut an open connection to every other address"),
+            ("203.0.113.10", 51000, 22, "pass", "an incoming allow must keep a connection the peer has open to a service here"),
+            ("203.0.113.10", 443, 50000, "block", "an incoming allow must not keep this Mac's own connection to the peer"),
+            ("203.0.113.11", 443, 50000, "block", "an app's allow must not beat an every-app deny for an open connection either"),
+            ("198.51.100.11", 443, 50000, "pass", "an app's allow must keep an open connection past the feed"),
+            ("198.51.100.12", 51000, 22, "pass", "an app's incoming allow must keep an open connection past the feed"),
+            ("198.51.100.12", 443, 50000, "block", "an app's incoming allow must not let this Mac's own connection past the feed"),
+            ("198.51.100.13", 443, 50000, "pass", "an allow with a hostname and an address must keep an open connection past the feed"),
+            ("198.51.100.14", 443, 50000, "block", "the feed must still cut an open connection to every other address in it"),
+            ("198.51.100.53", 443, 50000, "pass", "an open connection to the configured resolver must survive the feed"),
+            ("198.51.100.14", 53, 50000, "pass", "an open DNS connection must survive the feed")
+        ] {
+            let got = openPacket(address, port, from: localPort)
+            checks.expect(got == expected, "\(why), got \(got ?? "an unreadable line")")
+        }
+        checks.expect(openPacket("198.51.100.11", after: ["block out quick proto { tcp udp } to 198.51.100.11"]) == "block",
+                      "a block after the anchor must still win over an app's allow for an open connection")
+        checks.expect(pfDecidesOut(openAnchor, to: "203.0.113.10", port: 443, feed: openFeed, localPort: 22) == "block",
+                      "an incoming allow must not let this Mac open a connection to the peer")
+        var higherDeny = openDeny
+        higherDeny.priority = 200
+        let cutAnchor = pf.renderAnchor(rules: [openAllow("203.0.113.7", .any), higherDeny])
+        checks.expect(openPacket("203.0.113.7", in: cutAnchor) == "block",
+                      "a higher-priority deny must still cut an open connection")
+        // The exact lines: every pass that skips state is for TCP without SYN,
+        // going out. A state made midway would lack the window scale, and one
+        // that took a SYN would open connections pf doesn't track.
+        let openLines = openAnchor.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") && ($0.contains("flags /S") || $0.contains("no state")) }
+        checks.expect(openLines == [
+            "pass out quick proto tcp to 203.0.113.7 flags /S no state",
+            "pass out quick proto tcp to 203.0.113.8 port 443 flags /S no state",
+            "pass out quick proto tcp to 203.0.113.9 flags /S no state",
+            "pass out quick proto tcp from any port < 49152 to 203.0.113.10 flags /S no state",
+            "pass out proto tcp to 203.0.113.11 flags /S no state tag freesnitch_app_allow",
+            "pass out proto tcp to 198.51.100.11 flags /S no state tag freesnitch_app_allow",
+            "pass out proto tcp from any port < 49152 to 198.51.100.12 flags /S no state tag freesnitch_app_allow",
+            "pass out proto tcp to 198.51.100.13 flags /S no state tag freesnitch_app_allow",
+            "pass out quick proto tcp to any port 53 flags /S no state",
+            "pass out quick proto tcp to 198.51.100.53 flags /S no state"
+        ], "the passes for open connections must be exactly these, got \(openLines)")
 
         // A temporary rule leaves pf when it expires, as it leaves the matcher,
         // and the next expiry is when the anchor must be rendered again

@@ -29,6 +29,21 @@ final class PFManager: @unchecked Sendable {
     /// feed can let them through without that allow being `quick` (#328).
     static let appAllowTag = "freesnitch_app_allow"
 
+    /// What a TCP pass for connections that are already open ends with (#935).
+    ///
+    /// A pass keeps state, and pf adds `flags S/SA` to it, so for TCP it only
+    /// matches the packet that opens a connection. One opened before the
+    /// anchor was loaded has no state, so its packets would skip the pass and
+    /// meet a lower-priority deny or a feed. A second pass with these options
+    /// takes them: `flags /S` is every packet without SYN, so it can never
+    /// open a connection or answer one (SYN+ACK), and `no state` because a
+    /// state made midway lacks the window scale from the handshake, and pf
+    /// would drop packets it takes for out of window (pf.conf(5), `flags`).
+    static let openTCP = " flags /S no state"
+    /// macOS gives the Mac's own outgoing connections a local port from here
+    /// up (`net.inet.ip.portrange.first`).
+    static let firstEphemeralPort = 49152
+
     private let stateLock = NSLock()
     private var ipBlocklist: IPBlocklistSet = .empty
     /// True after pf refused the anchor with the address table in it and the
@@ -473,6 +488,8 @@ final class PFManager: @unchecked Sendable {
         lines.append("# which only this anchor enforces, never block what the user allowed. An app's incoming")
         lines.append("# allow is written without quick: it keeps state for the replies, and a later block still wins.")
         lines.append("# An app's outgoing allow is also written without quick; it tags its packets so the feed lets them by.")
+        lines.append("# A pass opens TCP connections only (pf adds flags S/SA). The ones with flags /S no state keep a")
+        lines.append("# connection that was open before these rules were loaded; they can't open a new one.")
         lines.append("# Rules are written in priority order, the order the Network Extension consults them.")
         lines.append("set block-policy drop")
         lines.append("set skip on lo0")
@@ -566,6 +583,7 @@ final class PFManager: @unchecked Sendable {
             lines.append("# Truncated to \(entries.count) of \(set.acceptedEntryCount) entries by the anchor size bound.")
         }
         lines.append("pass out quick proto { tcp udp } to any port 53")
+        lines.append("pass out quick proto tcp to any port 53" + PFManager.openTCP)
         lines.append("pass out quick proto { tcp udp } to any port { 67 68 }")
         lines.append("pass out quick proto { tcp udp } to any port { 546 547 }")
         for resolver in resolverAddresses {
@@ -574,6 +592,7 @@ final class PFManager: @unchecked Sendable {
             // become a pf token.
             guard let kind = PFHostValidator.kind(for: resolver), kind != .hostname else { continue }
             lines.append("pass out quick to \(resolver)")
+            lines.append("pass out quick proto tcp to \(resolver)" + PFManager.openTCP)
         }
         lines.append("table <\(PFManager.ipBlocklistTable)> persist { \(entries.joined(separator: ", ")) }")
         lines.append("block out quick proto { tcp udp } to <\(PFManager.ipBlocklistTable)> ! tagged \(PFManager.appAllowTag)")
@@ -688,9 +707,12 @@ final class PFManager: @unchecked Sendable {
                 // quick block would win, so the pass tags its packets and
                 // the feed lets tagged packets by, see ipBlocklistLines.
                 if PFManager.passIsWiderInPF(r) {
-                    passes.append("pass out proto { tcp udp }" + target + " tag \(PFManager.appAllowTag)")
+                    let tag = " tag \(PFManager.appAllowTag)"
+                    passes.append("pass out proto { tcp udp }" + target + tag)
+                    passes.append("pass out proto tcp" + target + PFManager.openTCP + tag)
                 } else {
                     passes.append("pass out quick proto { tcp udp }" + target)
+                    passes.append("pass out quick proto tcp" + target + PFManager.openTCP)
                 }
             }
             if r.direction != .outgoing {
@@ -700,8 +722,22 @@ final class PFManager: @unchecked Sendable {
                     // still wins (one before it still loses, #327), and its
                     // state lets the replies past the feed, see
                     // ipBlocklistLines.
-                    let quick = PFManager.passIsWiderInPF(r) ? "" : " quick"
+                    let wider = PFManager.passIsWiderInPF(r)
+                    let quick = wider ? "" : " quick"
                     passes.append("pass in\(quick) proto { tcp udp } from" + host)
+                    // For a connection the peer already had open, only this
+                    // Mac's replies can be blocked: the anchor's incoming TCP
+                    // blocks stop nothing but a SYN. pf can't see who opened
+                    // it, so the pass takes only replies from a port below
+                    // the ephemeral range, where services listen. Otherwise
+                    // it would also keep the Mac's own open connections to
+                    // that peer, which this rule doesn't allow. A service on
+                    // an ephemeral port is not covered. A rule for both
+                    // directions has the wider pass above.
+                    if r.direction == .incoming {
+                        passes.append("pass out\(quick) proto tcp from any port < \(PFManager.firstEphemeralPort)" + target
+                            + PFManager.openTCP + (wider ? " tag \(PFManager.appAllowTag)" : ""))
+                    }
                 } else {
                     onRejected?(r, "the incoming half of an allow with only a port is enforced by the Network Extension filter layer when active and is not emitted to PF, where it would let any sender using that source port reach every local port; only the outgoing half is written")
                 }
