@@ -5,11 +5,12 @@
 # behind such a rule blocks what the user allowed. Compiled from the real
 # helper and shared sources, this checks that:
 #
-#   1. A deny the extension holds is left out of the anchor when an allow or
-#      ask rule ahead of it, which pf can't follow, may cover the same traffic,
-#      and only then. A deny it does not hold always stays in.
+#   1. A deny the extension enforces is left out of the anchor when an allow
+#      or ask rule ahead of it, which pf can't follow, may cover the same
+#      traffic, and only then. Any other deny stays in.
 #   2. Over many generated rule sets, the rendered anchor never blocks a new
-#      connection that the matcher allows or asks about.
+#      connection that the matcher allows or asks about, and a deny pf leaves
+#      out is enforced by the extension even when that holds older rules.
 #   3. A change of what the app reports reloads a loaded anchor, only when it
 #      changes the anchor, and never loads one while enforcement is off.
 #   4. The app reports a dropped link as nothing, not as "not filtering", tells
@@ -78,7 +79,7 @@ func pfBlocks(_ anchor: String, _ packet: Packet) -> Bool {
     return blocked
 }
 
-func held(_ rules: [Rule]) -> Set<ExtensionHeldDeny> { Set(rules.compactMap(ExtensionHeldDeny.init)) }
+func held(_ rules: [Rule]) -> [Rule] { ExtensionHeldRules.accepted(rules) }
 
 struct Seeded: RandomNumberGenerator {
     var state: UInt64
@@ -100,7 +101,7 @@ struct Verify {
         let deny = Rule(remoteIP: net, direction: .any, action: .deny, scope: .ip, priority: 50)
 
         func blocks(_ rules: [Rule], filtering: Bool, _ text: String = net) -> Bool {
-            pf.renderAnchor(rules: rules, extensionDenies: filtering ? held(rules) : [])
+            pf.renderAnchor(rules: rules, extensionRules: filtering ? held(rules) : [])
                 .split(separator: "\n").contains { $0.hasPrefix("block") && $0.contains(text) }
         }
 
@@ -154,6 +155,7 @@ struct Verify {
         let ports = [443, 80]
         let matcher = RuleMatcher()
         var blockedByPF = 0
+        var leftToStale = 0
         for round in 0..<4000 {
             let rules = (0..<Int.random(in: 2...6, using: &random)).map { _ -> Rule in
                 Rule(processPath: Int.random(in: 0..<3, using: &random) == 0 ? "/Applications/A.app" : nil,
@@ -164,11 +166,46 @@ struct Verify {
                      action: [.deny, .deny, .allow, .ask].randomElement(using: &random)!,
                      scope: .ip, priority: [10, 50, 100].randomElement(using: &random)!)
             }
-            let anchor = pf.renderAnchor(rules: rules, extensionDenies: held(rules))
+            let anchor = pf.renderAnchor(rules: rules, extensionRules: held(rules))
+            // An extension on older rules: some are gone, some changed since.
+            // What pf blocks on its own for an every-app deny must still be
+            // blocked by pf or by the extension.
+            let older = rules.compactMap { rule -> Rule? in
+                var copy = rule
+                switch Int.random(in: 0..<8, using: &random) {
+                case 0: return nil
+                case 1: copy.priority = 75
+                case 2: copy.action = .allow
+                default: break
+                }
+                return copy
+            } + (Bool.random(using: &random) ? [Rule(remoteIP: ruleAddresses.randomElement(using: &random), direction: .any,
+                                                     action: .allow, scope: .ip, priority: 100)] : [])
+            let alone = pf.renderAnchor(rules: rules)
+            let stale = pf.renderAnchor(rules: rules, extensionRules: held(older))
+            let current = PreparedRuleSet(rules: rules)
             for incoming in [false, true] {
                 for address in addresses {
                     for port in ports {
-                        guard pfBlocks(anchor, Packet(incoming: incoming, address: address, port: port)) else { continue }
+                        let packet = Packet(incoming: incoming, address: address, port: port)
+                        if pfBlocks(alone, packet), !pfBlocks(stale, packet) {
+                            for app in ["/Applications/A.app/Contents/MacOS/A", "/usr/bin/curl"] {
+                                for host in ["", "example.com"] {
+                                    let flow = Connection(pid: 1, processName: "p", processPath: app, remoteHost: host,
+                                                          remoteIP: address, remotePort: port,
+                                                          direction: incoming ? .incoming : .outgoing)
+                                    let id = matcher.explainedDecision(for: flow, prepared: current, defaultMode: .silentAllow).matchedRuleID
+                                    // Only a deny pf writes: one it never could (for an
+                                    // app, a hostname or everything) was the extension's before.
+                                    guard let rule = rules.first(where: { $0.id == id }), rule.action == .deny,
+                                          pfBlocks(pf.renderAnchor(rules: [rule]), packet) else { continue }
+                                    leftToStale += 1
+                                    expect(matcher.decision(for: flow, rules: older, defaultMode: .silentAllow) == .deny,
+                                           "round \(round): neither pf nor an extension on older rules blocks \(address):\(port) \(host) for \(app)\n\(stale)")
+                                }
+                            }
+                        }
+                        guard pfBlocks(anchor, packet) else { continue }
                         blockedByPF += 1
                         for app in ["/Applications/A.app/Contents/MacOS/A", "/usr/bin/curl"] {
                             for host in ["", "example.com", "api.example.com"] {
@@ -185,6 +222,8 @@ struct Verify {
         }
         expect(blockedByPF > 1000, "the generated rules hardly block anything in pf (\(blockedByPF)), so they prove nothing")
 
+        expect(leftToStale > 1000, "pf left hardly anything to an extension on older rules (\(leftToStale)), so that proves nothing")
+
         // 3. Loading.
         let log = env["PF_STUB_LOG"]!
         func loads() -> Int {
@@ -196,13 +235,13 @@ struct Verify {
         }
         let rules = [ahead[1].1, deny]
         try pf.applyRules(rules)
-        expect(try !pf.setExtensionDenies(held(rules)) && loads() == 0, "a report loaded the anchor while enforcement is off")
+        expect(try !pf.setExtensionRules(held(rules)) && loads() == 0, "a report loaded the anchor while enforcement is off")
         try pf.install(rules: rules)
         expect(!fileBlocks(), "turning enforcement on forgot that the extension filters")
-        expect(try !pf.setExtensionDenies(held(rules)) && loads() == 1, "an unchanged report reloads the anchor")
-        expect(try pf.setExtensionDenies([]) && loads() == 2 && fileBlocks(),
+        expect(try !pf.setExtensionRules(held(rules)) && loads() == 1, "an unchanged report reloads the anchor")
+        expect(try pf.setExtensionRules([]) && loads() == 2 && fileBlocks(),
                "once the extension stops filtering, the deny must come back to pf")
-        expect(try pf.setExtensionDenies(held(rules)) && loads() == 3 && !fileBlocks(),
+        expect(try pf.setExtensionRules(held(rules)) && loads() == 3 && !fileBlocks(),
                "once the extension filters, the deny must leave pf")
         // The app is closed and the network switches the profile, or the
         // extension refuses the new policy: it still holds the old rules, so
@@ -214,14 +253,24 @@ struct Verify {
         edited.remotePort = 443
         try pf.applyRules([ahead[1].1, edited])
         expect(fileBlocks(), "an edited deny left pf before the extension accepted the edit")
+        // A deny of every profile, behind an allow only the old profile has:
+        // the extension would still let that traffic through.
+        let profileAllow = Rule(remoteIP: "203.0.113.9", action: .allow, scope: .ip)
+        try pf.setExtensionRules(held([profileAllow, ahead[1].1, deny]))
+        try pf.applyRules([profileAllow, ahead[1].1, deny])
+        expect(!fileBlocks(), "a deny the extension enforces stayed in pf")
+        try pf.applyRules([ahead[1].1, deny])
+        expect(fileBlocks(), "a deny the extension overrides with an old profile's allow left pf")
+        try pf.setExtensionRules(held(rules))
         // The report survives the trip between the two processes.
         other.expiresAt = Date(timeIntervalSince1970: 4_000_000_000.123456)
         let sent = held([deny, edited, other])
-        expect(try FreeSnitchWireCodec.decode(Set<ExtensionHeldDeny>.self, from: FreeSnitchWireCodec.encode(sent)) == sent,
+        expect(try FreeSnitchWireCodec.decode([Rule].self, from: FreeSnitchWireCodec.encode(sent)) == sent,
                "the report changes on its way to the helper")
         try pf.applyRules([deny])
+        let before = loads()
         expect(fileBlocks(), "a deny with nothing ahead of it left pf")
-        expect(try !pf.setExtensionDenies([]) && loads() == 6, "a report that changes nothing reloads the anchor")
+        expect(try !pf.setExtensionRules([]) && loads() == before, "a report that changes nothing reloads the anchor")
         try pf.uninstall()
 
         // A temporary ask rule keeps a deny out only until it expires.
@@ -250,12 +299,12 @@ function_body() { awk -v sig="$2" 'index($0, sig) {a=1} a {print} a && /^    }$/
 STATE="$ROOT/Sources/GUI/ViewModels/AppState.swift"
 MANAGER="$ROOT/Sources/GUI/App/SystemExtensionManager.swift"
 function_body "$STATE" 'func bootstrap()' \
-  | awk '/helper.setExtensionDenies\(extensionDenies\)/ {seen=1} /setEnforcementEnabled\(true\)/ {ok=seen} END {exit !ok}' \
+  | awk '/helper.setExtensionRules\(extensionPolicy\)/ {seen=1} /setEnforcementEnabled\(true\)/ {ok=seen} END {exit !ok}' \
   || fail "a helper that restarted turns enforcement on without hearing that the extension filters"
-grep -Fq 'private var extensionDenies: Set<ExtensionHeldDeny>?' "$STATE" \
+grep -Fq 'private var extensionPolicy: [Rule]?' "$STATE" \
   || fail "a relaunched app claims to know what the extension holds"
 function_body "$STATE" 'func syncSharedRules()' \
-  | grep -F 'if status.isReady { self.acceptedDenies = Set(snapshot.rules.compactMap(ExtensionHeldDeny.init)) }' >/dev/null \
+  | grep -F 'if status.isReady { self.acceptedRules = ExtensionHeldRules.accepted(snapshot.rules) }' >/dev/null \
   || fail "denies count as held without the extension having accepted them"
 for fn in 'private func showNotFiltering(' 'private func apply(_ change'; do
   function_body "$MANAGER" "$fn" | grep -F 'state?.setExtensionFiltering(false)' >/dev/null \

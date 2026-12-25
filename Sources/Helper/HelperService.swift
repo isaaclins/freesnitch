@@ -1527,18 +1527,19 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
 
     /// pf records it even while enforcement is off, so turning it on later
     /// renders the right denies (#181).
-    func setExtensionDenies(_ deniesJSON: Data, reply: @escaping (Bool, String?) -> Void) {
-        let denies: Set<ExtensionHeldDeny>
+    func setExtensionRules(_ rulesJSON: Data, reply: @escaping (Bool, String?) -> Void) {
+        let rules: [Rule]
         do {
-            try RuleTransportBoundary.validateRuleBatchBytes(deniesJSON)
-            denies = try FreeSnitchWireCodec.decode(Set<ExtensionHeldDeny>.self, from: deniesJSON)
+            try RuleTransportBoundary.validateRuleBatchBytes(rulesJSON)
+            rules = try FreeSnitchWireCodec.decode([Rule].self, from: rulesJSON)
+            try RuleTransportBoundary.validateBounds(rules: rules)
         } catch {
-            PSLog.error(PSLog.helper, "the denies the network extension holds could not be read: \(error: error)")
+            PSLog.error(PSLog.helper, "the rules the network extension holds could not be read: \(error: error)")
             reply(false, error.localizedDescription)
             return
         }
         do {
-            if try pf.setExtensionDenies(denies) { clearPFError() }
+            if try pf.setExtensionRules(rules) { clearPFError() }
             reply(true, nil)
         } catch {
             recordPFError(error)

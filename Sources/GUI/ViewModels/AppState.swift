@@ -143,13 +143,13 @@ final class AppState: ObservableObject {
     /// that can't be read doesn't change it: the extension keeps filtering
     /// with those rules (#863).
     @Published private(set) var extensionRules = ExtensionRulesHeld()
-    /// The denies for every app in the last rules the extension accepted from
-    /// this app, nil before it accepted any (#181).
-    private var acceptedDenies: Set<ExtensionHeldDeny>?
-    /// The denies the extension enforces, as last told to the helper. Nil
+    /// The last rules the extension accepted from this app, nil before it
+    /// accepted any since it was last found not filtering (#181).
+    private var acceptedRules: [Rule]?
+    /// The rules the extension enforces, as last told to the helper. Nil
     /// until known: a relaunched app must not take back what the app before
     /// it said while the extension went on filtering.
-    private var extensionDenies: Set<ExtensionHeldDeny>?
+    private var extensionPolicy: [Rule]?
     @Published var authoritativeSnapshotGeneration: UInt64?
     /// The helper session the last authoritative snapshot came from. Shown
     /// beside the generation because only the pair explains an ordering
@@ -578,7 +578,7 @@ final class AppState: ObservableObject {
         // Before enforcement is turned on below, so pf does not start out
         // blocking what only the extension can tell apart (#181). A helper
         // that restarted has forgotten it.
-        if let extensionDenies { helper.setExtensionDenies(extensionDenies) }
+        if let extensionPolicy { helper.setExtensionRules(extensionPolicy) }
         refreshRules()
         refreshContactClassifier()
         if contactRefreshTimer == nil {
@@ -715,7 +715,7 @@ final class AppState: ObservableObject {
                     // Also when a newer request is running: the extension has
                     // these rules whatever becomes of that one.
                     self.extensionRules.answered(status)
-                    if status.isReady { self.acceptedDenies = Set(snapshot.rules.compactMap(ExtensionHeldDeny.init)) }
+                    if status.isReady { self.acceptedRules = ExtensionHeldRules.accepted(snapshot.rules) }
                     guard request == self.snapshotRequestSequence else { return }
                     self.publishFilterSnapshotStatus(status)
                 }
@@ -766,9 +766,10 @@ final class AppState: ObservableObject {
     /// answered from its saved rules is not reported: which ones it holds is
     /// known once it accepts the current ones, which are sent right after.
     func setExtensionFiltering(_ filtering: Bool) {
-        guard let denies = filtering ? acceptedDenies : [], denies != extensionDenies else { return }
-        extensionDenies = denies
-        helper.setExtensionDenies(denies)
+        if !filtering { acceptedRules = nil }
+        guard let policy = filtering ? acceptedRules : [], policy != extensionPolicy else { return }
+        extensionPolicy = policy
+        helper.setExtensionRules(policy)
     }
 
     private func publishFilterSnapshotStatus(_ status: SharedRuleBridge.SnapshotStatus) {

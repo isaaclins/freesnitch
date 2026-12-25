@@ -1,34 +1,34 @@
 import Foundation
 
-/// A deny for every app that the network extension accepted (#181).
+/// The rules the network extension accepted, as the app reports them to the
+/// helper (#181).
 ///
-/// pf can't tell apps, hostnames or questions apart, so such a deny behind a
-/// rule that names one blocks what the user allowed. The helper leaves it to
-/// the extension, but only a deny the extension really holds: with the app
-/// closed a profile switch reaches pf and not the extension, and a refused
-/// policy leaves it with older rules. Everything that decides what the deny
-/// blocks is compared, so an edited one counts as not held.
-public struct ExtensionHeldDeny: Codable, Hashable, Sendable {
-    let id: UUID
-    let remoteHost: String?
-    let remoteIP: String?
-    let remotePort: Int?
-    let direction: RuleDirection
-    let priority: Int
-    /// Whole seconds: the store and the wire keep dates in different epochs.
-    let expiresAt: Int64?
+/// pf can't tell apps, hostnames or questions apart, so a deny for every app
+/// behind a rule that names one blocks what the user allowed. The helper
+/// leaves such a deny to the extension, but only when the rules the extension
+/// really holds make it enforce that deny: with the app closed a profile
+/// switch reaches pf and not the extension, and a refused policy leaves it
+/// with older rules.
+public enum ExtensionHeldRules {
+    /// The enabled rules in the matcher's order, each reduced to what decides
+    /// a match. An app's deny is left out: it only makes the extension
+    /// stricter, and pf never carries it.
+    public static func accepted(_ rules: [Rule]) -> [Rule] {
+        PreparedRuleSet(rules: rules).ordered.filter {
+            $0.action != .deny || ($0.processBundleId ?? "").isEmpty && ($0.processPath ?? "").isEmpty
+        }.map(matchingPart)
+    }
 
-    /// Nil for a rule that is not an enabled deny for every app.
-    public init?(_ rule: Rule) {
-        guard rule.enabled, rule.action == .deny,
-              (rule.processBundleId ?? "").isEmpty, (rule.processPath ?? "").isEmpty else { return nil }
-        id = rule.id
-        remoteHost = rule.remoteHost
-        remoteIP = rule.remoteIP
-        remotePort = rule.remotePort
-        direction = rule.direction
-        priority = rule.priority
-        expiresAt = rule.expiresAt.map { Int64($0.timeIntervalSince1970.rounded()) }
+    /// The rule without names, notes and usage, so two copies are equal when
+    /// they match the same connections. Expiry is in whole seconds, because
+    /// the store and the wire keep dates in different epochs, and rounded
+    /// down, so a reported rule never outlives the real one.
+    public static func matchingPart(_ rule: Rule) -> Rule {
+        Rule(id: rule.id, processBundleId: rule.processBundleId, processTeamId: rule.processTeamId,
+             processPath: rule.processPath, remoteHost: rule.remoteHost, remoteIP: rule.remoteIP,
+             remotePort: rule.remotePort, direction: rule.direction, action: rule.action, scope: .ip,
+             priority: rule.priority, enabled: rule.enabled, createdAt: Date(timeIntervalSince1970: 0),
+             expiresAt: rule.expiresAt.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) })
     }
 }
 
