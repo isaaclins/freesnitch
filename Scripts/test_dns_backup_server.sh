@@ -70,16 +70,20 @@ func alias(to q: Data) -> Data {
 }
 let viaFirst = "192.0.2.1", viaPlain = "192.0.2.2", viaBackup = "192.0.2.3"
 
+/// The system picks the port, so no other process can take it first.
 func start(_ listener: NWListener, _ queue: DispatchQueue) {
     let ready = DispatchSemaphore(value: 0)
-    listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+    listener.stateUpdateHandler = {
+        if case .ready = $0 { ready.signal() }
+        if case .failed(let error) = $0 { print("  FAIL a stand-in could not listen: \(error)"); exit(1) }
+    }
     listener.start(queue: queue)
     guard ready.wait(timeout: .now() + 10) == .success else { print("  FAIL a stand-in never started"); exit(1) }
 }
 
 /// Plain HTTP/1.1 DoH stand-in. `mode`, or the first label, picks the reply.
 final class FakeDoH {
-    let port = freePort(SOCK_STREAM)
+    var port: UInt16 { listener.port!.rawValue }
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-doh")
     private var seen: [String: Int] = [:]   // only touched on `queue`
@@ -101,7 +105,7 @@ final class FakeDoH {
     init(last: UInt8) throws {
         self.last = last
         let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: params)
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { return }
@@ -146,13 +150,13 @@ final class FakeDoH {
 
 /// Plain DNS stand-in: remembers every name that reached it.
 final class FakePlain {
-    let port = freePort(SOCK_DGRAM)
+    var port: UInt16 { listener.port!.rawValue }
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-plain")
     private var names: [String] = []
     init() throws {
         let params = NWParameters.udp
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: params)
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { return }
