@@ -25,6 +25,8 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-monitor-tree.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 MODEL="$ROOT/Sources/GUI/Views/MonitorTree.swift"
+PICKS="$ROOT/Sources/GUI/Views/MenubarActivityPicks.swift"
+MENUBAR="$ROOT/Sources/GUI/Views/MenubarActivity.swift"
 CONTROLLER="$ROOT/Sources/GUI/Views/MonitorTreeController.swift"
 ROWS="$ROOT/Sources/GUI/Views/MonitorTreeRows.swift"
 MONITOR="$ROOT/Sources/GUI/Views/NetworkMonitor.swift"
@@ -38,7 +40,7 @@ pass() {
   printf 'monitor tree verification: PASS: %s\n' "$*"
 }
 
-for file in "$MODEL" "$CONTROLLER" "$ROWS" "$MONITOR"; do
+for file in "$MODEL" "$PICKS" "$MENUBAR" "$CONTROLLER" "$ROWS" "$MONITOR"; do
   [[ -f "$file" ]] || fail "missing $file"
 done
 
@@ -88,10 +90,20 @@ pass "the monitor rebuilds its decision index whenever a rule changes"
 
 # 4. A decision must be explicit. The only callers of the apply path are the
 #    row's own controls, never a tap on the row.
-if grep -nE 'onTapGesture.*(apply|decide)' "$ROWS" "$MONITOR" >/dev/null; then
+if grep -nE 'onTapGesture.*(apply|decide)' "$ROWS" "$MONITOR" "$MENUBAR" >/dev/null; then
   fail "a decision can be triggered by tapping a row"
 fi
 pass "no row tap can make a decision"
+
+# 5. The menu bar panel decides through the same controller and controls (#867).
+grep -Fq "tree.apply(action, to: target" "$MENUBAR" && grep -Fq "MonitorDecisionControls(" "$MENUBAR" \
+  || fail "the menu bar panel does not decide through the monitor's controller and controls"
+if grep -Eq "helper\.(addRule|removeRule)" "$MENUBAR"; then
+  fail "the menu bar panel stores rules on a path of its own"
+fi
+grep -Fq "subtitle: destination.labelIsSeenName ? destination.remoteIP : nil" "$MENUBAR" \
+  || fail "the menu bar panel does not show the address of a row named after a seen name"
+pass "the menu bar panel decides the way the monitor does"
 
 cat > "$TMP/main.swift" <<'SWIFT'
 import Foundation
@@ -708,6 +720,46 @@ let helperRule = MonitorRuleDraft.rule(for: MonitorRuleTarget.app(helperApp)!, p
                                        action: .deny, profile: "default", existing: nil)!
 equal(helperRule.processPath, heliumHelper, "a decision on the row is still a rule for the helper process")
 
+// #881: when the app behind the shared web process is known, its row is named
+// after it. The rule target stays the process, which every app shares.
+let safariBundle = "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/"
+func webConnection(owner: String?, pid: Int32 = 0) -> Connection {
+    var c = Connection(pid: pid, processName: "com.apple.WebKit.Networking", processPath: webKitPath,
+                       processBundleId: "com.apple.WebKit.Networking", remoteHost: "example.com", remoteIP: "203.0.113.40")
+    c.webContentApp = owner
+    return c
+}
+let webRows = MonitorTreeBuilder.build(connections: [webConnection(owner: safariBundle), webConnection(owner: "/System/Applications/Mail.app/"),
+                                                     webConnection(owner: nil), webConnection(owner: safariBundle)],
+                                       order: MonitorRowOrder()).snapshot.apps
+equal(Set(webRows.compactMap(\.displayName)), ["Safari", "Mail", WebContentProcess.title],
+      "web content has a row per app it is for, and one for the rest")
+let safariRow = webRows.first { $0.displayName == "Safari" }!
+equal(safariRow.connectionCount, 2, "one app's web content stays in one row")
+equal(safariRow.iconPath, safariBundle, "the row takes that app's icon")
+equal(safariRow.name, "com.apple.WebKit.Networking", "the row still knows the process it is for")
+equal(safariRow.copyName, "Safari", "copying the row's name gives the app it is titled after")
+equal(helperApp.copyName, "Helium Helper", "any other row copies its process name")
+equal(safariRow.ruleSubject, WebContentProcess.inlineName, "a rule from the row is described as covering every app's pages")
+equal(safariRow.ruleSubject(for: safariRow.destinations[0]), "\(WebContentProcess.inlineName) to example.com",
+      "a rule on one of its destinations is described the same way")
+equal(helperApp.ruleSubject(for: helperApp.destinations[0]), "example.com", "other destination rows name only the destination")
+equal(Set(webRows.map { MonitorRuleTarget.app($0) }).count, 1, "all of them share the process's one rule")
+equal(helperApp.ruleSubject, "Helium Helper", "any other row's rule is described by its process")
+check(MonitorAppPresentation.of(processName: "curl", path: "/usr/bin/curl", webContentApp: safariBundle) == nil,
+      "only the shared web process is named after another app")
+equal(WebContentProcess.appBundle(ofExecutable: safariBundle + "Contents/MacOS/Safari"), safariBundle,
+      "Safari's executable leads to its bundle")
+equal(WebContentProcess.appBundle(ofExecutable: heliumHelper), "/Applications/Helium.app/", "a helper leads to its app")
+equal(WebContentProcess.appBundle(ofExecutable: "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator"),
+      "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/", "a full app inside another is itself")
+check(WebContentProcess.appBundle(ofExecutable: "/usr/libexec/tool") == nil, "a plain tool has no app")
+let ownPID = ProcessInfo.processInfo.processIdentifier
+check(WebContentOwner.attribute([webConnection(owner: nil, pid: ownPID)])[0].webContentApp == nil,
+      "a pid that now belongs to another program names no app")
+equal(WebContentOwner.attribute([webConnection(owner: safariBundle, pid: ownPID)])[0].webContentApp, safariBundle,
+      "an app found earlier is kept when the process is gone")
+
 // #364: a rule made from an app row records the team that signed the app,
 // unless the row mixes signers or unsigned connections.
 func signedConnection(team: String?) -> Connection {
@@ -729,6 +781,108 @@ let partlyUnsigned = MonitorTreeBuilder.build(connections: [signedConnection(tea
                                               order: MonitorRowOrder()).snapshot.apps.first!
 check(partlyUnsigned.teamID == nil, "a row with an unsigned connection records no team")
 
+// MARK: - Menu bar panel (#867)
+
+// The panel lists Safari once, for its own process and its web content (#881).
+do {
+    var own = Connection(pid: 0, processName: "Safari", processPath: safariBundle + "Contents/MacOS/Safari",
+                         processBundleId: "com.apple.Safari", remoteHost: "example.com", remoteIP: "203.0.113.40")
+    own.bytesIn = 10
+    var page = webConnection(owner: safariBundle)
+    page.bytesIn = 500
+    let rest = webConnection(owner: nil)
+    let connections = [own, page, rest]
+    let nodes = MonitorTreeBuilder.build(connections: connections, order: MonitorRowOrder()).snapshot.apps
+    func rows(_ connections: [Connection]) -> [String: MenubarActivityPicks.MonitorRow] {
+        MenubarActivityPicks.monitorRows(for: connections) {
+            $0.webContentApp == nil ? $0.processBundleId ?? "" : "com.apple.Safari"
+        }
+    }
+    let safari = rows(connections)["com.apple.Safari"]
+    let safariNode = nodes.first { $0.id == safari?.id }
+    equal(safariNode?.isWebContent, true, "Safari in the panel decides about its web pages, which move the most")
+    equal(safariNode?.ruleSubject, WebContentProcess.inlineName, "and says that covers every app's pages")
+    equal(safari?.isSharedWebContent, true, "and is marked as shared web content")
+    let unknown = rows(connections)["com.apple.WebKit.Networking"]
+    equal(nodes.first { $0.id == unknown?.id }?.displayName, WebContentProcess.title,
+          "web content of an unknown app is not titled after a known one")
+    equal(unknown?.isSharedWebContent, false, "and its title already says it is shared")
+    own.bytesIn = 5_000
+    equal(rows([own, page])["com.apple.Safari"].flatMap { row in nodes.first { $0.id == row.id } }?.name, "Safari",
+          "an app that moves more itself is decided about as itself")
+}
+
+equal(MenubarActivityPicks.filling([], from: ["a", "b", "c", "d"]), ["a", "b", "c"],
+      "the panel opens on the busiest apps")
+equal(MenubarActivityPicks.filling(["a", "b", "c"], from: ["d", "c", "a", "b"]), ["a", "b", "c"],
+      "changed traffic neither moves nor replaces a row while the panel is open")
+equal(MenubarActivityPicks.filling(["a", "b"], from: ["d", "b", "a"]), ["a", "b", "d"],
+      "a newcomer takes the free place under the rows already shown")
+equal(MenubarActivityPicks.filling(["a", "b", "c"], from: ["d"]), ["a", "b", "c"],
+      "an app that went quiet keeps its row")
+let busiest = MenubarActivityPicks.busiestDestinations(of: beeper)
+    .compactMap { id in beeper.destinations.first { $0.id == id }?.label }
+equal(busiest, ["api.beeper.com", "203.0.113.77", "api.segment.io"],
+      "an app opens on its busiest destinations")
+
+// The block under an opened app sits above other apps' Allow and Deny, so
+// nothing but the user may change how many rows it has.
+func beeperNode(_ hosts: [String]) -> MonitorAppNode {
+    let flows = hosts.enumerated().map { index, host in
+        connection(app: "Beeper", bundle: "com.beeper.app", host: host, ip: "203.0.113.\(index + 1)", bytesIn: Int64(1000 - index))
+    }
+    return MonitorTreeBuilder.build(connections: flows, order: MonitorRowOrder()).snapshot.apps[0]
+}
+var few = MenubarActivityPicks.Opened(beeperNode(["a.example"]))
+few.refresh(from: beeperNode(["b.example", "a.example", "c.example", "d.example", "e.example"]))
+equal(few.destinations.map(\.label), ["a.example"], "a new destination does not grow an opened app")
+equal(few.hiddenCount, 0, "a new destination does not add the line that counts the rest")
+equal(few.destinations.first?.traffic.bytesIn, 999, "an opened destination still gets newer numbers")
+var many = MenubarActivityPicks.Opened(beeperNode(["a.example", "b.example", "c.example", "d.example", "e.example"]))
+equal(many.hiddenCount, 2, "an opened app says how many destinations it does not show")
+many.refresh(from: beeperNode(["d.example"]))
+equal(many.destinations.map(\.label), ["a.example", "b.example", "c.example"], "destinations that went quiet keep their rows")
+equal(many.hiddenCount, 2, "the line that counts the rest stays while the app is open")
+var addressOnly = connection(app: "Beeper", bundle: "com.beeper.app", host: "", ip: "203.0.113.9", bytesIn: 10)
+var unnamed = MenubarActivityPicks.Opened(MonitorTreeBuilder.build(connections: [addressOnly], order: MonitorRowOrder()).snapshot.apps[0])
+addressOnly.resolvedName = "github.com"
+addressOnly.bytesIn = 20
+let nowNamed = MonitorTreeBuilder.build(connections: [addressOnly], order: MonitorRowOrder()).snapshot.apps[0]
+unnamed.refresh(from: nowNamed)
+equal(unnamed.destinations.first?.label, "203.0.113.9", "a name learned while the app is open does not relabel its row")
+equal(unnamed.destinations.first?.labelIsSeenName, false, "a name learned while the app is open does not add a line to its row")
+equal(unnamed.destinations.first?.traffic.bytesIn, 20, "a row that keeps its label still gets newer numbers")
+let reopened = MenubarActivityPicks.Opened(nowNamed).destinations.first
+check(reopened?.labelIsSeenName == true && reopened?.remoteIP == "203.0.113.9", "the next opening shows the name with the address its rule covers")
+
+// #885: narrowing a row by search or "Denied" only changes which destinations
+// it shows, so a rule made from it is the one the whole row would make.
+var deniedElsewhere = signedConnection(team: "EQHXZ8M8AV")
+deniedElsewhere.remoteHost = "blocked.example.org"
+deniedElsewhere.remoteIP = "203.0.113.31"
+deniedElsewhere.status = .denied
+let unfiltered = MonitorTreeBuilder.build(connections: [signedConnection(team: "EQHXZ8M8AV"), deniedElsewhere],
+                                          order: MonitorRowOrder()).snapshot
+let filters = [("a search", MonitorTreeFilter.apply(query: "blocked", to: unfiltered)),
+               ("the Denied filter", MonitorTreeFilter.apply(query: "", deniedOnly: true, to: unfiltered))]
+for (filter, result) in filters {
+    let whole = unfiltered.apps.first!
+    let narrowed = result.apps.first!
+    equal(narrowed.destinations.map(\.remoteHost), ["blocked.example.org"], "\(filter) leaves only the matching destination")
+    equal(narrowed.teamID, "EQHXZ8M8AV", "a row narrowed by \(filter) keeps the app's signing team")
+    var restored = narrowed
+    restored.destinations = whole.destinations
+    check(restored == whole, "\(filter) changes nothing but the destinations")
+    let destination = narrowed.destinations.first!
+    for (kind, target) in [("app", MonitorRuleTarget.app(narrowed)!),
+                           ("destination", MonitorRuleTarget.destination(destination, in: narrowed)!)] {
+        equal(target.signerTeamID, "EQHXZ8M8AV", "the \(kind) target under \(filter) finds an allow rule tied to the team")
+        let rule = MonitorRuleDraft.rule(for: target, processName: narrowed.name, teamID: narrowed.teamID,
+                                         action: .allow, profile: "default", existing: nil)!
+        equal(rule.processTeamId, "EQHXZ8M8AV", "a rule made from the \(kind) row under \(filter) records the team")
+    }
+}
+
 if failures > 0 {
     FileHandle.standardError.write(Data("monitor tree harness: \(failures) failure(s)\n".utf8))
     exit(1)
@@ -742,6 +896,8 @@ swiftc -O \
   -target arm64-apple-macos13.0 \
   "$ROOT"/Sources/Shared/*.swift \
   "$MODEL" \
+  "$ROOT/Sources/GUI/App/WebContentOwner.swift" \
+  "$PICKS" \
   "$TMP/main.swift" \
   -lsqlite3 \
   -o "$TMP/monitor_tree_harness"

@@ -66,7 +66,8 @@ struct Verify {
         let path = (dir as NSString).appendingPathComponent("freesnitch-blmove-\(UUID().uuidString).sqlite")
 
         // 1. A fresh store.
-        guard let fresh = try? RuleStore(path: path) else {
+        var fresh: RuleStore! = try? RuleStore(path: path)
+        guard fresh != nil else {
             FileHandle.standardError.write(Data("blocklist move harness: FAIL: could not open a RuleStore\n".utf8))
             exit(1)
         }
@@ -88,6 +89,7 @@ struct Verify {
         } catch {
             failures.append("could not set up the user's lists: \(error)"); finish()
         }
+        RuleStore.closeForTesting(&fresh)
         expect(sql(path, """
         UPDATE blocklists SET url='\(oldURLhaus)', last_error='HTTP 410', enabled=0 WHERE name='URLhaus';
         UPDATE blocklists SET url='\(oldHaGeZi)', last_error='HTTP 404' WHERE name='HaGeZi Multi Light';
@@ -96,7 +98,8 @@ struct Verify {
         """), "could not plant an earlier version's database")
         let entriesBefore = value(path, "SELECT COUNT(*) FROM blocklist_entries WHERE blocklist_id='\(id)';")
 
-        guard let reopened = try? RuleStore(path: path) else {
+        var reopened: RuleStore! = try? RuleStore(path: path)
+        guard reopened != nil else {
             failures.append("the store must open an earlier version's database"); finish()
         }
         expect(url(path, "URLhaus") == newURLhaus, "URLhaus stayed on \(url(path, "URLhaus") ?? "nothing")")
@@ -117,20 +120,25 @@ struct Verify {
         expect(url(path, "Elsewhere") == "https://lists.example/hosts.txt", "an unrelated list was moved")
 
         // 4. Once only.
+        RuleStore.closeForTesting(&reopened)
         expect(sql(path, "UPDATE blocklists SET url='\(oldURLhaus)' WHERE name='URLhaus';"),
                "could not set the address back")
-        guard (try? RuleStore(path: path)) != nil else {
+        var third = try? RuleStore(path: path)
+        guard third != nil else {
             failures.append("the store must open a third time"); finish()
         }
+        RuleStore.closeForTesting(&third)
         expect(url(path, "URLhaus") == oldURLhaus, "the move ran a second time")
 
         // 5. Deleted after the move, the bundled list is seeded again on the
         // next open, and not on the dead address.
         expect(sql(path, "DELETE FROM blocklists WHERE name IN ('URLhaus', 'HaGeZi Multi Light');"),
                "could not delete the bundled lists")
-        guard (try? RuleStore(path: path)) != nil else {
+        var fourth = try? RuleStore(path: path)
+        guard fourth != nil else {
             failures.append("the store must open a fourth time"); finish()
         }
+        RuleStore.closeForTesting(&fourth)
         expect(url(path, "URLhaus") == newURLhaus, "a re-added URLhaus list is on \(url(path, "URLhaus") ?? "nothing")")
         expect(url(path, "HaGeZi Multi Light") == newHaGeZi,
                "a re-added HaGeZi list is on \(url(path, "HaGeZi Multi Light") ?? "nothing")")

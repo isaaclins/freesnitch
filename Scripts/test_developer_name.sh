@@ -36,7 +36,7 @@ if [ -z "$DEVID_APP" ]; then
   exit 1
 fi
 signature="$(codesign -dvv "$DEVID_APP" 2>&1)"
-AUTHORITY="$(sed -n 's/^Authority=Developer ID Application: //p' <<<"$signature" | head -1)"
+AUTHORITY="$(sed -n 's/^Authority=Developer ID Application: //p' <<<"$signature" | sed -n 1p)"
 TEAM="$(sed -n 's/^TeamIdentifier=//p' <<<"$signature")"
 # "Google LLC (EQHXZ8M8AV)" -> "Google LLC"
 EXPECTED="${AUTHORITY% ($TEAM)}"

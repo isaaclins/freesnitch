@@ -470,6 +470,12 @@ final class BlocklistManager: @unchecked Sendable {
         static let maxEntries = 3_000_000
     }
 
+    /// How long one list or feed may take to download in total. The largest
+    /// lists people use (about 27 MB, see above) still fit at 50 KB a second,
+    /// so this only ends a download that would hold a refresh open (#915).
+    /// A variable only so a test can set a shorter one between refreshes.
+    var downloadTimeLimit: TimeInterval = 600
+
     /// A failure carries a short reason for the user; an empty set means the
     /// source really carried no entries.
     private func fetch(_ list: BlocklistInfo) async -> DomainListFetch {
@@ -482,12 +488,14 @@ final class BlocklistManager: @unchecked Sendable {
         guard let url = URL(string: list.url) else { return .failed(.invalidURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
+        let session = URLSession.limited(toTotalSeconds: downloadTimeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // `data(for:)` holds the whole response before anything here can
             // look at its size, so a huge or endless body would grow the
             // helper without bound. Reading the bytes lets the download stop
             // at the ceiling instead (#208).
-            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+            let (bytes, response) = try await session.bytes(for: req)
             // Without this check an error page parses into junk "domains":
             // GitHub's 404 body alone yields an entry called "Found".
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -528,6 +536,8 @@ final class BlocklistManager: @unchecked Sendable {
     /// part of what it says, so it is refused whole.
     static func parse(_ text: String, maxEntries: Int) -> Set<String>? {
         var out: Set<String> = []
+        // Names whose Adblock rule the list itself switches off again.
+        var cancelled: Set<String> = []
         out.reserveCapacity(min(50_000, maxEntries))
         // One line at a time: `split` would first build an array of every
         // line, which for a body of tiny lines costs many times the body.
@@ -564,27 +574,99 @@ final class BlocklistManager: @unchecked Sendable {
                 // contain spaces (`||site^$csp=script-src 'self'`). Such a
                 // rule rewrites or restricts a page, so it must not block
                 // the whole site.
-                if first.hasPrefix("||") && words.count > 1 { return true }
+                if hasAdblockSyntax(first) && words.count > 1 { return true }
                 names = [first]
             }
             for name in names {
                 var host = String(name)
-                if host.hasPrefix("||") {
-                    let idx = host.firstIndex(of: "^") ?? host.endIndex
-                    host = String(host[host.index(host.startIndex, offsetBy: 2)..<idx])
+                var cancels = false
+                if hasAdblockSyntax(name) {
+                    guard let rule = adblockRule(name) else { continue }
+                    (host, cancels) = rule
                 }
                 // DNSWire.readName omits the root dot from absolute names.
                 if host.last == "." { host.removeLast() }
                 host = host.lowercased()
-                if host.contains("/") { continue }
-                if host == "localhost" || host == "0.0.0.0" || host == "broadcasthost" { continue }
-                if host.isEmpty { continue }
-                out.insert(host)
-                if out.count > maxEntries { overLimit = true; return false }
+                // "*.example.org" keeps its "*.", which `DNSPolicy` reads as
+                // the names below example.org (#866).
+                let base = host.hasPrefix("*.") ? String(host.dropFirst(2)) : host
+                if base == "localhost" || base == "0.0.0.0" || base == "broadcasthost" { continue }
+                guard canBeLookedUp(base) else { continue }
+                if cancels { cancelled.insert(host) } else { out.insert(host) }
+                if max(out.count, cancelled.count) > maxEntries { overLimit = true; return false }
             }
             return true
         }
-        return overLimit ? nil : out
+        return overLimit ? nil : out.subtracting(cancelled)
+    }
+
+    /// Adblock options that still mean "block this site". `$important` only
+    /// ranks a rule. `$all` and `$document` are how malware lists say that a
+    /// site must not open at all.
+    private static let wholeSiteOptions: Set<Substring> = ["important", "all", "document", "doc"]
+
+    /// Whether a word is written as an Adblock rule, with or without the `||`
+    /// in front (`example.org^`, #912). None of these characters is ever part
+    /// of a plain name.
+    private static func hasAdblockSyntax(_ word: Substring) -> Bool {
+        word.utf8.contains { $0 == UInt8(ascii: "^") || $0 == UInt8(ascii: "|") || $0 == UInt8(ascii: "$") }
+    }
+
+    /// Whether a lookup can ever ask for this name, given without a leading
+    /// `*.`. A `*`, a port, a path or an empty label (`ads*.example.org`,
+    /// `.example.org`) never comes up in one, and neither does an address
+    /// (`192.0.2.1^`), so it would count as an entry and block nothing (#912).
+    /// Names outside ASCII are left as they are.
+    private static func canBeLookedUp(_ host: String) -> Bool {
+        var labelIsEmpty = true
+        for byte in host.utf8 {
+            switch byte {
+            case UInt8(ascii: "."):
+                if labelIsEmpty { return false }
+                labelIsEmpty = true
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+                 UInt8(ascii: "-"), UInt8(ascii: "_"), 0x80...:
+                labelIsEmpty = false
+            default:
+                return false
+            }
+        }
+        if labelIsEmpty { return false }
+        // Only a name ending in a digit can be an address, which spares the
+        // check for nearly every line of a large list.
+        guard let last = host.utf8.last, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(last) else { return true }
+        return IPBlocklistAddress.ipv4(host) == nil
+    }
+
+    /// The name an Adblock rule blocks, or `nil` when the rule covers less
+    /// than the whole name. DNS can only block a name whole,
+    /// so a rule for one path (`||site^*/ad.js`) or with a narrowing option
+    /// (`$denyallow=`, `$third-party`, `$script`) is left out, like any option
+    /// not known here (#872). `cancels` marks a `$badfilter` rule, which
+    /// switches the same rule off elsewhere in the list.
+    ///
+    /// Without the `||` a rule matches any address that contains its text, so
+    /// `example.org^` always covers example.org and its subdomains, and those
+    /// are what it blocks. `*.example.org^` covers the subdomains only. Text
+    /// without a dot (`banner^`) is a piece of an address rather than a site
+    /// and is left out.
+    private static func adblockRule(_ text: Substring) -> (host: String, cancels: Bool)? {
+        let isAnchored = text.hasPrefix("||")
+        let rule = isAnchored ? text.dropFirst(2) : text
+        let optionsStart = rule.firstIndex(of: "$") ?? rule.endIndex
+        let pattern = rule[..<optionsStart]
+        let hostEnd = pattern.firstIndex { $0 == "^" || $0 == "|" } ?? pattern.endIndex
+        guard ["", "^", "|", "^|"].contains(pattern[hostEnd...]) else { return nil }
+        guard isAnchored || pattern[..<hostEnd].dropLast().contains(".") else { return nil }
+        var cancels = false
+        for option in rule[optionsStart...].dropFirst().lowercased().split(separator: ",") {
+            if option == "badfilter" {
+                cancels = true
+            } else if !wholeSiteOptions.contains(option) {
+                return nil
+            }
+        }
+        return (String(pattern[..<hostEnd]), cancels)
     }
 
     // MARK: - IP and CIDR feeds
@@ -946,14 +1028,22 @@ final class BlocklistManager: @unchecked Sendable {
         guard let url = URL(string: feed.url), url.scheme == "https" else {
             return .failure(IPFeedFailure.notHTTPS.helperText)
         }
+        return await downloadIPFeed(from: url)
+    }
+
+    /// Apart from `fetchIPFeed` so a test can read from a local server, which
+    /// has no HTTPS.
+    func downloadIPFeed(from url: URL) async -> IPFeedFetchResult {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("FreeFirewall/0.1", forHTTPHeaderField: "User-Agent")
+        let session = URLSession.limited(toTotalSeconds: downloadTimeLimit)
+        defer { session.invalidateAndCancel() }
         do {
             // `data(for:)` waits for and allocates the complete response before
             // this code can inspect its size. AsyncBytes lets us stop at the
             // hard byte ceiling, so a hostile or accidentally huge feed never
             // becomes an unbounded allocation.
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 return .failure(IPFeedFailure.http(status: http.statusCode).helperText)
             }

@@ -480,6 +480,8 @@ final class AppState: ObservableObject {
         let bytesIn: Int64
         let bytesOut: Int64
         let icon: NSImage?
+        /// The Network Monitor's row this app stands for in the menu bar panel.
+        let monitorRow: MenubarActivityPicks.MonitorRow?
         var total: Int64 { bytesIn + bytesOut }
     }
 
@@ -832,7 +834,7 @@ final class AppState: ObservableObject {
     }
 
     func updateConnections(_ conns: [Connection]) {
-        let enriched = conns.map { connection -> Connection in
+        let enriched = WebContentOwner.attribute(conns).map { connection -> Connection in
             var connection = connection
             if let geo = IPGeoCache.shared.lookup(connection.remoteIP) {
                 connection.country = geo.country
@@ -901,7 +903,9 @@ final class AppState: ObservableObject {
         return encoded
     }
 
-    func presentAlert(for c: Connection, reply: @escaping (Bool, Bool) -> Void) {
+    func presentAlert(for connection: Connection, reply: @escaping (Bool, Bool) -> Void) {
+        // Now, while the process waits for the answer and is sure to run.
+        let c = WebContentOwner.attribute([connection])[0]
         rollCountersIfDayChanged()
         // Alert mode's known-contact verdict is the settled #26 behavior:
         // allow silently, like the existing Silent Allow fallback, because a
@@ -1059,7 +1063,22 @@ final class AppState: ObservableObject {
     func firstContactContext(for connection: Connection) -> String? {
         guard contactClassifier.isAvailable else { return nil }
         let count = contactClassifier.knownDestinationCount(for: connection) ?? 0
+        // The history is kept per process, and this one is every app's.
+        if WebContentProcess.matchesRule(processName: connection.processName, path: connection.processPath) {
+            return String(localized: "First time web content has contacted this destination. You have allowed web content from Safari and other apps to reach \(count) other places in retained history.")
+        }
         return String(localized: "First time this app has contacted this destination. You have allowed it to reach \(count) other places in retained history.")
+    }
+
+    /// Whether this app has been allowed to enough places that the alert
+    /// should say how to stop the questions about it (#880).
+    func asksOften(about connection: Connection) -> Bool {
+        (contactClassifier.knownDestinationCount(for: connection) ?? 0) >= 5
+    }
+
+    /// Demo mode has no helper to load the history from.
+    func loadDemoContacts(_ contacts: [InsightsContact]) {
+        contactCache.apply(InsightsContactSnapshot(contacts: contacts), for: contactCache.beginRefresh())
     }
 
     /// How much of the connection a remembered answer should cover, in
@@ -1104,8 +1123,8 @@ final class AppState: ObservableObject {
         withdrawPendingAlertFromHelper(alert.id)
         guard remember else { return }
         let expiresAt = duration.interval.map { Date().addingTimeInterval($0) }
-        guard let rule = alert.connection.rememberedRule(scope: scope, allow: allow,
-                                                         profile: activeProfile, expiresAt: expiresAt) else {
+        guard let remembered = alert.connection.rememberedRule(scope: scope, allow: allow,
+                                                               profile: activeProfile, expiresAt: expiresAt) else {
             // The dialog does not offer "This address and port" without both,
             // so this only catches an answer that arrives anyway (#223).
             if scope == .thisAddressAndPort {
@@ -1113,6 +1132,7 @@ final class AppState: ObservableObject {
             }
             return
         }
+        let rule = alert.connection.placingBelowOtherRules(remembered, stored: rules)
         // The same app often asks again for the host's other addresses or
         // ports while this question waited. The rule just made decides those
         // too, so they close with this answer instead of each needing one.
@@ -1201,17 +1221,33 @@ final class AppState: ObservableObject {
             var name = ""
             var icon: NSImage?
         }
+        // A web page counts for the app that loads it, together with what that
+        // app connects to itself (#881).
+        var bundleIDs: [String: String?] = [:]
+        func identity(_ c: Connection) -> (key: String, name: String, icon: () -> NSImage?) {
+            if let app = c.webContentApp, let name = c.webContentAppName {
+                let bundleID = bundleIDs[app] ?? Bundle(path: app)?.bundleIdentifier
+                bundleIDs[app] = .some(bundleID)
+                return (bundleID ?? app, name, { AppIcon.resolve(bundleId: bundleID, path: app, name: name) })
+            }
+            let key = c.processBundleId ?? c.processPath
+            let name = WebContentProcess.matches(processName: c.processName, path: c.processPath)
+                ? WebContentProcess.title : c.processName
+            return (key, name, { AppIcon.resolve(bundleId: c.processBundleId, path: c.processPath, name: c.processName) })
+        }
         var byProc: [String: ProcAggregate] = [:]
+        let monitorRows = MenubarActivityPicks.monitorRows(for: conns) { identity($0).key }
         var byDom: [String: (Int64, Int64)] = [:]
         var byCountry: [String: (String, Int64, Int64)] = [:]
         for c in conns {
-            let pkey = c.processBundleId ?? c.processPath
+            let who = identity(c)
+            let pkey = who.key
             var entry = byProc[pkey] ?? ProcAggregate()
             entry.connectionIn += c.bytesIn
             entry.connectionOut += c.bytesOut
-            if entry.name.isEmpty { entry.name = c.processName }
+            if entry.name.isEmpty { entry.name = who.name }
             if entry.icon == nil {
-                entry.icon = AppIcon.resolve(bundleId: c.processBundleId, path: c.processPath, name: c.processName)
+                entry.icon = who.icon()
             }
             byProc[pkey] = entry
             let dom = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
@@ -1225,18 +1261,21 @@ final class AppState: ObservableObject {
         for usage in usages {
             let connection = usage.pid.flatMap { pid in
                 conns.first { $0.pid == pid }
-            } ?? conns.first { $0.processName == usage.processName }
+            } ?? conns.first {
+                // Every app's web process has the same name, so only a pid
+                // says whose traffic this is.
+                $0.processName == usage.processName && (usage.pid == nil || $0.webContentApp == nil)
+            }
             guard let connection else { continue }
-            let pkey = connection.processBundleId ?? connection.processPath
+            let who = identity(connection)
+            let pkey = who.key
             var entry = byProc[pkey] ?? ProcAggregate()
             entry.usageIn += usage.bytesIn
             entry.usageOut += usage.bytesOut
             entry.hasUsage = true
-            if entry.name.isEmpty { entry.name = connection.processName }
+            if entry.name.isEmpty { entry.name = who.name }
             if entry.icon == nil {
-                entry.icon = AppIcon.resolve(bundleId: connection.processBundleId,
-                                             path: connection.processPath,
-                                             name: connection.processName)
+                entry.icon = who.icon()
             }
             byProc[pkey] = entry
         }
@@ -1248,7 +1287,8 @@ final class AppState: ObservableObject {
                                 name: displayName,
                                 bytesIn: v.hasUsage ? v.usageIn : v.connectionIn,
                                 bytesOut: v.hasUsage ? v.usageOut : v.connectionOut,
-                                icon: v.icon)
+                                icon: v.icon,
+                                monitorRow: monitorRows[k])
         }.sorted { $0.total > $1.total }.prefix(20).map { $0 }
         topDomains = byDom.map { (k, v) in
             DomainStats(id: k, domain: k, bytesIn: v.0, bytesOut: v.1)

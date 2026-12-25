@@ -4,10 +4,10 @@
 The harnesses compile the shipping sources with swiftc and name the files from
 Sources/GUI (and single files from the other targets) by hand. When one of
 those files starts using a type that lives in another app file, every harness
-that compiles it stops building. The harnesses run on macOS only right before a
-merge, so before this check the break showed up on whichever pull request was
-merged next, not on the one that caused it (#728, after #705 made
-InsightsDemoData.swift read DemoMode.isOn).
+that compiles it stops building. The harnesses don't run on pushes to a pull
+request from this repo, so before this check the break showed up on whichever
+pull request was merged next, not on the one that caused it (#728, after #705
+made InsightsDemoData.swift read DemoMode.isOn).
 
 This check needs nothing but Python, so it runs on every push. For each harness
 it collects the source files the script names (single files, and whole folders

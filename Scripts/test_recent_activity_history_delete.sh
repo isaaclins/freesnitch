@@ -55,8 +55,8 @@ body="$(awk '/func purgeInsightsHistory\(/{on=1} on{print} on&&/^    }$/{exit}' 
 grep -Eq 'if ok,' <<<"$body" || fail "the cleanup does not wait for the delete to work"
 grep -Eq 'RecentActivityHistoryDelete\.afterDelete\(self\.logs\)' <<<"$body" \
   || fail "a successful delete does not take history lines out of Recent activity"
-remove_line="$(grep -n 'afterDelete' <<<"$body" | head -1 | cut -d: -f1)"
-completion_line="$(grep -n 'completion(ok, message)' <<<"$body" | head -1 | cut -d: -f1)"
+remove_line="$(grep -n 'afterDelete' <<<"$body" | sed -n 1p | cut -d: -f1)"
+completion_line="$(grep -n 'completion(ok, message)' <<<"$body" | sed -n 1p | cut -d: -f1)"
 (( remove_line < completion_line )) || fail "the Insights window hears the delete worked before Recent activity is cleaned"
 pass "a successful delete cleans Recent activity before the window is told"
 

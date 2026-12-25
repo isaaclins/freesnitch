@@ -29,9 +29,12 @@ struct PendingConnectionAlert: Identifiable {
     }
 
     /// Asks about the same thing as `connection`: one question per process
-    /// and destination, so a chatty process cannot flood the queue.
+    /// and destination, so a chatty process cannot flood the queue. Web
+    /// content is asked about per app it is for: Mail's page is no repeat of
+    /// Safari's question (#881).
     func asksAbout(_ connection: Connection) -> Bool {
         self.connection.processPath == connection.processPath
+            && self.connection.webContentApp == connection.webContentApp
             && self.connection.remoteHost == connection.remoteHost
             && self.connection.remoteIP == connection.remoteIP
             && self.connection.remotePort == connection.remotePort
@@ -59,13 +62,16 @@ enum AlertSilentAllow: Equatable {
     case unanswered
 
     func logLine(for c: Connection) -> AlertLogLine {
-        let name = c.processName.isEmpty ? String(localized: "an app") : c.processName
+        let name = WebContentProcess.appName(for: c) ?? String(localized: "an app")
         let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
         let destination = host.isEmpty ? String(localized: "a destination") : host
         let message: String
         switch self {
         case .knownContact:
-            message = String(localized: "Allowed \(name) to reach \(destination) without asking, because this app already reaches it.")
+            // The history is kept per process, and this one is every app's.
+            message = WebContentProcess.matches(processName: c.processName, path: c.processPath)
+                ? String(localized: "Allowed \(name) to reach \(destination) without asking, because web content from Safari and other apps already reaches it.")
+                : String(localized: "Allowed \(name) to reach \(destination) without asking, because this app already reaches it.")
         case .queueFull(let waiting):
             message = String(localized: "Allowed \(name) to reach \(destination) without asking, because \(waiting) questions were already waiting.")
         case .sameQuestionOnScreen(let count):
@@ -215,14 +221,22 @@ extension Array where Element == PendingConnectionAlert {
             lines.append(AlertSilentAllow.unanswered.logLine(for: alert.connection))
         case .decidedByRememberedRule(let allow):
             let c = alert.connection
-            let name = c.processName.isEmpty ? String(localized: "an app") : c.processName
+            let name = WebContentProcess.appName(for: c) ?? String(localized: "an app")
             let host = c.remoteHost.isEmpty ? c.remoteIP : c.remoteHost
             let destination = host.isEmpty ? String(localized: "a destination") : host
-            lines.append(AlertLogLine(level: "info",
-                                      message: allow
-                                          ? String(localized: "Allowed \(name) to reach \(destination) with the rule just remembered for another of its questions.")
-                                          : String(localized: "Blocked \(name) from reaching \(destination) with the rule just remembered for another of its questions."),
-                                      namesHistory: true))
+            let message: String
+            if WebContentProcess.matches(processName: c.processName, path: c.processPath) {
+                // The rule covers every app's pages, so the question it was
+                // remembered for can be another app's.
+                message = allow
+                    ? String(localized: "Allowed \(name) to reach \(destination) with the rule just remembered for web content from Safari and other apps.")
+                    : String(localized: "Blocked \(name) from reaching \(destination) with the rule just remembered for web content from Safari and other apps.")
+            } else {
+                message = allow
+                    ? String(localized: "Allowed \(name) to reach \(destination) with the rule just remembered for another of its questions.")
+                    : String(localized: "Blocked \(name) from reaching \(destination) with the rule just remembered for another of its questions.")
+            }
+            lines.append(AlertLogLine(level: "info", message: message, namesHistory: true))
         case .answeredHere, .registryOverflow:
             break
         }

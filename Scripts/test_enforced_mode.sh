@@ -50,7 +50,7 @@ grep -Fq 'authoritativePolicyState()' <<<"$status_body" \
 grep -Fq 'store.policyState()' "$HELPER" \
   && fail "the helper reads the global policy mode somewhere; only the active profile's mode is enforced"
 for fn in 'private func authoritativePolicyState(' 'private func authoritativeSnapshot(' 'private func republishActivePolicy('; do
-  function_body "$HELPER" "$fn" | grep -Fq 'store.activePolicyState()' \
+  grep -Fq 'store.activePolicyState()' <<<"$(function_body "$HELPER" "$fn")" \
     || fail "$fn does not read store.activePolicyState()"
 done
 pass "status, snapshot and republish all read the active profile's mode"

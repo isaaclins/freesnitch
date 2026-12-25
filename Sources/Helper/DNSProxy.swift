@@ -132,16 +132,32 @@ struct DNSPolicy: Sendable {
     /// no host, one that names an app, or the default mode never switches a
     /// list off, so every other name on the list stays blocked.
     func verdict(forName domain: String, matcher: RuleMatcher = RuleMatcher()) -> RuleAction {
+        judge(domain, matcher: matcher).action
+    }
+
+    /// What decided a lookup, with the rule's host or the list's entry (#888).
+    typealias Cause = (kind: DNSLookupCause, detail: String?)
+
+    /// `verdict(forName:)` with the reason for it.
+    func judge(_ domain: String, matcher: RuleMatcher = RuleMatcher()) -> (action: RuleAction, cause: Cause?) {
         let stub = Connection(pid: 0, processName: "", processPath: "", remoteHost: domain,
                               direction: .outgoing, status: .pending)
-        let action = matcher.decision(for: stub, prepared: preparedRules, defaultMode: mode)
-        if action == .deny { return .deny }
-        if Self.isBlocklisted(domain, in: blocklist),
-           matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
-                                     defaultMode: .silentDeny).matchedRuleID == nil {
-            return .deny
+        let decided = matcher.explainedDecision(for: stub, prepared: preparedRules, defaultMode: mode)
+        let byRule = ruleCause(decided.matchedRuleID)
+        if decided.action == .deny { return (.deny, byRule ?? (.mode, nil)) }
+        if let entry = Self.blocklistEntry(for: domain, in: blocklist) {
+            let override = matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
+                                                     defaultMode: .silentDeny).matchedRuleID
+            guard let override else { return (.deny, (.blocklist, entry)) }
+            return (decided.action, ruleCause(override))
         }
-        return action
+        return (decided.action, byRule)
+    }
+
+    private func ruleCause(_ id: UUID?) -> Cause? {
+        guard let id else { return nil }
+        let host = rules.first { $0.id == id }?.remoteHost
+        return (.rule, host?.isEmpty == false ? host : nil)
     }
 
     /// Whether a lookup that resolved through the CNAME `target` must be
@@ -161,15 +177,20 @@ struct DNSPolicy: Sendable {
     /// name match any process there). The answer goes to every app, and a
     /// rule for one app must not refuse it for all.
     func refusesAliasTarget(_ target: String, matcher: RuleMatcher = RuleMatcher()) -> Bool {
+        aliasRefusal(target, matcher: matcher) != nil
+    }
+
+    /// Why `refusesAliasTarget` refuses `target`, nil when it does not.
+    func aliasRefusal(_ target: String, matcher: RuleMatcher = RuleMatcher()) -> Cause? {
         let name = target.lowercased()
         let stub = Connection(pid: 0, processName: "", processPath: "", remoteHost: name,
                               direction: .outgoing, status: .pending)
-        if matcher.decision(for: stub, prepared: hostRules, defaultMode: .silentAllow) == .deny {
-            return true
-        }
-        return Self.isBlocklisted(name, in: blocklist)
-            && matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
-                                         defaultMode: .silentDeny).matchedRuleID == nil
+        let decided = matcher.explainedDecision(for: stub, prepared: hostRules, defaultMode: .silentAllow)
+        if decided.action == .deny { return ruleCause(decided.matchedRuleID) ?? (.rule, nil) }
+        guard let entry = Self.blocklistEntry(for: name, in: blocklist),
+              matcher.explainedDecision(for: stub, prepared: blocklistOverrides,
+                                        defaultMode: .silentDeny).matchedRuleID == nil else { return nil }
+        return (.blocklist, entry)
     }
 
     /// The first name `answer` points to (a CNAME target, or the target of
@@ -216,16 +237,35 @@ struct DNSPolicy: Sendable {
         PreparedRuleSet(rules: rules.filter(namesHostForEveryone))
     }
 
-    /// True when `domain`, or a parent domain of it, is on the blocklist.
+    /// True when `domain`, or a parent domain of it, is on the blocklist. A
+    /// `*.example.org` entry covers the names below example.org, never
+    /// example.org itself (#866).
     static func isBlocklisted(_ domain: String, in blocklist: Set<String>) -> Bool {
-        if blocklist.contains(domain) { return true }
+        blocklistEntry(for: domain, in: blocklist) != nil
+    }
+
+    /// The blocklist entry that covers `domain`: the name itself or its
+    /// nearest listed parent.
+    static func blocklistEntry(for domain: String, in blocklist: Set<String>) -> String? {
+        if blocklist.contains(domain) { return domain }
         var parts = domain.split(separator: ".")
         while parts.count >= 2 {
             let candidate = parts.joined(separator: ".")
-            if blocklist.contains(candidate) { return true }
+            if blocklist.contains(candidate) { return candidate }
             parts.removeFirst()
+            let wildcard = "*." + parts.joined(separator: ".")
+            if blocklist.contains(wildcard) { return wildcard }
         }
-        return false
+        return nil
+    }
+
+    /// Every entry that would cover `domain`, nearest first.
+    static func coveringEntries(of domain: String) -> [String] {
+        let parts = domain.split(separator: ".")
+        return [domain] + parts.indices.dropFirst().flatMap { start -> [String] in
+            let parent = parts[start...].joined(separator: ".")
+            return parts.count - start >= 2 ? ["*." + parent, parent] : ["*." + parent]
+        }
     }
 }
 
@@ -237,7 +277,13 @@ final class DNSProxy: @unchecked Sendable {
     /// starts could both bind and leave one set running that nothing cancels
     /// anymore. `listeners` and `storedPort` are only touched under it.
     private let lifecycleLock = NSLock()
-    private var listeners: [NWListener] = []
+    private var listeners: [Listeners] = []
+    /// The UDP and TCP listener on one address.
+    private struct Listeners {
+        let udp: DNSUDPListener
+        let tcp: NWListener
+        func cancel() { udp.cancel(); tcp.cancel() }
+    }
     private let listenerShutdown = DispatchGroup()
     private let queue = DispatchQueue(label: "io.isaaclins.freesnitch.dns", qos: .userInitiated)
     private let upstreamQueue = DispatchQueue(label: "io.isaaclins.freesnitch.dns.up")
@@ -457,6 +503,9 @@ final class DNSProxy: @unchecked Sendable {
 
     var onBlock: ((String, String?) -> Void)?
     var onResolve: ((String, [String]) -> Void)?
+    /// Every lookup once it is settled, for the Insights log (#888). Called on
+    /// the DNS path, so it must return at once.
+    var onLookup: ((DNSLookup) -> Void)?
     var onAsk: ((String, @escaping (Bool) -> Void) -> Void)?
     /// Told on the proxy's queue when a listener starts accepting (failure
     /// nil) or fails (the reason), with its transport ("udp" or "tcp") and
@@ -475,16 +524,18 @@ final class DNSProxy: @unchecked Sendable {
     /// bind would turn the Mac into an open DoH forwarder for its network.
     static let loopbackHosts: [NWEndpoint.Host] = [.ipv4(.loopback), .ipv6(.loopback)]
 
-    /// Parameters for one listener pinned to `host`:`port`. Shared with the
-    /// loopback harness so the test binds exactly what the helper binds.
+    /// Parameters for one TCP listener pinned to `host`:`port`. Shared with the
+    /// loopback harness so the test binds exactly what the helper binds. UDP
+    /// has its own listener, see `DNSUDPListener`.
     static func listenerParameters(_ base: NWParameters, host: NWEndpoint.Host, port: NWEndpoint.Port) -> NWParameters {
         base.allowLocalEndpointReuse = true
         base.requiredLocalEndpoint = .hostPort(host: host, port: port)
         return base
     }
 
-    /// Defence in depth behind the loopback bind: a connection whose peer is
-    /// not a loopback address is closed before anything is read from it.
+    /// Defence in depth behind the loopback bind: a TCP connection whose peer
+    /// is not a loopback address is closed before anything is read from it, and
+    /// a UDP datagram from one is dropped unanswered.
     static func isLoopbackPeer(_ endpoint: NWEndpoint) -> Bool {
         guard case let .hostPort(host, _) = endpoint else { return false }
         // IPv4Address.isLoopback only answers for 127.0.0.1, while the whole
@@ -526,7 +577,7 @@ final class DNSProxy: @unchecked Sendable {
         // Running from before the first listener starts: a bind can fail on
         // `queue` before this function returns, and that failure must stick.
         let gen = beginGeneration(running: true)
-        var started: [NWListener] = []
+        var started: [Listeners] = []
         var hosts: [String] = []
         for host in Self.loopbackHosts {
             // 127.0.0.1 is the address users point their DNS at, ::1 is served
@@ -538,7 +589,7 @@ final class DNSProxy: @unchecked Sendable {
             // bad 127.0.0.1 listener stops the start, a bad ::1 one is logged.
             let primary = Self.failureStopsProxy(on: host)
             do {
-                started += try startListeners(on: host, port: p, primary: primary, generation: gen)
+                started.append(try startListeners(on: host, port: p, primary: primary, generation: gen))
                 hosts.append("\(host)")
             } catch where !primary {
                 PSLog.error(PSLog.dns, "dns proxy could not create its listeners on \(public: host): \(error: error)")
@@ -570,8 +621,8 @@ final class DNSProxy: @unchecked Sendable {
 
     /// One UDP and one TCP listener on `host`:`port`. Nothing is started
     /// unless both could be created, so a throw leaves nothing listening.
-    private func startListeners(on host: NWEndpoint.Host, port: NWEndpoint.Port, primary: Bool, generation: UInt64) throws -> [NWListener] {
-        let udp = try NWListener(using: Self.listenerParameters(.udp, host: host, port: port))
+    private func startListeners(on host: NWEndpoint.Host, port: NWEndpoint.Port, primary: Bool, generation: UInt64) throws -> Listeners {
+        let udp = DNSUDPListener(host: host, port: port, queue: queue)
         let tcp = try NWListener(using: Self.listenerParameters(.tcp, host: host, port: port))
         let failed: (DNSListenerFailure) -> Void = { [weak self] failure in
             self?.listenerFailed(failure, primary: primary, generation: generation)
@@ -589,13 +640,13 @@ final class DNSProxy: @unchecked Sendable {
                 }
             }
         }
-        udp.newConnectionHandler = { [weak self] conn in self?.handleUDP(conn) }
-        udp.stateUpdateHandler = observed("udp")
+        udp.onDatagram = { [weak self] payload, peer, reply in self?.handleUDP(payload, from: peer, reply: reply) }
+        udp.onState = observed("udp")
         tcp.newConnectionHandler = { [weak self] conn in self?.handleTCP(conn) }
         tcp.stateUpdateHandler = observed("tcp")
-        udp.start(queue: queue)
+        udp.start()
         tcp.start(queue: queue)
-        return [udp, tcp]
+        return Listeners(udp: udp, tcp: tcp)
     }
 
     /// How a listener reacts when its bind fails after `start`. A taken port
@@ -634,23 +685,13 @@ final class DNSProxy: @unchecked Sendable {
     }
 
     // MARK: - UDP path
-    private func handleUDP(_ conn: NWConnection) {
-        guard Self.isLoopbackPeer(conn.endpoint) else {
+    private func handleUDP(_ payload: Data, from peer: NWEndpoint, reply: @escaping (Data) -> Void) {
+        guard Self.isLoopbackPeer(peer) else {
             PSLog.error(PSLog.dns, "refused a udp dns query from a non-loopback peer")
-            conn.cancel(); return
+            return
         }
-        conn.start(queue: queue)
-        receiveUDP(conn)
-    }
-    private func receiveUDP(_ conn: NWConnection) {
-        conn.receiveMessage { [weak self] data, _, _, _ in
-            guard let self, let data = data, !data.isEmpty else {
-                conn.cancel(); return
-            }
-            self.process(payload: data, isTCP: false) { reply in
-                guard let reply else { conn.cancel(); return }
-                conn.send(content: reply, completion: .contentProcessed { _ in conn.cancel() })
-            }
+        process(payload: payload, isTCP: false) { answer in
+            if let answer { reply(answer) }
         }
     }
 
@@ -701,11 +742,12 @@ final class DNSProxy: @unchecked Sendable {
         // applies to the next query, never to half of this one.
         let policy = policySnapshot().servingUpstream(domain, pointedHere: fallback != nil)
         let judged = fallback == nil ? policy : policy.replacingMode(.silentAllow)
-        let action = judged.verdict(forName: domain, matcher: matcher)
+        let (action, cause) = judged.judge(domain, matcher: matcher)
 
         if action == .deny {
             stats.incrBlocked()
             onBlock?(domain, nil)
+            note(domain, blocked: true, cause)
             if let resp = DNSWire.nxResponse(for: payload) { reply(resp) } else { reply(nil) }
             return
         }
@@ -725,6 +767,7 @@ final class DNSProxy: @unchecked Sendable {
                 if !allow {
                     self.stats.incrBlocked()
                     self.onBlock?(domain, "ask-denied")
+                    self.note(domain, blocked: true, (.alert, nil))
                     if let resp = DNSWire.nxResponse(for: payload) { reply(resp) } else { reply(nil) }
                     return
                 }
@@ -795,12 +838,14 @@ final class DNSProxy: @unchecked Sendable {
         if let target = policy.refusedAliasTarget(in: answer, matcher: matcher) {
             stats.incrBlocked()
             onBlock?(domain, "via \(target)")
+            note(domain, blocked: true, policy.aliasRefusal(target, matcher: matcher), target: target)
             reply(DNSWire.nxResponse(for: payload))
             return
         }
         if let address = policy.refusedPrivateAddress(in: answer, for: domain, matcher: matcher) {
             stats.incrBlocked()
             onBlock?(domain, DNSRebind.blockReason + address)
+            note(domain, blocked: true, (.privateAddress, address))
             // Not NXDOMAIN, which would say the name has no records of any
             // type: a name can have a private AAAA next to a public A.
             reply(DNSWire.noDataResponse(for: payload))
@@ -810,7 +855,16 @@ final class DNSProxy: @unchecked Sendable {
         if let ips = DNSWire.extractAnswers(answer) {
             onResolve?(domain, ips)
         }
+        // Only a rule that allows a name says why it was allowed; an ask rule
+        // here means the alert let it through.
+        let judged = policy.judge(domain, matcher: matcher)
+        note(domain, blocked: false, judged.action == .allow ? judged.cause : nil)
         reply(answer)
+    }
+
+    private func note(_ domain: String, blocked: Bool, _ cause: DNSPolicy.Cause?, target: String? = nil) {
+        onLookup?(DNSLookup(observedAt: Date(), domain: domain, blocked: blocked,
+                            cause: cause?.kind, detail: cause?.detail, target: target?.lowercased()))
     }
 
     /// Plain DNS over UDP to each server in turn until one gives a reply to
@@ -819,6 +873,7 @@ final class DNSProxy: @unchecked Sendable {
                               reply: @escaping (Data?) -> Void) {
         guard let server = servers.first else {
             stats.incrAllowed()
+            note(domain, blocked: false, (.unanswered, nil))
             PSLog.error(PSLog.dns, "plain dns fallback failed: no server answered")
             reply(DNSWire.servFailResponse(for: payload)); return
         }
@@ -942,6 +997,7 @@ final class DNSProxy: @unchecked Sendable {
             // standard "upstream failed" reply, at once instead of an HTTP
             // error page parsed as DNS or a wait for its own timeout.
             self.stats.incrAllowed()
+            self.note(domain, blocked: false, (.unanswered, nil))
             PSLog.error(PSLog.dns, "doh upstream failed: \(reason)")
             reply(DNSWire.servFailResponse(for: payload))
         }
@@ -1012,12 +1068,14 @@ final class DNSProxy: @unchecked Sendable {
     /// - A lookup that times out failed when the server answered anything
     ///   lately, and the server is unreachable otherwise.
     /// - Any other failure (no connection, a reply that isn't DNS) means
-    ///   unreachable at once unless the server answered another lookup in the
-    ///   meantime, so a sign-in page on a new network loads right away.
+    ///   unreachable at once unless the server answered another lookup since this
+    ///   one was first sent, earlier tries included (#883), so a sign-in page
+    ///   on a new network loads right away.
     ///
     /// With `noteDown`, an unreachable server is remembered for `route`.
     private func askDoH(_ dohURL: String, payload: Data, noteDown: Bool = false, isFirst: Bool = false,
-                        attempt: Int = 0, reconnected: Bool = false, then: @escaping (DoHOutcome) -> Void) {
+                        attempt: Int = 0, reconnected: Bool = false, firstSent: Date? = nil,
+                        then: @escaping (DoHOutcome) -> Void) {
         guard let url = URL(string: dohURL) else {
             then(.unreachable("the resolver address does not parse")); return
         }
@@ -1026,7 +1084,7 @@ final class DNSProxy: @unchecked Sendable {
         req.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         req.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         req.httpBody = payload
-        let sent = now()
+        let sent = firstSent ?? now()
         let lately = { self.now().addingTimeInterval(-Self.upstreamWorkingWindow) }
         // The body is collected with a ceiling of one DNS message (#249), so a
         // resolver that sends more is cut off while it streams instead of
@@ -1043,12 +1101,12 @@ final class DNSProxy: @unchecked Sendable {
                 }
                 self.upstreamQueue.asyncAfter(deadline: .now() + Self.refusalRetryDelays[attempt]) {
                     self.askDoH(dohURL, payload: payload, noteDown: noteDown, isFirst: isFirst,
-                                attempt: attempt + 1, reconnected: reconnected, then: then)
+                                attempt: attempt + 1, reconnected: reconnected, firstSent: sent, then: then)
                 }
             case .failed(let reason):
                 if !reconnected, (error as? URLError)?.code == .networkConnectionLost {
                     self.askDoH(dohURL, payload: payload, noteDown: noteDown, isFirst: isFirst,
-                                attempt: attempt, reconnected: true, then: then)
+                                attempt: attempt, reconnected: true, firstSent: sent, then: then)
                     return
                 }
                 let timedOut = (error as? URLError)?.code == .timedOut
@@ -1509,6 +1567,10 @@ enum DNSWire {
         return out
     }
 
+    /// The addresses in the answer's A and AAAA records, as text. IPv6 is in
+    /// the short form connections are recorded with (`2001:db8::71`), because
+    /// Insights and the Network Monitor find an address's name by comparing
+    /// the two as text (#890).
     static func extractAnswers(_ data: Data) -> [String]? {
         guard let records = answerRecords(data) else { return nil }
         var out: [String] = []
@@ -1518,12 +1580,11 @@ enum DNSWire {
                 let ip = "\(data[pos]).\(data[pos+1]).\(data[pos+2]).\(data[pos+3])"
                 out.append(ip)
             } else if type == 28 && rdlen == 16 {
-                var parts: [String] = []
-                for i in stride(from: 0, to: 16, by: 2) {
-                    let v = UInt16(data[pos+i]) << 8 | UInt16(data[pos+i+1])
-                    parts.append(String(format: "%x", v))
-                }
-                out.append(parts.joined(separator: ":"))
+                var address = in6_addr()
+                withUnsafeMutableBytes(of: &address) { $0.copyBytes(from: data[pos..<pos + 16]) }
+                var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+                guard inet_ntop(AF_INET6, &address, &text, socklen_t(text.count)) != nil else { continue }
+                out.append(String(cString: text))
             }
         }
         return out

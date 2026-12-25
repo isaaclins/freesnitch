@@ -134,6 +134,12 @@ struct ConnectionAlertView: View {
         }
     }
 
+    private var stopAskingHint: String? {
+        guard remember, effectiveScope != .anywhere, state.asksOften(about: alert.connection) else { return nil }
+        let name = isWebContent ? WebContentProcess.inlineName : processName
+        return String(localized: "To stop questions about \(name), choose “\(AppState.RememberScope.anywhere.title)” above, then Allow.")
+    }
+
     /// Shaped like a macOS permission dialog, because that is exactly what it
     /// is: the app's own icon, one sentence saying who wants what, the details
     /// under it, and the two answers at the bottom right with the safe one
@@ -187,7 +193,8 @@ struct ConnectionAlertView: View {
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
 
             if isWebContent {
-                Text(WebContentProcess.explanation)
+                Text(alert.connection.webContentAppName.map(WebContentProcess.explanation(forApp:))
+                     ?? WebContentProcess.explanation)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -235,6 +242,16 @@ struct ConnectionAlertView: View {
                     // row's one-line width, which pushed the card past its
                     // 440pt frame and shifted everything 16pt to the left.
                     Text(ruleSummary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 300, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                // An app that reaches many places, such as a browser, asks
+                // about each one. The way out is in the picker above, where
+                // nobody looks while answering (#880).
+                if let stopAskingHint {
+                    Text(stopAskingHint)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: 300, alignment: .leading)
@@ -288,7 +305,8 @@ struct ConnectionAlertView: View {
     }
 
     /// Apple's shared web process loads pages for many apps, so the alert
-    /// names it for what it does and says why no app is named (#159).
+    /// names the app the page is for (#881), or, when that is not known, what
+    /// the process does and why no app is named (#159).
     /// Only with a path, as in the Rules table: the rule an answer saves
     /// is for that path, and is shown there under the same name.
     private var isWebContent: Bool {
@@ -296,7 +314,7 @@ struct ConnectionAlertView: View {
     }
 
     private var processName: String {
-        if isWebContent { return WebContentProcess.title }
+        if isWebContent { return alert.connection.webContentAppName ?? WebContentProcess.title }
         return alert.connection.processName.isEmpty ? String(localized: "Unknown", comment: "Shown in place of an app whose name is not known") : alert.connection.processName
     }
 
@@ -308,7 +326,11 @@ struct ConnectionAlertView: View {
     /// identifies who is asking. The shield only appears when the app cannot be
     /// located on this Mac, which is itself worth seeing.
     @ViewBuilder private var appIcon: some View {
-        if isWebContent {
+        if isWebContent, let app = alert.connection.webContentApp {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        } else if isWebContent {
             Image(systemName: "safari")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -338,7 +360,7 @@ struct UnsavedRememberedAnswerNotice: View {
     let compact: Bool
 
     private var app: String {
-        // Named as the alert it was answered on named it (#159).
+        // Named as the rule that was not saved, which covers every app (#159).
         if answer.rule.isWebContent {
             return WebContentProcess.title
         }
@@ -513,7 +535,7 @@ extension AlertRememberScope: Identifiable {
     }
     var title: String {
         switch self {
-        case .anywhere: return String(localized: "Anywhere")
+        case .anywhere: return String(localized: "Any destination, without asking")
         case .thisHost: return String(localized: "This host")
         case .domain(let level): return String(localized: "\(level) and subdomains", comment: "An alert scope: a domain such as example.com and every name under it")
         case .thisAddressAndPort: return String(localized: "This address and port")

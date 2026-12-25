@@ -48,6 +48,7 @@ struct MonitorTreeList: View {
                         // to know, or its blue bar vanishes the same way the
                         // app row's did (#76).
                         MonitorDestinationRow(destination: destination,
+                                              ruleSubject: app.ruleSubject(for: destination),
                                               selected: selectedAppID == app.id || selectedAppID == destination.id,
                                               peakTraffic: app.peakDestinationTraffic,
                                               decision: controller.decision(for: MonitorRuleTarget.destination(destination, in: app)),
@@ -121,7 +122,7 @@ struct MonitorTreeList: View {
                              onDecide: { decide($0, app: app) },
                              onClear: { clear(app: app) })
                 Divider()
-                CopyMenuItem(title: "Copy App Name", value: app.name)
+                CopyMenuItem(title: "Copy App Name", value: app.copyName)
                 CopyMenuItem(title: "Copy Path", value: app.path)
                 if RowActions.canReveal(path: app.path) {
                     Button("Reveal in Finder") { RowActions.revealInFinder(path: app.path) }
@@ -220,7 +221,7 @@ struct MonitorTreeList: View {
     private func copySelectedRow(in visible: MonitorTreeFilter.Result) -> [NSItemProvider] {
         guard let id = selectedAppID else { return [] }
         if let app = visible.apps.first(where: { $0.id == id }) {
-            return [NSItemProvider(object: app.name as NSString)]
+            return [NSItemProvider(object: app.copyName as NSString)]
         }
         for app in visible.apps {
             if let destination = app.destinations.first(where: { $0.id == id }) {
@@ -234,12 +235,12 @@ struct MonitorTreeList: View {
 
     private func clear(app: MonitorAppNode) {
         guard let target = MonitorRuleTarget.app(app) else { return }
-        pendingClear = PendingClear(subject: String(localized: "every connection from \(app.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""), target: target)
+        pendingClear = PendingClear(subject: String(localized: "every connection from \(app.ruleSubject)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""), target: target)
     }
 
     private func clear(destination: MonitorDestinationNode, app: MonitorAppNode) {
         guard let target = MonitorRuleTarget.destination(destination, in: app) else { return }
-        pendingClear = PendingClear(subject: String(localized: "\(app.name) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: target)
+        pendingClear = PendingClear(subject: String(localized: "\(app.ruleSubject) to \(destination.decisionSubject)", comment: "App and destination a rule decision covers, completes \"Remove the rule for …\""), target: target)
     }
 }
 
@@ -259,7 +260,7 @@ struct MonitorAppRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if app.isWebContent {
+            if app.isWebContent && app.iconPath == nil {
                 Image(systemName: "safari")
                     .foregroundStyle(.secondary)
                     .frame(width: 16, height: 16)
@@ -295,7 +296,7 @@ struct MonitorAppRow: View {
             MonitorDecisionControls(decision: decision,
                                     pending: pending,
                                     addressable: MonitorRuleTarget.app(app)?.isAddressable ?? false,
-                                    subject: String(localized: "every connection from \(app.name)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""),
+                                    subject: String(localized: "every connection from \(app.ruleSubject)", comment: "What a rule decision covers, completes \"Allow …\", \"Deny …\" and \"Remove the rule for …\""),
                                     onSelection: selected,
                                     onDecide: onDecide,
                                     onClear: onClear)
@@ -308,6 +309,11 @@ struct MonitorAppRow: View {
     private var appSubtitle: String {
         let summary = String(localized: "\(app.destinationCount) destinations · \(PSFormat.bytes(app.traffic.total))")
         guard app.displayName != nil else { return summary }
+        if app.isWebContent && app.iconPath != nil {
+            // Titled after one app, but its rule covers every app's pages.
+            // Last, so a narrow list cuts this off and not the numbers.
+            return summary + " · " + String(localized: "Shared web content")
+        }
         return "\(app.name) · \(summary)"
     }
 }
@@ -316,6 +322,8 @@ struct MonitorAppRow: View {
 
 struct MonitorDestinationRow: View {
     let destination: MonitorDestinationNode
+    /// What a rule made on this row covers, for its buttons.
+    let ruleSubject: String
     /// True while the parent app row is selected, because the selection fill
     /// extends over the children too.
     var selected: Bool = false
@@ -346,7 +354,7 @@ struct MonitorDestinationRow: View {
             MonitorDecisionControls(decision: decision,
                                     pending: pending,
                                     addressable: isAddressable,
-                                    subject: destination.decisionSubject,
+                                    subject: ruleSubject,
                                     onSelection: selected,
                                     onDecide: onDecide,
                                     onClear: onClear)
@@ -439,6 +447,9 @@ struct MonitorDecisionControls: View {
     let addressable: Bool
     let subject: String
     var onSelection: Bool = false
+    /// The menu bar panel is narrow, and the lit button already carries the
+    /// badge's symbol.
+    var compactBadge: Bool = false
     let onDecide: (RuleAction) -> Void
     let onClear: () -> Void
 
@@ -452,17 +463,11 @@ struct MonitorDecisionControls: View {
             if let decision {
                 // The buttons alone did not say whether a click had taken
                 // (#142), so the rule in force is also named in words.
-                MonitorDecisionBadge(decision: decision)
+                MonitorDecisionBadge(decision: decision, showsIcon: !compactBadge)
                     .padding(.trailing, 4)
             }
-            button(action: .allow,
-                   symbol: "checkmark.circle.fill",
-                   color: .green,
-                   help: String(localized: "Allow \(subject). Writes a rule you can see and change in Rules."))
-            button(action: .deny,
-                   symbol: "xmark.circle.fill",
-                   color: .red,
-                   help: String(localized: "Deny \(subject). Writes a rule you can see and change in Rules."))
+            // Before Allow and Deny, which end the row: they must not move when a
+            // rule is saved, or a second click on Allow lands on Deny (#894).
             if decision != nil {
                 Button(action: onClear) {
                     Image(systemName: "arrow.uturn.backward.circle.fill")
@@ -473,6 +478,14 @@ struct MonitorDecisionControls: View {
                 .disabled(pending || !canDecide)
                 .help(unavailableReason ?? String(localized: "Remove the rule that decides this row and go back to no decision."))
             }
+            button(action: .allow,
+                   symbol: "checkmark.circle.fill",
+                   color: .green,
+                   help: String(localized: "Allow \(subject). Writes a rule you can see and change in Rules."))
+            button(action: .deny,
+                   symbol: "xmark.circle.fill",
+                   color: .red,
+                   help: String(localized: "Deny \(subject). Writes a rule you can see and change in Rules."))
         }
         .imageScale(.large)
         // Really disabled, not painted to look it. Opacity plus
@@ -534,16 +547,17 @@ struct MonitorDecisionControls: View {
 /// for a disabled one.
 struct MonitorDecisionBadge: View {
     let decision: Rule
+    var showsIcon: Bool = true
 
     var body: some View {
         Group {
             if !decision.enabled {
-                PSChip("Rule off", color: .secondary, icon: "pause.circle.fill")
+                PSChip("Rule off", color: .secondary, icon: showsIcon ? "pause.circle.fill" : nil)
             } else {
                 switch decision.action {
-                case .deny: PSChip("Denied", color: .red, icon: "xmark.circle.fill")
-                case .allow: PSChip("Allowed", color: .green, icon: "checkmark.circle.fill")
-                case .ask: PSChip("Ask", color: .orange, icon: "questionmark.circle.fill")
+                case .deny: PSChip("Denied", color: .red, icon: showsIcon ? "xmark.circle.fill" : nil)
+                case .allow: PSChip("Allowed", color: .green, icon: showsIcon ? "checkmark.circle.fill" : nil)
+                case .ask: PSChip("Ask", color: .orange, icon: showsIcon ? "questionmark.circle.fill" : nil)
                 }
             }
         }
@@ -561,74 +575,6 @@ struct MonitorDecisionBadge: View {
         case .allow: return String(localized: "New connections here are allowed by your rule. Connections that are already open are not affected.")
         case .ask: return String(localized: "New connections here ask first by your rule. Connections that are already open are not affected.")
         }
-    }
-}
-
-// MARK: - Filtering
-
-/// Search over an already-built snapshot. Bounded by the snapshot's own caps,
-/// and never changes the order rows are in.
-enum MonitorTreeFilter {
-    struct Result {
-        let apps: [MonitorAppNode]
-        let hiddenAppCount: Int
-
-        /// Finds a destination row and the app it belongs to. Row ids are
-        /// unique across the tree, so one id identifies exactly one row.
-        func destinationRow(withID id: String) -> (MonitorAppNode, MonitorDestinationNode)? {
-            for app in apps {
-                if let destination = app.destinations.first(where: { $0.id == id }) {
-                    return (app, destination)
-                }
-            }
-            return nil
-        }
-    }
-
-    static func apply(query: String,
-                      deniedOnly: Bool = false,
-                      to snapshot: MonitorTreeSnapshot) -> Result {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || deniedOnly else {
-            return Result(apps: snapshot.apps, hiddenAppCount: snapshot.hiddenAppCount)
-        }
-        let needle = trimmed.lowercased()
-        let apps: [MonitorAppNode] = snapshot.apps.compactMap { app in
-            // "Denied" narrows to the rows the menu bar badge counted, so the
-            // badge lands on the list it promised (#138).
-            if deniedOnly && app.deniedCount == 0 { return nil }
-            let nameMatches = needle.isEmpty
-                || app.name.lowercased().contains(needle)
-                || app.displayName?.lowercased().contains(needle) == true
-            if nameMatches && !deniedOnly { return app }
-            let matches = app.destinations.filter { destination in
-                let textMatches = needle.isEmpty
-                    || nameMatches
-                    || destination.label.lowercased().contains(needle)
-                    || destination.remoteIP?.lowercased().contains(needle) == true
-                    || destination.remoteHost?.lowercased().contains(needle) == true
-                let verdictMatches = !deniedOnly || destination.deniedCount > 0
-                return textMatches && verdictMatches
-            }
-            guard !matches.isEmpty else { return nil }
-            return MonitorAppNode(id: app.id,
-                                  name: app.name,
-                                  bundleID: app.bundleID,
-                                  path: app.path,
-                                  connectionCount: app.connectionCount,
-                                  deniedCount: app.deniedCount,
-                                  destinationCount: app.destinationCount,
-                                  traffic: app.traffic,
-                                  destinations: matches,
-                                  hiddenDestinationCount: app.hiddenDestinationCount,
-                                  ungroupedConnectionCount: app.ungroupedConnectionCount,
-                                  peakDestinationTraffic: app.peakDestinationTraffic,
-                                  order: app.order,
-                                  displayName: app.displayName,
-                                  iconPath: app.iconPath,
-                                  isWebContent: app.isWebContent)
-        }
-        return Result(apps: apps, hiddenAppCount: 0)
     }
 }
 

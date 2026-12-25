@@ -310,16 +310,42 @@ final class PFManager: @unchecked Sendable {
     /// Rendering is skipped entirely while the anchor is not loaded, for the
     /// same reason rules are: enforcement is off, so the feed is blocking
     /// nothing and must not say otherwise.
-    func setIPBlocklist(_ set: IPBlocklistSet, resolverAddresses: [String] = []) throws {
+    ///
+    /// `resolverAddresses` is read under `applyLock`, as rules are in
+    /// `applyRules`, so a feed update cannot put back the address of a DNS
+    /// server the user has just replaced (issue #902).
+    func setIPBlocklist(_ set: IPBlocklistSet,
+                        resolverAddresses readResolvers: @autoclosure () -> [String] = []) throws {
         applyLock.lock()
         defer { applyLock.unlock() }
+        let resolvers = readResolvers()
         stateLock.lock()
         ipBlocklist = set
-        self.resolverAddresses = resolverAddresses
+        resolverAddresses = resolvers
         let rules = lastRules
         stateLock.unlock()
         guard loaded else { return }
         try writeAndLoad(rules: rules)
+    }
+
+    /// Records the DNS servers no address feed may block and, only while the
+    /// anchor is loaded with a feed in it, writes and loads it, so a server the
+    /// user just chose is reachable without waiting for the next feed update
+    /// (issue #902). Without a feed the anchor holds no exemptions, and servers
+    /// given by name add none. Returns whether the anchor was written.
+    @discardableResult
+    func setResolverAddresses(_ readResolvers: @autoclosure () -> [String]) throws -> Bool {
+        applyLock.lock()
+        defer { applyLock.unlock() }
+        let resolvers = readResolvers()
+        stateLock.lock()
+        let changesAnchor = !ipBlocklist.isEmpty && !(resolverAddresses.isEmpty && resolvers.isEmpty)
+        resolverAddresses = resolvers
+        let rules = lastRules
+        stateLock.unlock()
+        guard loaded, changesAnchor else { return false }
+        try writeAndLoad(rules: rules)
+        return true
     }
 
     /// Writes the anchor and loads it. If the load fails with the address feed

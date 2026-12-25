@@ -148,13 +148,19 @@ final class MonitorTreeController: ObservableObject {
             guard let self else { return }
             self.pendingTargets.remove(target)
             guard ok else {
-                self.errorMessage = String(localized: "The helper refused this rule: \(message ?? String(localized: "no reason given")). Nothing was changed.")
+                self.errorMessage = String(localized: "The helper refused this rule: \(Self.reason(message)). Nothing was changed.")
                 return
             }
             // Read policy back from the helper. What the row shows next is
             // whatever the helper stored, not what this window asked for.
             state.refreshRules()
         }
+    }
+
+    /// The helper's reason, to stand inside a sentence that ends itself.
+    private static func reason(_ message: String?) -> String {
+        guard let message, !message.isEmpty else { return String(localized: "no reason given") }
+        return message.hasSuffix(".") ? String(message.dropLast()) : message
     }
 
     /// Removes the rule that decides this row, which is what makes a decision made
@@ -170,7 +176,7 @@ final class MonitorTreeController: ObservableObject {
             guard let self else { return }
             self.pendingTargets.remove(target)
             guard ok else {
-                self.errorMessage = String(localized: "The helper refused to remove this rule: \(message ?? String(localized: "no reason given")). Nothing was changed.")
+                self.errorMessage = String(localized: "The helper refused to remove this rule: \(Self.reason(message)). Nothing was changed.")
                 return
             }
             state.refreshRules()

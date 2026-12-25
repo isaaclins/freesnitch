@@ -157,6 +157,12 @@ enum DemoMode {
         return [DNSListenerFailure(transport: "tcp", address: "127.0.0.1", reason: "POSIXErrorCode(rawValue: 48): Address already in use")]
     }
 
+    /// `FREESNITCH_DEMO_WINDOW=popover-decisions`: the menu bar panel with an
+    /// app opened to its destinations and two rows already denied (#867).
+    static var expandedMenubarApp: String? {
+        isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_WINDOW"] == "popover-decisions" ? "com.apple.AppStore" : nil
+    }
+
     /// `FREESNITCH_DEMO_SETTINGS_PANE=dns` opens Settings on that pane.
     static var settingsPane: String? {
         isOn ? ProcessInfo.processInfo.environment["FREESNITCH_DEMO_SETTINGS_PANE"] : nil

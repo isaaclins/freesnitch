@@ -199,6 +199,14 @@ public final class RuleStore: @unchecked Sendable {
     /// Runs between two turns of a blocklist save, off `queue`. Only a
     /// harness sets it, to replay a change arriving at exactly that moment.
     var blocklistSaveTurnHookForTesting: (() -> Void)?
+    /// The key a list's names are saved under, from the list's id. It is the
+    /// id itself until the names are first dropped (`dropBlocklistNamesLocked`).
+    /// Nothing for a list that is gone, so names still waiting to be cleared
+    /// are never read as a list's.
+    private static let blocklistNamesKey =
+        "(SELECT COALESCE(names_key, id) FROM blocklists WHERE id=?)"
+    /// Dropped names are being cleared. Guarded by `queue`.
+    private var droppedNamesSweepScheduled = false
     /// A prune is queued or running. Guarded by `queue`.
     private var connectionPruneScheduled = false
 
@@ -233,6 +241,8 @@ public final class RuleStore: @unchecked Sendable {
         for file in Self.databaseFiles(path) {
             try Self.securePrivatePath(file, kind: S_IFREG, mode: 0o600, owner: owner)
         }
+        // A quit or a failed write may have left some behind.
+        queue.sync { scheduleDroppedNamesSweepLocked() }
     }
 
     /// Why `sqlite3_open` refused `path`, with SQLite's own message, its
@@ -319,7 +329,28 @@ public final class RuleStore: @unchecked Sendable {
         if let reason = PrivateFileACL.clear(file) { throw fail(reason) }
     }
 
-    deinit { if db != nil { sqlite3_close(db) } }
+    /// Called once the database is really closed. Only `closeForTesting` sets it.
+    private var closedHookForTesting: (() -> Void)?
+
+    deinit {
+        guard db != nil else { return }
+        if sqlite3_close(db) == SQLITE_OK { closedHookForTesting?() }
+    }
+
+    /// Lets go of `store` and returns once its database is closed. Setting the
+    /// last reference to nil is not enough before opening the same file again:
+    /// a turn running on `queue` holds the store too, and then closes it there,
+    /// so the next open can find the database locked (#924). Stops the harness
+    /// if something else still holds the store.
+    static func closeForTesting(_ store: inout RuleStore?) {
+        guard store != nil else { return }
+        let closed = DispatchSemaphore(value: 0)
+        store?.closedHookForTesting = { closed.signal() }
+        store = nil
+        guard closed.wait(timeout: .now() + 60) == .success else {
+            fatalError("the store did not close: something still holds it")
+        }
+    }
 
     private func setup() throws {
         let ddl = """
@@ -411,6 +442,13 @@ public final class RuleStore: @unchecked Sendable {
         CREATE INDEX IF NOT EXISTS idx_blocklist_entries_domain
             ON blocklist_entries(domain);
 
+        -- Keys in blocklist_entries whose names no list uses any more. They
+        -- are cleared a few at a time, because clearing a million names at
+        -- once held up everything else (#864).
+        CREATE TABLE IF NOT EXISTS dropped_blocklist_names (
+            names_key TEXT PRIMARY KEY
+        );
+
         CREATE TABLE IF NOT EXISTS profile_network_bindings (
             id TEXT PRIMARY KEY,
             profile_name TEXT NOT NULL,
@@ -432,24 +470,25 @@ public final class RuleStore: @unchecked Sendable {
         try exec(ddl)
         try addRuleTeamColumnIfMissing()
         try addConnectionLocalAddressColumnIfMissing()
-        try addBlocklistErrorColumnIfMissing()
+        try addBlocklistColumnsIfMissing()
         try seedProfiles()
         try seedBlocklists()
         try migrateLegacyRuleProfiles()
         try seedDefaultProfileBlocklists()
         try removeOrphanedBlocklistDataOnce()
         try moveDeadBundledBlocklistURLsOnce()
+        try dropUnreadWildcardEntriesOnce()
         try normalizeActiveProfile()
     }
 
     /// Deleting a list used to leave its names and hand edits behind (#204).
-    /// Clear what earlier versions left, once: `deleteBlocklist` removes both
-    /// itself now, so later opens have nothing to sweep.
+    /// Clear what earlier versions left, once: `deleteBlocklist` takes care of
+    /// both itself now, so later opens have nothing to find.
     private func removeOrphanedBlocklistDataOnce() throws {
         guard getSettingLocked("blocklist_orphans_removed") == nil else { return }
         try exec("BEGIN IMMEDIATE;")
         do {
-            try exec("DELETE FROM blocklist_entries WHERE upper(blocklist_id) NOT IN (SELECT upper(id) FROM blocklists);")
+            try exec("DELETE FROM blocklist_entries WHERE upper(blocklist_id) NOT IN (SELECT upper(COALESCE(names_key, id)) FROM blocklists);")
             try exec("""
             DELETE FROM settings WHERE substr(key, 1, 16)='blocklist_edits_'
                 AND upper(substr(key, 17)) NOT IN (SELECT upper(id) FROM blocklists);
@@ -493,6 +532,30 @@ public final class RuleStore: @unchecked Sendable {
                 }
             }
             try setSettingLocked("blocklist_dead_urls_moved", "1")
+            try exec("COMMIT;")
+        } catch {
+            try? exec("ROLLBACK;")
+            throw error
+        }
+    }
+
+    /// Earlier versions saved names with a `*` that never matched a lookup,
+    /// without the options that narrowed them: `||*.top^$denyallow=good.top`
+    /// was saved as `*.top`. Now that `*.top` blocks everything below top,
+    /// such a leftover would block more than its line says until the next
+    /// good download, so they go once (#866). None of them blocked anything,
+    /// and the next download brings back the ones that should.
+    private func dropUnreadWildcardEntriesOnce() throws {
+        guard try readSettingLocked("blocklist_wildcards_reread") == nil else { return }
+        try exec("BEGIN IMMEDIATE;")
+        do {
+            try exec("""
+            UPDATE blocklists SET entry_count=(SELECT COUNT(*) FROM blocklist_entries
+                WHERE blocklist_id=COALESCE(blocklists.names_key, blocklists.id) AND instr(domain, '*')=0)
+                WHERE COALESCE(names_key, id) IN (SELECT blocklist_id FROM blocklist_entries WHERE instr(domain, '*')>0);
+            """)
+            try exec("DELETE FROM blocklist_entries WHERE instr(domain, '*')>0;")
+            try setSettingLocked("blocklist_wildcards_reread", "1")
             try exec("COMMIT;")
         } catch {
             try? exec("ROLLBACK;")
@@ -571,17 +634,21 @@ public final class RuleStore: @unchecked Sendable {
 
     /// Why each list's last download failed (#513). Older databases get the
     /// column empty, which reads as "no failure known" until the next download.
-    private func addBlocklistErrorColumnIfMissing() throws {
+    /// `names_key` is where the list's names are saved, empty for "under the
+    /// list's own id", which is where older versions put them (#864).
+    private func addBlocklistColumnsIfMissing() throws {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
         guard sqlite3_prepare_v2(db, "PRAGMA table_info(blocklists);", -1, &stmt, nil) == SQLITE_OK else {
             throw NSError(domain: "RuleStore", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "could not read the blocklists table's columns"])
         }
+        var missing = ["last_error", "names_key"]
         while sqlite3_step(stmt) == SQLITE_ROW {
-            if text(stmt, 1) == "last_error" { return }
+            let column = text(stmt, 1)
+            missing.removeAll { $0 == column }
         }
-        try exec("ALTER TABLE blocklists ADD COLUMN last_error TEXT;")
+        for column in missing { try exec("ALTER TABLE blocklists ADD COLUMN \(column) TEXT;") }
     }
 
     /// Rules written before profiles became real used `default` for the one
@@ -1403,6 +1470,7 @@ public final class RuleStore: @unchecked Sendable {
                 guard blocklistExistsLocked(id: blocklistID) else { throw StoreError.blocklistNotFound(blocklistID) }
                 try replaceBlocklistEntriesLocked(blocklistID: blocklistID, domains: domains)
                 try execLocked("COMMIT;")
+                scheduleDroppedNamesSweepLocked()
             } catch {
                 try? execLocked("ROLLBACK;")
                 throw error
@@ -1412,25 +1480,99 @@ public final class RuleStore: @unchecked Sendable {
 
     /// Caller holds `queue` and has opened a transaction.
     private func replaceBlocklistEntriesLocked(blocklistID: UUID, domains: [String]) throws {
-        blocklistRewrites[blocklistID, default: 0] += 1
-        try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
-            sqlite3_bind_text(stmt, 1, blocklistID.uuidString, -1, SQLITE_TRANSIENT)
+        try dropBlocklistNamesLocked(id: blocklistID)
+        try writeBlocklistEntriesLocked(id: blocklistID, names: domains, insert: true)
+    }
+
+    /// Takes every saved name away from a list at once, however many there
+    /// are: the list goes on under a new, empty key, and the names under the
+    /// old one are cleared later in short turns (#864). Caller holds `queue`,
+    /// has opened a transaction, and calls `scheduleDroppedNamesSweepLocked`
+    /// after the commit.
+    private func dropBlocklistNamesLocked(id: UUID) throws {
+        blocklistRewrites[id, default: 0] += 1
+        try executeLocked("INSERT OR IGNORE INTO dropped_blocklist_names(names_key) SELECT COALESCE(names_key, id) FROM blocklists WHERE id=?;") { stmt in
+            sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
         }
+        try executeLocked("UPDATE blocklists SET names_key=? WHERE id=?;") { stmt in
+            sqlite3_bind_text(stmt, 1, UUID().uuidString, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+        }
+    }
+
+    /// Clears dropped names later on `queue`, one bounded chunk per turn, so
+    /// anything else waits for at most one chunk. Caller holds `queue`.
+    private func scheduleDroppedNamesSweepLocked() {
+        guard !droppedNamesSweepScheduled else { return }
+        droppedNamesSweepScheduled = true
+        queue.async { [weak self] in self?.droppedNamesSweepTurnLocked() }
+    }
+
+    /// One turn of the clearing; queues the next while names are left. A
+    /// failure ends it quietly: no list reads these names, and the next drop
+    /// or the next open carries on.
+    private func droppedNamesSweepTurnLocked() {
+        let more: Bool
+        do {
+            more = try clearDroppedNamesChunkLocked()
+        } catch {
+            PSLog.error(PSLog.helper, "clearing old blocklist names failed: \(error: error)")
+            more = false
+        }
+        if more {
+            queue.async { [weak self] in self?.droppedNamesSweepTurnLocked() }
+        } else {
+            droppedNamesSweepScheduled = false
+        }
+    }
+
+    /// Deletes up to one chunk of dropped names. Returns whether to go on.
+    private func clearDroppedNamesChunkLocked() throws -> Bool {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        let sql = "INSERT OR IGNORE INTO blocklist_entries(blocklist_id, domain) VALUES(?,?);"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        guard sqlite3_prepare_v2(db, "SELECT names_key FROM dropped_blocklist_names LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else {
             throw sqliteErrorLocked(code: 3)
         }
-        let id = blocklistID.uuidString
-        for domain in domains {
-            sqlite3_reset(stmt)
-            sqlite3_bind_text(stmt, 1, id, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 2, domain, -1, SQLITE_TRANSIENT)
-            let rc = sqlite3_step(stmt)
-            if rc != SQLITE_DONE && rc != SQLITE_ROW {
-                throw sqliteErrorLocked(code: 4)
+        let rc = sqlite3_step(stmt)
+        if rc == SQLITE_DONE { return false }
+        guard rc == SQLITE_ROW else { throw sqliteErrorLocked(code: 4) }
+        let key = text(stmt, 0)
+        sqlite3_reset(stmt)
+        try executeLocked("""
+            DELETE FROM blocklist_entries WHERE rowid IN (
+                SELECT rowid FROM blocklist_entries WHERE blocklist_id=? LIMIT ?
+            );
+            """) { stmt in
+            sqlite3_bind_text(stmt, 1, key, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_int(stmt, 2, Int32(Self.blocklistWriteTurn))
+        }
+        if sqlite3_changes(db) < Self.blocklistWriteTurn {
+            try executeLocked("DELETE FROM dropped_blocklist_names WHERE names_key=?;") { stmt in
+                sqlite3_bind_text(stmt, 1, key, -1, SQLITE_TRANSIENT)
             }
+        }
+        return true
+    }
+
+    /// The enabled lists that have any of `entries`, by name, for saying which
+    /// list blocked a lookup (#888). Found through the index on the name, so
+    /// the size of the lists doesn't matter.
+    public func blocklistNames(carrying entries: [String]) -> [String] {
+        guard !entries.isEmpty else { return [] }
+        return queue.sync {
+            var ids = Set<UUID>()
+            var stmt: OpaquePointer?
+            defer { if stmt != nil { sqlite3_finalize(stmt) } }
+            let marks = Array(repeating: "?", count: entries.count).joined(separator: ",")
+            guard sqlite3_prepare_v2(db, "SELECT id FROM blocklists WHERE COALESCE(names_key, id) IN (SELECT blocklist_id FROM blocklist_entries WHERE domain IN (\(marks)));",
+                                     -1, &stmt, nil) == SQLITE_OK else { return [] }
+            for (index, entry) in entries.enumerated() {
+                sqlite3_bind_text(stmt, Int32(index + 1), entry, -1, SQLITE_TRANSIENT)
+            }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let text = sqlite3_column_text(stmt, 0), let id = UUID(uuidString: String(cString: text)) { ids.insert(id) }
+            }
+            return allBlocklistsLocked(selectedIDs: nil).filter { $0.enabled && ids.contains($0.id) }.map(\.name)
         }
     }
 
@@ -1456,7 +1598,7 @@ public final class RuleStore: @unchecked Sendable {
                 .replacingOccurrences(of: "_", with: "\\_")
             let pattern = "%\(escaped)%"
             var total = 0
-            var countSQL = "SELECT COUNT(*) FROM blocklist_entries WHERE blocklist_id=?"
+            var countSQL = "SELECT COUNT(*) FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey)"
             if filtered { countSQL += " AND domain LIKE ? ESCAPE '\\'" }
             countSQL += ";"
             var countStmt: OpaquePointer?
@@ -1470,7 +1612,7 @@ public final class RuleStore: @unchecked Sendable {
             if countStmt != nil { sqlite3_finalize(countStmt) }
 
             var out: [String] = []
-            var sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=?"
+            var sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey)"
             if filtered { sql += " AND domain LIKE ? ESCAPE '\\'" }
             sql += " ORDER BY domain LIMIT ? OFFSET ?;"
             var stmt: OpaquePointer?
@@ -1639,6 +1781,7 @@ public final class RuleStore: @unchecked Sendable {
                     sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
                 }
                 try execLocked("COMMIT;")
+                scheduleDroppedNamesSweepLocked()
                 current.url = url
                 current.entryCount = count
                 return current
@@ -1760,9 +1903,9 @@ public final class RuleStore: @unchecked Sendable {
                     return
                 }
                 try setSettingLocked(Self.blocklistEditsKey(id), "")
-                try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
-                    sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
-                }
+                try dropBlocklistNamesLocked(id: id)
+                // Runs after this transaction: it waits for its turn on `queue`.
+                scheduleDroppedNamesSweepLocked()
                 _ = try recountBlocklistLocked(id: id, markUpdated: false)
                 return
             }
@@ -1835,7 +1978,7 @@ public final class RuleStore: @unchecked Sendable {
             }
             try syncGlobalBlocklistEnabledLocked()
             try writeBlocklistEditsLocked(id: created.id, BlocklistEdits(added: names))
-            try replaceBlocklistEntriesLocked(blocklistID: created.id, domains: names)
+            try writeBlocklistEntriesLocked(id: created.id, names: names, insert: true)
             return try recountBlocklistLocked(id: created.id)
         }
     }
@@ -1872,7 +2015,7 @@ public final class RuleStore: @unchecked Sendable {
     private func blocklistEntryNamesLocked(id: UUID) throws -> [String] {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
-        let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=? ORDER BY domain;"
+        let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey) ORDER BY domain;"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             throw sqliteErrorLocked(code: 3)
         }
@@ -1891,7 +2034,7 @@ public final class RuleStore: @unchecked Sendable {
 
     private func insertBlocklistEntriesLocked(id: UUID, domains: [String]) throws {
         for domain in domains {
-            try executeLocked("INSERT OR IGNORE INTO blocklist_entries(blocklist_id, domain) VALUES(?,?);") { stmt in
+            try executeLocked("INSERT OR IGNORE INTO blocklist_entries(blocklist_id, domain) VALUES(\(Self.blocklistNamesKey),?);") { stmt in
                 sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 2, domain, -1, SQLITE_TRANSIENT)
             }
@@ -1900,7 +2043,7 @@ public final class RuleStore: @unchecked Sendable {
 
     private func deleteBlocklistEntriesLocked(id: UUID, domains: [String]) throws {
         for domain in domains {
-            try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=? AND domain=?;") { stmt in
+            try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey) AND domain=?;") { stmt in
                 sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 2, domain, -1, SQLITE_TRANSIENT)
             }
@@ -1920,7 +2063,7 @@ public final class RuleStore: @unchecked Sendable {
             var count = 0
             var stmt: OpaquePointer?
             defer { if stmt != nil { sqlite3_finalize(stmt) } }
-            guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM blocklist_entries WHERE blocklist_id=?;", -1, &stmt, nil) == SQLITE_OK else {
+            guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey);", -1, &stmt, nil) == SQLITE_OK else {
                 throw sqliteErrorLocked(code: 3)
             }
             sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
@@ -1954,12 +2097,10 @@ public final class RuleStore: @unchecked Sendable {
                 try executeLocked("DELETE FROM profile_blocklists WHERE blocklist_id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
                 }
-                try executeLocked("DELETE FROM blocklists WHERE id=?;") { stmt in
-                    sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
-                }
                 // The list's names and hand edits go with it. Nothing else
                 // reads them, and left behind they only grow the database (#204).
-                try executeLocked("DELETE FROM blocklist_entries WHERE blocklist_id=?;") { stmt in
+                try dropBlocklistNamesLocked(id: id)
+                try executeLocked("DELETE FROM blocklists WHERE id=?;") { stmt in
                     sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
                 }
                 try executeLocked("DELETE FROM settings WHERE key=?;") { stmt in
@@ -1967,6 +2108,7 @@ public final class RuleStore: @unchecked Sendable {
                 }
                 try syncGlobalBlocklistEnabledLocked()
                 try execLocked("COMMIT;")
+                scheduleDroppedNamesSweepLocked()
             } catch {
                 try? execLocked("ROLLBACK;")
                 throw error
@@ -2077,8 +2219,8 @@ public final class RuleStore: @unchecked Sendable {
         var stmt: OpaquePointer?
         defer { if stmt != nil { sqlite3_finalize(stmt) } }
         let sql = insert
-            ? "INSERT OR IGNORE INTO blocklist_entries(blocklist_id, domain) VALUES(?,?);"
-            : "DELETE FROM blocklist_entries WHERE blocklist_id=? AND domain=?;"
+            ? "INSERT OR IGNORE INTO blocklist_entries(blocklist_id, domain) VALUES(\(Self.blocklistNamesKey),?);"
+            : "DELETE FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey) AND domain=?;"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             throw sqliteErrorLocked(code: 3)
         }
@@ -2103,7 +2245,7 @@ public final class RuleStore: @unchecked Sendable {
             try queue.sync {
                 var stmt: OpaquePointer?
                 defer { if stmt != nil { sqlite3_finalize(stmt) } }
-                let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=? AND domain>? ORDER BY domain LIMIT ?;"
+                let sql = "SELECT domain FROM blocklist_entries WHERE blocklist_id=\(Self.blocklistNamesKey) AND domain>? ORDER BY domain LIMIT ?;"
                 guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
                     throw sqliteErrorLocked(code: 3)
                 }

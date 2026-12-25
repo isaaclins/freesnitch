@@ -123,7 +123,7 @@ SWIFT
 # these tables. Both pin English before anything looks up text, so their logs,
 # replies and parsed output stay English on a Mac set to Russian.
 PIN='UserDefaults.standard.setVolatileDomain(["AppleLanguages": ["en"]], forName: UserDefaults.argumentDomain)'
-first_statement="$(grep -v '^[[:space:]]*\(//.*\)\{0,1\}$' "$ROOT/Sources/Helper/main.swift" | grep -v '^import ' | head -1 | sed 's/^[[:space:]]*//')"
+first_statement="$(grep -v '^[[:space:]]*\(//.*\)\{0,1\}$' "$ROOT/Sources/Helper/main.swift" | grep -v '^import ' | sed -n 1p | sed 's/^[[:space:]]*//')"
 [ "$first_statement" = "$PIN" ] || { echo "FAIL the helper does not pin English first: $first_statement"; exit 1; }
 cli_first="$(awk '/static func main\(\)/ {getline; while ($0 ~ /^[[:space:]]*\/\//) getline; sub(/^[[:space:]]*/, ""); print; exit}' "$ROOT/Sources/CLI/CLIEntry.swift")"
 [ "$cli_first" = "$PIN" ] || { echo "FAIL the command line tool does not pin English first: $cli_first"; exit 1; }

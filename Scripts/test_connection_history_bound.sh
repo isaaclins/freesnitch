@@ -104,12 +104,13 @@ struct ConnectionBoundHarness {
         do {
             let unbounded = ConnectionHistoryLimits(maxRows: 1_000_000, retention: 10 * 365 * 24 * 60 * 60,
                                                     pruneEvery: 1_000_000, pruneChunk: 2_000)
-            let older = try RuleStore(path: backlogPath, connectionHistory: unbounded)
+            var older: RuleStore! = try RuleStore(path: backlogPath, connectionHistory: unbounded)
             for index in 0..<3_000 {
                 try older.recordConnection(connection(index, seen: start.addingTimeInterval(Double(index))))
             }
             older.waitForConnectionPrune()
             check(older.connectionRowCount() == 3_000, "the backlog was written")
+            RuleStore.closeForTesting(&older)
         }
         let upgraded = try RuleStore(path: backlogPath,
                                      connectionHistory: ConnectionHistoryLimits(maxRows: 500, retention: 14 * 24 * 60 * 60,

@@ -169,6 +169,8 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
     /// reads the switch from included, name the repair (#266). Nil while the
     /// store is open.
     private let insightsOpenFailure: String?
+    /// The name lookups on their way into the Insights log (#888).
+    private let lookupLog: DNSLookupLog?
     private var insightsUnavailable: String { InsightsStore.unavailableMessage(insightsOpenFailure) }
     private let pf = PFManager()
     /// Every enforcement on or off, and every direct pf install or flush,
@@ -266,6 +268,9 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         let openedInsights = InsightsStore.openForHelper()
         self.insights = openedInsights.store
         self.insightsOpenFailure = openedInsights.failure
+        self.lookupLog = openedInsights.store.map { [store] insights in
+            DNSLookupLog(listNames: { store.blocklistNames(carrying: $0) }, save: insights.recordLookups)
+        }
         if let failure = openedInsights.failure {
             PSLog.error(PSLog.helper, "Insights store failed to open: \(failure). Observation recording is unavailable.")
         }
@@ -347,6 +352,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                 c.notifyLog(level: "resolve", message: "\(domain) -> \(ips.joined(separator: ", "))")
             }
         }
+        dns.onLookup = { [weak self] in self?.lookupLog?.add($0) }
         dns.onAsk = { [weak self] domain, completion in
             guard let self else { completion(DNSAskCoordinator.defaultDecision); return }
             self.handleDNSAsk(domain: domain, completion: completion)
@@ -505,6 +511,17 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
             guard let upstream, let host = URL(string: upstream)?.host,
                   PFHostValidator.kind(for: host) != .hostname else { return nil }
             return host
+        }
+    }
+
+    /// Exempts the DNS servers in use from the address feeds. Call it after
+    /// every change to one of them (#902). The server is saved either way, so a
+    /// pf failure goes to the status, like one after a rule change.
+    private func publishResolverAddresses() {
+        do {
+            if try pf.setResolverAddresses(configuredResolverAddresses()) { clearPFError() }
+        } catch {
+            recordPFError(error)
         }
     }
 
@@ -1482,6 +1499,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         do {
             try store.setSetting("doh_url", url)
             dns.dohURL = url
+            publishResolverAddresses()
             reply(true, nil)
         } catch {
             reply(false, "Could not save DoH upstream “\(url)”: \(error.localizedDescription)")
@@ -1500,6 +1518,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
         do {
             try store.setSetting(dohBackupSettingKey, url)
             dns.backupDoHURL = url.isEmpty ? nil : url
+            publishResolverAddresses()
             reply(true, nil)
         } catch {
             reply(false, "Could not save DoH backup “\(url)”: \(error.localizedDescription)")
@@ -1838,6 +1857,7 @@ final class HelperService: NSObject, HelperProtocol, @unchecked Sendable {
                                                     answer: answer,
                                                     profile: try store.readActiveProfileName(),
                                                     suffixes: PublicSuffixList.bundled,
+                                                    stored: try store.activeLayeredRules(),
                                                     now: now)
         } catch {
             return PendingAlertAnswerResponse(id: alert.id,

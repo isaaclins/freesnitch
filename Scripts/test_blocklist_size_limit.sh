@@ -213,7 +213,7 @@ xcrun swiftc -O -sdk "$SDK" -target "$TARGET" -parse-as-library \
 
 # One name more than the helper's entry ceiling, in a body far under its byte
 # ceiling.
-MAX_ENTRIES="$(grep -E 'static let maxEntries = ' "$ROOT/Sources/Helper/BlocklistManager.swift" | head -1 | sed -E 's/.*= *([0-9_]+).*/\1/' | tr -d _)"
+MAX_ENTRIES="$(grep -E 'static let maxEntries = ' "$ROOT/Sources/Helper/BlocklistManager.swift" | sed -n 1p | sed -E 's/.*= *([0-9_]+).*/\1/' | tr -d _)"
 python3 -I "$TMP/server.py" "$TMP/port" "$((MAX_ENTRIES + 1))" &
 SERVER_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
