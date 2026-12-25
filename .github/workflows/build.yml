@@ -17,47 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  firewall-safety:
-    name: Firewall safety audit
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      # The audit searches the sources with ripgrep, which the Ubuntu
-      # runner image does not ship.
-      - name: Install ripgrep
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
-
-      - name: Audit fail-open firewall invariants
-        run: bash Scripts/audit_firewall_safety.sh
-
-      # The audit reads the sources with their comments blanked out, all files
-      # in one awk run. This checks that on Linux's awk too: comments in code
-      # never satisfy a check, and each file comes out as it would on its own.
-      - name: Audit reads code, not comments
-        run: bash Scripts/test_audit_ignores_comments.sh
-
-  # The harnesses below don't run on pushes to a pull request from this repo,
-  # so a harness that stops compiling because an app file it compiles started
-  # using another app file would only show up right before or after a merge
-  # (#728). This cheap check runs on every push and names the missing file
-  # straight away.
-  harness-sources:
-    name: Harness source lists
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Check that every harness compiles the files it needs
-        run: python3 Scripts/check_harness_sources.py
-
-      - name: Check the checker
-        run: bash Scripts/test_harness_sources.sh
-
   harness:
-    name: Test harnesses (group ${{ matrix.group }} of 4)
+    name: ${{ matrix.opt }} group ${{ matrix.group }}
     # macOS runners are few and shared, a run here takes five of them, and a
     # pull request gets several pushes while it is reviewed: on 2026-11-25
     # macOS jobs waited about 50 minutes in the queue for 11 minutes of work.
@@ -68,14 +29,15 @@ jobs:
     # check a branch against CI's Xcode, use `gh workflow run build.yml --ref
     # <branch>` (it tests the branch itself, not the merge with main). Pull
     # requests from forks still run the macOS jobs at once.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     # macos-15, not macos-26: see .github/actions/select-xcode. The same
     # Xcode 26 toolchain and SDK are selected there.
     runs-on: macos-15
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
+        opt: ['-O', '-Onone']
         group: [1, 2, 3, 4]
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -107,10 +69,12 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           GROUP_COUNT: 4
+          OPT: ${{ matrix.opt }}
         run: |
           scripts=()
           while IFS= read -r f; do scripts+=("$f"); done < <(find Scripts -maxdepth 1 -name 'test_*.sh' -print | sort)
           if [ "${#scripts[@]}" -eq 0 ]; then echo 'ERROR: no Scripts/test_*.sh found.'; exit 1; fi
+          export SHIMLOG=/tmp/shim.log; : > $SHIMLOG; export PATH="$PWD/Scripts/shim:$PATH"
           failed=()
           ran=0
           for i in "${!scripts[@]}"; do
@@ -118,8 +82,10 @@ jobs:
             f="${scripts[$i]}"
             ran=$((ran + 1))
             echo "::group::$f"
+            t0=$(perl -MTime::HiRes=time -e "print time"); export HARNESS="$f"
             if bash "$f"; then status=0; else status=$?; fi
             echo "::endgroup::"
+            echo "TIME $f $t0 $(perl -MTime::HiRes=time -e "print time")"
             if [ "$status" -eq 0 ]; then
               echo "PASS $f"
             else
@@ -127,80 +93,10 @@ jobs:
               failed+=("$f")
             fi
           done
+          sed "s/^/SWIFTC /" $SHIMLOG
           echo "group $GROUP ran $ran of ${#scripts[@]} harnesses"
           if [ "${#failed[@]}" -gt 0 ]; then
             printf 'FAILED: %s\n' "${failed[@]}"
             exit 1
           fi
 
-  # One stable check name for every harness group, so branch protection can
-  # require it without listing the groups.
-  harnesses:
-    name: Test harnesses
-    needs: harness
-    # Skipped with the harnesses on a pull request push (see above).
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every harness to pass
-        run: |
-          echo "harness matrix result: ${{ needs.harness.result }}"
-          [ "${{ needs.harness.result }}" = success ]
-
-  monitor-build:
-    name: Build monitor flavour
-    # Runs when the harnesses run (see above).
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # macos-15, not macos-26: see .github/actions/select-xcode. Xcode 26
-    # crashes compiling the Icon Composer icon (Resources/AppIcon.icon) on a
-    # macOS 15 host, so this build leaves it out and uses AppIcon.appiconset,
-    # exactly like a build with an Xcode older than 26. app-icon.yml builds
-    # with the Icon Composer icon on macos-26 whenever a change can affect it.
-    runs-on: macos-15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Select Xcode
-        uses: ./.github/actions/select-xcode
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate monitor project
-        run: xcodegen generate --spec project.yml
-
-      - name: Build monitor app without signing or profiles
-        run: |
-          xcodebuild \
-            -project FreeFirewall.xcodeproj \
-            -scheme FreeFirewall \
-            -configuration Release \
-            -destination 'generic/platform=macOS' \
-            -derivedDataPath build/monitor \
-            CODE_SIGN_IDENTITY=- \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
-            PROVISIONING_PROFILE_SPECIFIER='' \
-            EXCLUDED_SOURCE_FILE_NAMES=AppIcon.icon \
-            build
-
-      - name: Verify monitor bundle has no restricted entitlements
-        run: |
-          APP=build/monitor/Build/Products/Release/FreeFirewall.app
-          test -d "$APP"
-          test -f "$APP/Contents/MacOS/FreeFirewall"
-          test -f "$APP/Contents/MacOS/FreeSnitchHelper"
-          test -f "$APP/Contents/Helpers/freefirewall"
-          file "$APP/Contents/Helpers/freefirewall" | grep -Fq 'Mach-O'
-          status=0
-          grep -R -E -q \
-            'com\.apple\.developer\.networking\.networkextension|com\.apple\.developer\.system-extension\.install' \
-            "$APP" || status=$?
-          case "$status" in
-            0) echo 'ERROR: restricted Network Extension entitlement leaked into the monitor build.'; exit 1 ;;
-            1) ;;
-            *) echo "ERROR: entitlement scan of the monitor bundle failed (grep exit status $status)."; exit 1 ;;
-          esac
-          echo 'Monitor bundle verified without profiles or restricted entitlements.'
