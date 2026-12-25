@@ -126,6 +126,13 @@ tools, Sparkle's `generate_appcast`, `gh`, and these exact signing credentials:
   opens the releases page, and the user installs it by hand once)
 - GitHub CLI authenticated with access to `isaaclins/freefirewall`
 
+The release script downloads `generate_appcast` from Sparkle's GitHub release
+and stops before unpacking it when its SHA-256 isn't the pinned one. The Sparkle
+version in `project.yml`, `SPARKLE_VERSION` and `SPARKLE_SHA256` in
+`Scripts/release.sh` change together: take the checksum GitHub lists for
+`Sparkle-<version>.tar.xz` on the
+[Sparkle release](https://github.com/sparkle-project/Sparkle/releases).
+
 The release build always sets `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO`. Do not
 replace the profiles, bundle identifiers, system-extension filename, or
 notarytool profile with values from another project.
