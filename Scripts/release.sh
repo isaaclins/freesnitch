@@ -24,7 +24,7 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-puresnitch-dev}"
 NOTARY_KEYCHAIN="${NOTARY_KEYCHAIN:-}"
 NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
 [[ -z "$NOTARY_KEYCHAIN" ]] || NOTARY_ARGS+=(--keychain "$NOTARY_KEYCHAIN")
-SPARKLE_VERSION="2.10.1"
+SPARKLE_VERSION="2.11.1"
 SPARKLE_ACCOUNT="puresnitch"
 # Installed copies ask this address for updates, from before the rename to
 # FreeFirewall (#812) as well as after, so it never changes. The repository's
