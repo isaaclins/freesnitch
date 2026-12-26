@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# The connection alert stays on screen while another app is in front (#945).
+# The connection alert stays on screen while another app is in front (#945)
+# and while FreeFirewall itself is hidden (#948).
 #
 # AppKit hides a panel when its app is not the active one. The harness never
 # becomes active, so it opens panels in exactly that situation, asks the window
-# server whether they are on screen, and shows an untouched panel is not. The
+# server whether they are on screen, and shows an untouched panel is not. Then it
+# hides itself, which has to take an ordinary window away but not the alert. The
 # panels are almost transparent and let clicks through, so running this
 # disturbs nobody.
 set -euo pipefail
@@ -50,6 +52,16 @@ struct Verify {
         return false
     }
 
+    /// Whether the panel leaves the screen, waiting for it up to `limit`.
+    static func leavesScreen(_ panel: NSPanel, within limit: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(limit)
+        while isOnScreen(panel, within: 0) {
+            if Date() >= end { return false }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        return true
+    }
+
     static func main() {
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApp.finishLaunching()
@@ -57,6 +69,8 @@ struct Verify {
         let everywhere = open { $0.keepAlertOnScreen(onAllSpaces: true) }
         let oneSpace = open { $0.keepAlertOnScreen(onAllSpaces: false) }
         let untouched = open { _ in }
+        // Stays when another app is in front, like FreeFirewall's own windows.
+        let ordinary = open { $0.hidesOnDeactivate = false }
         check("the alert is on screen while another app is in front", isOnScreen(everywhere, within: 20))
         check("the same with alerts on all Spaces off", isOnScreen(oneSpace, within: 20))
         check("a panel left at AppKit's default is not", !isOnScreen(untouched, within: 1))
@@ -66,6 +80,13 @@ struct Verify {
               everywhere.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary])
         check("alerts on all Spaces off: it opens on the current Space only",
               oneSpace.collectionBehavior == [.moveToActiveSpace, .fullScreenAuxiliary])
+
+        check("an ordinary window is on screen before hiding", isOnScreen(ordinary, within: 20))
+        NSApp.hide(nil)
+        check("hiding the app takes the ordinary window away", leavesScreen(ordinary, within: 20))
+        check("the app is hidden", NSApp.isHidden)
+        check("the alert stays on screen while the app is hidden", isOnScreen(everywhere, within: 0))
+        check("the same with alerts on all Spaces off, hidden", isOnScreen(oneSpace, within: 0))
         exit(failures == 0 ? 0 : 1)
     }
 }
