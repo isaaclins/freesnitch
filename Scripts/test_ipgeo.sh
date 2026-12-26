@@ -155,12 +155,57 @@ func footprint() -> Int {
 
 /// Counts every fetch, so "no online access" is asserted rather than assumed:
 /// a fetcher that never opens a socket cannot silently become one that does.
+/// Holds a download until the test opens the gate, so the test decides the order
+/// of events instead of comparing times. Nobody opens it while the code under
+/// test waits for the download, so only then does `hold` give up by itself.
+final class FetchGate: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var isOpen = false
+    private var held = false
+    private var gaveUp = false
+
+    func hold() {
+        condition.lock(); defer { condition.unlock() }
+        held = true
+        condition.broadcast()
+        let limit = Date().addingTimeInterval(60)
+        while !isOpen {
+            if !condition.wait(until: limit), !isOpen {
+                gaveUp = true
+                isOpen = true
+            }
+        }
+    }
+
+    func open() {
+        condition.lock(); defer { condition.unlock() }
+        isOpen = true
+        condition.broadcast()
+    }
+
+    /// Waits until a download has arrived at the gate.
+    func waitUntilHeld() -> Bool {
+        condition.lock(); defer { condition.unlock() }
+        let limit = Date().addingTimeInterval(60)
+        while !held {
+            if !condition.wait(until: limit) { return held }
+        }
+        return true
+    }
+
+    var didGiveUp: Bool {
+        condition.lock(); defer { condition.unlock() }
+        return gaveUp
+    }
+}
+
 final class FixtureFetcher: @unchecked Sendable {
     private let lock = NSLock()
     private var mapping: [String: String]
     private(set) var fetchCount = 0
     var failureMessage: String?
-    var delay: TimeInterval = 0
+    /// When set, every fetch is held here until the test lets it go.
+    var gate: FetchGate?
 
     init(_ mapping: [String: String]) { self.mapping = mapping }
 
@@ -176,9 +221,9 @@ final class FixtureFetcher: @unchecked Sendable {
             fetchCount += 1
             let source = mapping[url]
             let failure = failureMessage
-            let pause = delay
+            let gate = self.gate
             lock.unlock()
-            if pause > 0 { Thread.sleep(forTimeInterval: pause) }
+            gate?.hold()
             if let failure { return failure }
             guard let source else { return "no fixture for \(url)" }
             do {
@@ -532,17 +577,18 @@ struct IPGeoHarness {
 
         // 8. Loading must never block the caller, and ready must always fire.
         let slowFetcher = FixtureFetcher(smallMapping)
-        slowFetcher.delay = 1.0
-        let startedAt = Date()
+        let gate = FetchGate()
+        slowFetcher.gate = gate
         let slowCache = IPGeoCache(cacheDirectory: URL(fileURLWithPath: root + "/slow"),
                                    fetcher: slowFetcher.fetcher, startLoading: true)
-        let constructionSeconds = Date().timeIntervalSince(startedAt)
-        checks.expect(constructionSeconds < 0.1,
-                      String(format: "construction must not wait on a download, took %.3fs", constructionSeconds))
-        checks.expect(!slowCache.status.isLoaded || slowCache.status.hasDatabase,
-                      "a cache that is still downloading must not claim to be loaded with nothing")
+        // The gate is still shut, so getting here at all means construction did
+        // not wait. If it did, the gate gave up first.
+        checks.expect(!gate.didGiveUp, "construction must not wait on a download")
+        checks.expect(gate.waitUntilHeld(), "construction must start the download")
+        checks.expect(!slowCache.status.isLoaded, "a cache that is still downloading must not claim to be loaded")
         let ready = DispatchSemaphore(value: 0)
         slowCache.onReady { ready.signal() }
+        gate.open()
         checks.expect(ready.wait(timeout: .now() + 60) == .success, "the ready callback must fire after a slow load")
         checks.expect(slowCache.lookup("5.10.1.7")?.city == "Munich", "a slow load must still produce a working database")
         let readyAgain = DispatchSemaphore(value: 0)
@@ -635,15 +681,20 @@ struct IPGeoHarness {
 
         // Cost must not scale with the database: the same probes against the
         // seven-row fixture and against 400k ranges.
-        let smallStart = Date()
-        for address in addresses { _ = cache.placeIndex(ipv4: address) }
-        let smallSeconds = Date().timeIntervalSince(smallStart)
-        let bigStart = Date()
-        for address in addresses { _ = bigCache.placeIndex(ipv4: address) }
-        let bigSeconds = Date().timeIntervalSince(bigStart)
+        // CPU time of this thread, best of five: these loops take milliseconds,
+        // so on the clock one pause on a busy machine would decide the ratio.
+        func lookupCPUSeconds(_ probed: IPGeoCache) -> Double {
+            (0..<5).map { _ in
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                for address in addresses { _ = probed.placeIndex(ipv4: address) }
+                return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+            }.min() ?? 0
+        }
+        let smallSeconds = lookupCPUSeconds(cache)
+        let bigSeconds = lookupCPUSeconds(bigCache)
         let ratio = smallSeconds > 0 ? bigSeconds / smallSeconds : 0
         checks.expect(ratio < 12, String(format: "a 50000x larger database cost %.1fx more per lookup, which is not a bounded search", ratio))
-        checks.note(String(format: "100000 typed lookups: %.4fs over 7 ranges, %.4fs over %d ranges",
+        checks.note(String(format: "100000 typed lookups: %.4fs of CPU over 7 ranges, %.4fs over %d ranges",
                            smallSeconds, bigSeconds, bigStatus.ipv4RangeCount))
 
         // Nothing on the lookup path fetched anything.
