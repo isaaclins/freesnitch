@@ -202,7 +202,7 @@ final class AppState: ObservableObject {
         guard NSApp.activationPolicy() != policy else { return }
         NSApp.setActivationPolicy(policy)
         if NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
-            NSApp.activate(ignoringOtherApps: true)
+            DemoMode.activateApp()
         }
     }
 

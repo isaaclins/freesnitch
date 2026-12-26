@@ -11,8 +11,9 @@
 # in dark and light mode (the menu bar popover follows the menu bar).
 #
 # Needs: macOS with Xcode, xcodegen, and Screen Recording permission for the
-# terminal that runs this. Leave the Mac alone while it runs: every screen opens
-# in front for a few seconds.
+# terminal that runs this. The demo stays in the background, so the Mac can be
+# used while it runs. Only the popover opens above other windows for a few
+# seconds. The system dialogs (WINDOWS=move or puresnitch) do come to the front.
 #
 # To check a translation, pass its language code, for example
 #   APP_LANGUAGE=ru Scripts/screenshots.sh build/screenshots-ru
@@ -80,7 +81,7 @@ FRAME="$((SX + (SW - WIDTH) / 2)) $((SY + (SH - HEIGHT) / 2)) $WIDTH $HEIGHT $SX
 shoot() { # <window> <appearance>
   local window=$1 appearance=$2 extra=()
   [ "$appearance" = light ] && extra=(-NSRequiresAquaSystemAppearance YES)
-  FREESNITCH_DEMO=1 FREESNITCH_DEMO_WINDOW="$window" "$BIN" \
+  FREESNITCH_DEMO=1 FREESNITCH_DEMO_BACKGROUND=1 FREESNITCH_DEMO_WINDOW="$window" "$BIN" \
     -"NSWindow Frame FreeSnitch.MainWindow" "$FRAME" ${extra[@]+"${extra[@]}"} \
     ${LANGUAGE_ARGS[@]+"${LANGUAGE_ARGS[@]}"} >/dev/null 2>&1 &
   demo_pid=$!

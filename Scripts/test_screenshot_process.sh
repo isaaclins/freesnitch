@@ -15,6 +15,7 @@ mkdir -p "$(dirname "$BIN")" "$TMP/Scripts"
 cat > "$BIN" <<'APP'
 #!/bin/bash
 echo "$$" >> children
+echo "${FREESNITCH_DEMO:-}${FREESNITCH_DEMO_BACKGROUND:-}" >> modes
 exec /bin/sleep 30
 APP
 chmod +x "$BIN"
@@ -74,6 +75,7 @@ WINDOWS=monitor CAPTURE_STATUS=interrupt bash Scripts/screenshots.sh || signal_s
 [ "$status" -eq 17 ] || { echo 'Lost capture failure status' >&2; exit 1; }
 [ "$signal_status" -eq 143 ] || { echo 'Lost interrupt status' >&2; exit 1; }
 [ "$(cat captures)" = "$(printf '42\n42\n42\n42')" ] || { echo 'Captured a different instance' >&2; exit 1; }
+[ "$(sort -u modes)" = 11 ] || { echo 'Started a demo that comes to the front (#943)' >&2; exit 1; }
 while read -r pid; do
   if kill -0 "$pid" 2>/dev/null; then echo "Demo $pid still running" >&2; exit 1; fi
 done < children
