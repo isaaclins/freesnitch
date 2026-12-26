@@ -39,6 +39,7 @@ final class MenubarController {
         // A transient popover closes on a click in another app, which a demo in
         // the background has to survive (#943).
         popover.behavior = DemoMode.staysInBackground ? .applicationDefined : .transient
+        DemoMode.keepKeyboardAwayFromPopovers()
         popover.animates = true
         // A popover takes its look from the menu bar, not from NSApp, so the
         // demo's pinned appearance has to be set on it too, or a dark

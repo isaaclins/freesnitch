@@ -37,6 +37,19 @@ enum DemoMode {
         window?.becomeMain()
     }
 
+    /// A popover opened from the menu bar takes the keyboard even while the
+    /// app stays behind, so whatever is being typed elsewhere went into the
+    /// demo. AppKit offers no setting for that: in a demo in the background its
+    /// popover windows answer that they cannot take it. Debug builds only.
+    static func keepKeyboardAwayFromPopovers() {
+        #if DEBUG
+        guard staysInBackground, let popoverWindow = NSClassFromString("_NSPopoverWindow") else { return }
+        let refuse: @convention(block) (AnyObject) -> Bool = { _ in false }
+        class_replaceMethod(popoverWindow, #selector(getter: NSWindow.canBecomeKey),
+                            imp_implementationWithBlock(refuse), "c@:")
+        #endif
+    }
+
     /// `FREESNITCH_DEMO_APPEARANCE=dark|light` pins the look for screenshots,
     /// whatever the reviewing Mac's own setting is. Nil: follow the Mac.
     static var pinnedAppearance: NSAppearance? {

@@ -12,7 +12,8 @@
 #
 # Needs: macOS with Xcode, xcodegen, and Screen Recording permission for the
 # terminal that runs this. The demo stays in the background, so the Mac can be
-# used while it runs.
+# used while it runs. Only the popover opens above other windows for a few
+# seconds. The system dialogs (WINDOWS=move or puresnitch) do come to the front.
 #
 # To check a translation, pass its language code, for example
 #   APP_LANGUAGE=ru Scripts/screenshots.sh build/screenshots-ru
