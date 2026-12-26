@@ -107,27 +107,43 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           GROUP_COUNT: 4
+          PARALLEL: 3
         run: |
           scripts=()
           while IFS= read -r f; do scripts+=("$f"); done < <(find Scripts -maxdepth 1 -name 'test_*.sh' -print | sort)
           if [ "${#scripts[@]}" -eq 0 ]; then echo 'ERROR: no Scripts/test_*.sh found.'; exit 1; fi
-          failed=()
-          ran=0
+          mine=()
           for i in "${!scripts[@]}"; do
             [ $(( i % GROUP_COUNT + 1 )) -eq "$GROUP" ] || continue
-            f="${scripts[$i]}"
-            ran=$((ran + 1))
+            mine+=("${scripts[$i]}")
+          done
+          # A harness mostly compiles, on one core, and the runner has three, so
+          # three run at a time. Each writes to its own log and leaves its exit
+          # status in a file; a harness without one counts as failed.
+          export LOGS="$RUNNER_TEMP/harness-logs"
+          mkdir -p "$LOGS"
+          printf '%s\0' "${mine[@]}" | xargs -0 -n 1 -P "$PARALLEL" bash -c '
+            log="$LOGS/$(basename "$1")"
+            start=$SECONDS
+            if bash "$1" > "$log.log" 2>&1; then status=0; else status=$?; fi
+            echo "$status" > "$log.status"
+            echo "exit $status after $((SECONDS - start)) s: $1"
+          ' _
+          failed=()
+          for f in "${mine[@]}"; do
+            log="$LOGS/$(basename "$f")"
+            status=$(cat "$log.status" 2>/dev/null || echo "none, it never finished")
             echo "::group::$f"
-            if bash "$f"; then status=0; else status=$?; fi
+            cat "$log.log" || true
             echo "::endgroup::"
-            if [ "$status" -eq 0 ]; then
+            if [ "$status" = 0 ]; then
               echo "PASS $f"
             else
               echo "::error file=$f::$f failed (exit $status)"
               failed+=("$f")
             fi
           done
-          echo "group $GROUP ran $ran of ${#scripts[@]} harnesses"
+          echo "group $GROUP ran ${#mine[@]} of ${#scripts[@]} harnesses"
           if [ "${#failed[@]}" -gt 0 ]; then
             printf 'FAILED: %s\n' "${failed[@]}"
             exit 1

@@ -100,8 +100,10 @@ swift_code() {
 CODE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-audit.XXXXXX")"
 trap 'rm -rf "$CODE_ROOT"' EXIT
 # Every directory and every file that is not Swift is copied as it is; the
-# Swift files are then written over with their comments blanked out.
-(cd "$ROOT" && tar -cf - Sources) | tar -xf - -C "$CODE_ROOT"
+# Swift files are then written over with their comments blanked out. Not a pipe
+# between two tars: the reader stops at the end marker, and on a busy machine
+# the writer then fails on its last bytes, which failed the whole audit.
+cp -R "$ROOT/Sources" "$CODE_ROOT/"
 swift_sources=()
 while IFS= read -r -d '' source_file; do
   swift_sources+=("$source_file")
