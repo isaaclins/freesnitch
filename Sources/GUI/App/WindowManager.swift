@@ -304,18 +304,10 @@ final class WindowManager {
         window.isReleasedWhenClosed = false
         window.level = .floating
         // A demo in the background (#943) opens the alert among the other
-        // windows, not above them. AppKit would hide a panel while its app is
-        // not in front.
-        if DemoMode.staysInBackground {
-            window.level = .normal
-            window.hidesOnDeactivate = false
-        }
-        // The preference is the only thing that decides this. Hardcoding
-        // canJoinAllSpaces made the switch in Settings do nothing (#119).
+        // windows, not above them.
+        if DemoMode.staysInBackground { window.level = .normal }
         let allSpaces = AppPreferences.defaults.object(forKey: AppPreferences.Key.alertsAllSpaces) as? Bool ?? true
-        window.collectionBehavior = allSpaces
-            ? [.canJoinAllSpaces, .fullScreenAuxiliary]
-            : [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.keepAlertOnScreen(onAllSpaces: allSpaces)
         window.center()
         // Only onto a screen that is still there: a display unplugged in the
         // meantime would put a question nobody can see off screen.
