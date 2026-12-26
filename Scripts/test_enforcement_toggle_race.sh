@@ -16,6 +16,10 @@
 #      replies failure (fail open).
 #   4. A direct pf install waits for a transition in progress the same way.
 #
+# The order in step 1 is recorded by the simulated pf and DNS steps, which run
+# while the switch holds its lock. Recording it after setEnabled returned would
+# show the order the threads woke up in instead (#941).
+#
 # The waits use explicit signals. The one bounded wait (step 1) only gives a
 # disable that is not held back time to finish, so load can make it pass
 # late but never fail a correct build.
@@ -60,6 +64,7 @@ final class FakeFirewall: @unchecked Sendable {
     private(set) var dnsRunning = false
     private(set) var maxConcurrent = 0
     private var concurrent = 0
+    private var changes: [String] = []
     var failDNSStart = false
     /// Called inside installPF, after pf is loaded: the point the issue pauses at.
     var afterInstall: (() -> Void)?
@@ -67,6 +72,12 @@ final class FakeFirewall: @unchecked Sendable {
     func snapshot() -> (pf: Bool, dns: Bool) {
         lock.lock(); defer { lock.unlock() }
         return (pfLoaded, dnsRunning)
+    }
+
+    /// Every pf and DNS change in the order it was made.
+    func changeLog() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return changes
     }
 
     private func step(_ body: () throws -> Void) rethrows {
@@ -80,8 +91,8 @@ final class FakeFirewall: @unchecked Sendable {
 
     private func set(pf: Bool? = nil, dns: Bool? = nil) {
         lock.lock(); defer { lock.unlock() }
-        if let pf { pfLoaded = pf }
-        if let dns { dnsRunning = dns }
+        if let pf { pfLoaded = pf; changes.append(pf ? "pf on" : "pf off") }
+        if let dns { dnsRunning = dns; changes.append(dns ? "dns on" : "dns off") }
     }
 
     var steps: EnforcementSwitch.Steps {
@@ -113,8 +124,8 @@ struct Verify {
             let resume = DispatchSemaphore(value: 0)
             let enableDone = DispatchSemaphore(value: 0)
             let disableDone = DispatchSemaphore(value: 0)
-            let order = NSLock()
-            var finished: [String] = []
+            // Each reply is written before its done signal and read after it.
+            var enableReply: (Bool, String?) = (false, nil)
             var disableReply: (Bool, String?) = (false, nil)
             var dnsWhenDisableReplied = true
 
@@ -124,19 +135,13 @@ struct Verify {
                 resume.wait()
             }
             DispatchQueue.global().async {
-                let reply = enforcement.setEnabled(true, steps: fake.steps)
-                order.lock(); finished.append("on \(reply.0)"); order.unlock()
+                enableReply = enforcement.setEnabled(true, steps: fake.steps)
                 enableDone.signal()
             }
             paused.wait()
             DispatchQueue.global().async {
-                let reply = enforcement.setEnabled(false, steps: fake.steps)
-                let state = fake.snapshot()
-                order.lock()
-                disableReply = reply
-                dnsWhenDisableReplied = state.dns
-                finished.append("off \(reply.0)")
-                order.unlock()
+                disableReply = enforcement.setEnabled(false, steps: fake.steps)
+                dnsWhenDisableReplied = fake.snapshot().dns
                 disableDone.signal()
             }
             let disableRanDuringPause = disableDone.wait(timeout: .now() + 2) == .success
@@ -146,12 +151,12 @@ struct Verify {
             enableDone.wait()
             if !disableRanDuringPause { disableDone.wait() }
 
-            order.lock()
-            checks.expect(finished == ["on true", "off true"],
-                          "the enable must finish first and the disable last, got \(finished)")
+            let changes = fake.changeLog()
+            checks.expect(changes == ["pf on", "dns on", "dns off", "pf off"],
+                          "the enable must finish first and the disable last, got \(changes)")
+            checks.expect(enableReply.0, "the enable must succeed")
             checks.expect(disableReply.0, "the disable must succeed")
             checks.expect(!dnsWhenDisableReplied, "a successful disable reply must mean the DNS proxy is stopped")
-            order.unlock()
             let end = fake.snapshot()
             checks.expect(!end.pf && !end.dns,
                           "after enable then disable, pf and the DNS proxy must be off, got pf \(end.pf) dns \(end.dns)")
