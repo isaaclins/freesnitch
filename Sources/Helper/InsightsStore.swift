@@ -1885,7 +1885,7 @@ extension InsightsStore {
         preparedContacts!.newFlows += flows
         if newTeam { preparedContacts!.hasNewTeam = true }
         // Nobody asked for a long time: reading everything is cheaper by now.
-        if preparedContacts!.newFlows.count > InsightsLimits.maxContactCount { preparedContacts = nil }
+        if preparedContacts!.newFlows.count > maxContactCount { preparedContacts = nil }
     }
 
     private func readContactsLocked(now: Date) throws -> PreparedContacts {
