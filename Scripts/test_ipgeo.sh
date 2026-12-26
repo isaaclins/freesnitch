@@ -153,8 +153,6 @@ func footprint() -> Int {
     return result == KERN_SUCCESS ? Int(info.phys_footprint) : 0
 }
 
-/// Counts every fetch, so "no online access" is asserted rather than assumed:
-/// a fetcher that never opens a socket cannot silently become one that does.
 /// Holds a download until the test opens the gate, so the test decides the order
 /// of events instead of comparing times. Nobody opens it while the code under
 /// test waits for the download, so only then does `hold` give up by itself.
@@ -199,6 +197,8 @@ final class FetchGate: @unchecked Sendable {
     }
 }
 
+/// Counts every fetch, so "no online access" is asserted rather than assumed:
+/// a fetcher that never opens a socket cannot silently become one that does.
 final class FixtureFetcher: @unchecked Sendable {
     private let lock = NSLock()
     private var mapping: [String: String]
@@ -581,8 +581,8 @@ struct IPGeoHarness {
         slowFetcher.gate = gate
         let slowCache = IPGeoCache(cacheDirectory: URL(fileURLWithPath: root + "/slow"),
                                    fetcher: slowFetcher.fetcher, startLoading: true)
-        // The gate is still shut, so getting here at all means construction did
-        // not wait. If it did, the gate gave up first.
+        // The gate is still shut, so a construction that waits for the download
+        // only gets here after the gate gave up.
         checks.expect(!gate.didGiveUp, "construction must not wait on a download")
         checks.expect(gate.waitUntilHeld(), "construction must start the download")
         checks.expect(!slowCache.status.isLoaded, "a cache that is still downloading must not claim to be loaded")
