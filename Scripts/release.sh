@@ -24,11 +24,11 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-puresnitch-dev}"
 NOTARY_KEYCHAIN="${NOTARY_KEYCHAIN:-}"
 NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
 [[ -z "$NOTARY_KEYCHAIN" ]] || NOTARY_ARGS+=(--keychain "$NOTARY_KEYCHAIN")
-SPARKLE_VERSION="2.10.1"
+SPARKLE_VERSION="2.11.1"
 # SHA-256 of Sparkle-<version>.tar.xz as GitHub lists it on the Sparkle
 # release. The generate_appcast inside gets to use the update signing key, so
 # sparkle_tool refuses any other file.
-SPARKLE_SHA256="1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"
+SPARKLE_SHA256="d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98"
 SPARKLE_ACCOUNT="puresnitch"
 # Installed copies ask this address for updates, from before the rename to
 # FreeFirewall (#812) as well as after, so it never changes. The repository's
