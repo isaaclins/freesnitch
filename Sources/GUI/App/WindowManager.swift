@@ -15,6 +15,12 @@ final class MenuActionTarget: NSObject {
     @objc func perform(_ sender: Any?) { handler() }
 }
 
+/// The connection alert's panel.
+final class AlertPanel: NSPanel {
+    // For a demo in the background; see DemoMode.activateApp (#943).
+    override var isKeyWindow: Bool { DemoMode.staysInBackground || super.isKeyWindow }
+}
+
 @MainActor
 final class WindowManager {
     private let state: AppState
@@ -223,7 +229,7 @@ final class WindowManager {
 
     private func focus(_ window: NSWindow) {
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        DemoMode.activateApp(showing: window)
     }
 
     // MARK: - Connection alerts
@@ -270,10 +276,10 @@ final class WindowManager {
             self?.resizeAlertWindow(to: size)
         }).environmentObject(state))
         hosting.sizingOptions = []
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 400),
-                             styleMask: [.titled, .fullSizeContentView],
-                             backing: .buffered,
-                             defer: false)
+        let window = AlertPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 400),
+                                styleMask: [.titled, .fullSizeContentView],
+                                backing: .buffered,
+                                defer: false)
         // A plain container between the window and the hosting view. Left as
         // the content view directly, the hosting view still published an
         // intrinsic size, the window adopted it as a *content* size, and the
@@ -297,6 +303,13 @@ final class WindowManager {
         window.title = String(localized: "Connection Alert")
         window.isReleasedWhenClosed = false
         window.level = .floating
+        // A demo in the background (#943) opens the alert among the other
+        // windows, not above them. AppKit would hide a panel while its app is
+        // not in front.
+        if DemoMode.staysInBackground {
+            window.level = .normal
+            window.hidesOnDeactivate = false
+        }
         // The preference is the only thing that decides this. Hardcoding
         // canJoinAllSpaces made the switch in Settings do nothing (#119).
         let allSpaces = AppPreferences.defaults.object(forKey: AppPreferences.Key.alertsAllSpaces) as? Bool ?? true
@@ -315,7 +328,7 @@ final class WindowManager {
             alertHasBeenCentered = true
         }
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        DemoMode.activateApp(showing: window)
         // The card may have measured itself before the window was on screen.
         if let measured = alertContentSize { resizeAlertWindow(to: measured) }
     }

@@ -22,6 +22,21 @@ enum DemoMode {
 
     static let isOn = buildHasDemo && ProcessInfo.processInfo.environment["FREESNITCH_DEMO"] == "1"
 
+    /// `FREESNITCH_DEMO_BACKGROUND=1`: the demo opens its screens without
+    /// coming to the front, so the Mac can be used while Scripts/screenshots.sh
+    /// runs (#943). Without it a demo comes to the front like the real app.
+    static let staysInBackground = isOn && ProcessInfo.processInfo.environment["FREESNITCH_DEMO_BACKGROUND"] == "1"
+
+    /// Brings the app to the front. A demo in the background stays behind and
+    /// only tells `window` it is the one in use, so it is drawn with the
+    /// colours of an active window instead of the grey of an inactive one.
+    /// That takes these calls and the window answering yes to `isKeyWindow`.
+    @MainActor static func activateApp(showing window: NSWindow? = nil) {
+        guard staysInBackground else { return NSApp.activate(ignoringOtherApps: true) }
+        window?.becomeKey()
+        window?.becomeMain()
+    }
+
     /// `FREESNITCH_DEMO_APPEARANCE=dark|light` pins the look for screenshots,
     /// whatever the reviewing Mac's own setting is. Nil: follow the Mac.
     static var pinnedAppearance: NSAppearance? {

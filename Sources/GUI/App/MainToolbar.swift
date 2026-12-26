@@ -25,6 +25,14 @@ import SwiftUI
 final class ToolbarLockedWindow: NSWindow {
     override func toggleToolbarShown(_ sender: Any?) {}
 
+    // For a demo in the background; see DemoMode.activateApp (#943).
+    override var isKeyWindow: Bool { DemoMode.staysInBackground || super.isKeyWindow }
+    override var isMainWindow: Bool { DemoMode.staysInBackground || super.isMainWindow }
+    // The map is not drawn in a window that other windows cover.
+    override var occlusionState: NSWindow.OcclusionState {
+        DemoMode.staysInBackground ? .visible : super.occlusionState
+    }
+
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(toggleToolbarShown(_:)), #selector(runToolbarCustomizationPalette(_:)):

@@ -36,7 +36,9 @@ final class MenubarController {
         }
 
         popover = NSPopover()
-        popover.behavior = .transient
+        // A transient popover closes on a click in another app, which a demo in
+        // the background has to survive (#943).
+        popover.behavior = DemoMode.staysInBackground ? .applicationDefined : .transient
         popover.animates = true
         // A popover takes its look from the menu bar, not from NSApp, so the
         // demo's pinned appearance has to be set on it too, or a dark
@@ -99,7 +101,7 @@ final class MenubarController {
     func showPopover() {
         guard let button = statusItem?.button, !popover.isShown else { return }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        NSApp.activate(ignoringOtherApps: true)
+        DemoMode.activateApp()
     }
 
     @objc private func handleClick(_ sender: AnyObject?) {
@@ -112,7 +114,7 @@ final class MenubarController {
             popover.performClose(sender)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+            DemoMode.activateApp()
         }
     }
 
