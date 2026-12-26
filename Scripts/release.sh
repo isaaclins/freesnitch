@@ -25,6 +25,10 @@ NOTARY_KEYCHAIN="${NOTARY_KEYCHAIN:-}"
 NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
 [[ -z "$NOTARY_KEYCHAIN" ]] || NOTARY_ARGS+=(--keychain "$NOTARY_KEYCHAIN")
 SPARKLE_VERSION="2.11.1"
+# SHA-256 of Sparkle-<version>.tar.xz as GitHub lists it on the Sparkle
+# release. The generate_appcast inside gets to use the update signing key, so
+# sparkle_tool refuses any other file.
+SPARKLE_SHA256="d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98"
 SPARKLE_ACCOUNT="puresnitch"
 # Installed copies ask this address for updates, from before the rename to
 # FreeFirewall (#812) as well as after, so it never changes. The repository's
@@ -749,22 +753,13 @@ make_and_notarize_dmg() {
 }
 
 sparkle_tool() {
-  local candidate
+  local candidate actual
   if [[ -n "${SPARKLE_GENERATE_APPCAST:-}" ]]; then
     candidate="$SPARKLE_GENERATE_APPCAST"
     [[ -x "$candidate" ]] || die "SPARKLE_GENERATE_APPCAST is not executable: $candidate"
     printf '%s\n' "$candidate"
     return 0
   fi
-
-  for candidate in \
-    "$BUILD_ROOT/sparkle/Sparkle-${SPARKLE_VERSION}/bin/generate_appcast" \
-    "$BUILD_ROOT/sparkle/bin/generate_appcast"; do
-    if [[ -x "$candidate" ]]; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
 
   local sparkle_dir="$BUILD_ROOT/sparkle"
   local tarball="$sparkle_dir/Sparkle-${SPARKLE_VERSION}.tar.xz"
@@ -774,8 +769,14 @@ sparkle_tool() {
   # path together and then try to execute the whole string.
   printf 'Downloading Sparkle %s tools...\n' "$SPARKLE_VERSION" >&2
   curl -fsSL -o "$tarball" \
-    "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz"
-  tar -xf "$tarball" -C "$sparkle_dir"
+    "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz" || \
+    die "could not download the Sparkle ${SPARKLE_VERSION} tools"
+  actual="$(shasum -a 256 <"$tarball" | awk '{print $1}')"
+  if [[ "$actual" != "$SPARKLE_SHA256" ]]; then
+    rm -f "$tarball"
+    die "Sparkle-${SPARKLE_VERSION}.tar.xz has SHA-256 ${actual}, expected ${SPARKLE_SHA256}; SPARKLE_SHA256 has to match SPARKLE_VERSION"
+  fi
+  tar -xf "$tarball" -C "$sparkle_dir" || die "could not unpack Sparkle-${SPARKLE_VERSION}.tar.xz"
   for candidate in \
     "$sparkle_dir/Sparkle-${SPARKLE_VERSION}/bin/generate_appcast" \
     "$sparkle_dir/bin/generate_appcast"; do
